@@ -1,0 +1,13 @@
+{
+  "name": "album-artists",
+  "sources": ["album_artists.c"],
+  "hooks": [
+    {"site": "parse_start", "handler": "on_parse_start"},
+    {"site": "import_skip", "handler": "on_import_skip"},
+    {"site": "resource_found", "handler": "on_resource_found"},
+    {"site": "artist_row_name", "handler": "on_artist_row_name"},
+    {"site": "artist_count", "handler": "on_artist_count"},
+    {"site": "artist_choose", "handler": "on_artist_choose"},
+    {"site": "keep_artist", "handler": "on_keep_artist"}
+  ]
+}
