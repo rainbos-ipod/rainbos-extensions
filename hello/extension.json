@@ -1,0 +1,7 @@
+{
+  "name": "hello",
+  "sources": ["hello.c"],
+  "hooks": [
+    {"site": "about_version", "handler": "on_about_version"}
+  ]
+}
