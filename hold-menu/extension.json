@@ -1,0 +1,5 @@
+{
+  "name": "hold-menu",
+  "sources": ["hold_menu.c"],
+  "hooks": []
+}
