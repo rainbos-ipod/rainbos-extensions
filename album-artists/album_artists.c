@@ -41,26 +41,12 @@ extern void apple_free(void *block);
 /* A native global's C object, with bit 0 set, and a script function's code, as apple_call takes it. */
 #define NATIVE_OBJECT 0x2c
 #define FUNCTION_CODE 0x34
-#define TYPE_STR 0x53747220u  /* 'Str ' */
-#define TYPE_MENU 0x4d656e75u /* 'Menu' */
 
 #define KIND_ALBUM_ARTIST 22
 #define KIND_SORT_ALBUM_ARTIST 29
 
-/* The Music menu, Menu 0x25ee: a count, then items of ten words. Word 3 is the action, word 5 holds a position
- * code over the label's string ID, and word 8 the label's ID again. Album Artists goes after Artists, whose action
- * is F_ARTISTS. */
+/* The Music menu, Menu 0x25ee. Album Artists goes after Artists, whose action is F_ARTISTS. */
 #define MUSIC_MENU_ID 0x25ee
-#define STOCK_MUSIC_MENU 0x1b1a9c
-#define MUSIC_ITEMS 8
-#define ITEM_WORDS 10
-#define ARTISTS_ITEM 1
-#define ITEM_ACTION 3
-#define ITEM_LABEL 5
-#define ITEM_LABEL_AGAIN 8
-#define POSITION_CODE 0x030f
-/* A string ID Apple's resources do not use, answered with the label and the list's title. */
-#define LABEL_ID 0x7a01
 
 /* Apple's script globals and functions this uses: the screen controller, the browse object, Artists' opening
  * function, its on-enter handler and the back handler its Menu key runs. */
@@ -142,17 +128,9 @@ static u32 stand_in[(MANAGER_TABLE_LEN - MANAGER_DB) / 4 + 1];
 #define STAND_IN ((u32)stand_in - MANAGER_DB)
 #define STAND_IN_WORD(field) stand_in[((field) - MANAGER_DB) / 4]
 
-static u32 music[1 + (MUSIC_ITEMS + 1) * ITEM_WORDS];
-static u32 music_ready;
-static unsigned open_id, enter_id, back_id;
+static unsigned open_id, enter_id, back_id, label_id;
 
 static u32 word(u32 address) { return *(volatile u32 *)address; }
-
-static void copy_words(u32 *to, const u32 *from, u32 n)
-{
-    for (u32 i = 0; i < n; i++)
-        to[i] = from[i];
-}
 
 static void log_count(const char *before, u32 n, const char *after)
 {
@@ -495,7 +473,7 @@ static int open_album_artists(u32 receiver, u32 nargs, u32 *argv, u32 *result)
     mode_manager = manager;
     mode = 1;
     apple_title_save(controller, TITLE_ELEMENT);
-    apple_title(controller, TITLE_ELEMENT, LABEL_ID, TITLE_PROVIDER);
+    apple_title(controller, TITLE_ELEMENT, label_id, TITLE_PROVIDER);
     apple_clear_key(controller, GROUP_3, KEY_3_10);
     apple_artists_count(browse);
     apple_on_enter(controller, RAINBOS_TAG_ID(enter_id));
@@ -568,35 +546,6 @@ void on_keep_artist(u32 *r)
     apple_record_artist((u32)fake, (u32 *)(sp + SP_KEEP_TEXT), (u32 *)(sp + SP_KEEP_UNITS));
 }
 
-/* Answers the label's string, and hands the menu builder a Music menu with Album Artists after Artists. */
-void on_resource_found(u32 *r)
-{
-    volatile u32 *result = (volatile u32 *)(RAINBOS_SP(r) + 4);
-    if (r[5] == TYPE_STR && r[6] == LABEL_ID && !*result)
-        *result = (u32)LABEL;
-    else if (r[5] == TYPE_MENU && r[6] == MUSIC_MENU_ID && *result == STOCK_MUSIC_MENU && music_ready)
-        *result = (u32)music;
-}
-
-static void make_music_menu(void)
-{
-    const u32 *stock = (const u32 *)STOCK_MUSIC_MENU;
-    const u32 *artists = stock + 1 + ARTISTS_ITEM * ITEM_WORDS;
-    u32 *item = music + 1 + (ARTISTS_ITEM + 1) * ITEM_WORDS;
-    if (stock[0] != MUSIC_ITEMS || artists[ITEM_ACTION] != RAINBOS_TAG_ID(F_ARTISTS)) {
-        rb->log("album-artists: the Music menu is not Apple's; leaving it alone");
-        return;
-    }
-    music[0] = MUSIC_ITEMS + 1;
-    copy_words(music + 1, stock + 1, (ARTISTS_ITEM + 1) * ITEM_WORDS);
-    copy_words(item, artists, ITEM_WORDS);
-    item[ITEM_ACTION] = RAINBOS_TAG_ID(open_id);
-    item[ITEM_LABEL] = (POSITION_CODE << 16) | LABEL_ID;
-    item[ITEM_LABEL_AGAIN] = LABEL_ID;
-    copy_words(item + ITEM_WORDS, artists + ITEM_WORDS, (MUSIC_ITEMS - ARTISTS_ITEM - 1) * ITEM_WORDS);
-    music_ready = 1;
-}
-
 void rainbos_init(const struct rainbos_api *api)
 {
     rb = api;
@@ -607,7 +556,11 @@ void rainbos_init(const struct rainbos_api *api)
         api->log("album-artists: the core's function table is full");
         return;
     }
-    make_music_menu();
-    if (music_ready)
+    label_id = api->register_string(LABEL);
+    if (!label_id) {
+        api->log("album-artists: the core's string table is full");
+        return;
+    }
+    if (!api->add_menu_item(MUSIC_MENU_ID, RAINBOS_TAG_ID(F_ARTISTS), RAINBOS_TAG_ID(open_id), label_id))
         api->log("album-artists: Music has Album Artists after Artists");
 }
