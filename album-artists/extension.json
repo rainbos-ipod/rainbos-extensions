@@ -1,5 +1,6 @@
 {
   "name": "album-artists",
+  "version": "1.0",
   "display_name": "Album Artists",
   "description": "Browse by album artist, so compilations and guest spots stop cluttering Artists.",
   "where": "Music › Album Artists",

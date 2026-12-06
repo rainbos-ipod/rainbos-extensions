@@ -1,5 +1,6 @@
 {
   "name": "up-next",
+  "version": "1.0",
   "display_name": "Up Next",
   "description": "Hold Select on a song, album or artist to play it next or last, and see what plays next.",
   "where": "Music › Up Next",

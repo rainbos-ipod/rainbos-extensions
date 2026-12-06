@@ -1,5 +1,6 @@
 {
   "name": "hold-menu",
+  "version": "1.0",
   "display_name": "Hold Menu for Home",
   "description": "Hold Menu on any screen to jump back to the main menu.",
   "where": "Everywhere",

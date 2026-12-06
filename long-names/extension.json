@@ -1,5 +1,6 @@
 {
   "name": "long-names",
+  "version": "1.0",
   "display_name": "Long Names",
   "description": "A name too long for the screen scrolls when you highlight it.",
   "where": "Music lists",

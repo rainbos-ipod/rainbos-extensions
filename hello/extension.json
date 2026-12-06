@@ -1,5 +1,6 @@
 {
   "name": "hello",
+  "version": "1.0",
   "display_name": "Hello",
   "description": "Shows RainbOS as the version in About and adds Hello to Music, to check that extensions load.",
   "where": "Music › Hello",

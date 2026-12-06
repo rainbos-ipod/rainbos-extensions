@@ -1,5 +1,6 @@
 {
   "name": "crossfeed",
+  "version": "1.0",
   "display_name": "Crossfeed",
   "description": "Mixes a little of each channel into the other, so hard-panned stereo sounds natural on headphones.",
   "where": "Settings › Crossfeed",

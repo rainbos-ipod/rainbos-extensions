@@ -1,5 +1,6 @@
 {
   "name": "custom-eq",
+  "version": "1.0",
   "display_name": "Custom EQ",
   "description": "Set five EQ bands yourself, then choose Custom in Settings › EQ.",
   "where": "Settings › Custom EQ",

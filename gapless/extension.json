@@ -1,5 +1,6 @@
 {
   "name": "gapless",
+  "version": "1.0",
   "display_name": "Gapless Playback",
   "description": "Live albums and mixes play from one track into the next with no pause.",
   "where": "Settings › Gapless",

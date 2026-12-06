@@ -1,5 +1,6 @@
 {
   "name": "quick-scroll",
+  "version": "1.0",
   "display_name": "Quick Scroll",
   "description": "Spin fast through a long list and a big letter shows where you are.",
   "where": "Songs, Artists, Albums, Genres and Composers",
