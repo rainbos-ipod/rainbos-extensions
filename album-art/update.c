@@ -8,16 +8,16 @@
  * 1. Looking: it walks the iTunesDB's tracks and keeps every album and artist pair with no entry in covers.bin, with
  *    the first TRACKS_TRIED of its tracks, up to MAX_ALBUMS a run.
  * 2. Making: for each, it opens a track, finds the picture embedded in it (ID3v2 APIC or PIC, MP4 covr), decodes a
- *    baseline JPEG with jpeg.c and appends the 576-byte picture to RainbOS\art\update.tmp. A track without a picture
+ *    baseline JPEG with jpeg.c or a PNG with png.c and appends the 576-byte picture to RainbOS\art\update.tmp. A track without a picture
  *    passes to the album's next track. An album none of whose tried tracks has a picture gets "no art"; one whose
- *    picture is a PNG, a progressive JPEG or anything else jpeg.c refuses is skipped, with no entry, so a later
- *    version can make it.
+ *    picture is a progressive JPEG, an interlaced PNG or anything else the decoders refuse is skipped, with no
+ *    entry, so the installer or a later version can make it. The result counts these as "Could not read".
  * 3. Writing: when every album is done, or Menu stops the run, it writes the whole new file once, the old entries
  *    and the new merged in key order, the old pictures and then the new, to RainbOS\art\covers.new, and has
  *    album_art.c copy that over covers.bin. covers.bin is untouched until then, so a run cut short leaves it whole,
  *    and a copy cut short is finished at the next boot.
  *
- * Every buffer is static; it allocates nothing. */
+ * Every buffer is static, but for the window and row png.c borrows from Apple's heap while a PNG decodes. */
 
 #include <stdarg.h>
 
@@ -66,7 +66,7 @@ static int last_album, have_last;
 
 /* Making: the album and the track being tried, and what the tried tracks had. */
 static u32 current, tried, saw_skip;
-static int decoding, album_begun;
+static int decoding, decoding_png, album_begun;
 static u32 open_tries;
 static const char *skip_reason;
 static u32 added, without_art, skipped;
@@ -140,7 +140,7 @@ COLD static void show_counts(void)
 {
     row(1, "Added %u", added);
     row(2, "No art %u", without_art);
-    row(3, "Skipped %u", skipped);
+    row(3, "Could not read %u", skipped);
 }
 
 /* UTF-16LE units to UTF-8, cut to fit. */
@@ -460,6 +460,7 @@ COLD static void close_song(void)
         apple_close(song_fd);
     song_fd = -1;
     decoding = 0;
+    png_stop();
 }
 
 /* Opens the album's next track and starts decoding its picture: 1, or 0 if there is none to decode, or TRY_AGAIN at
@@ -496,16 +497,20 @@ COLD static int start_track(struct album *a)
     if (found != FOUND)
         return 0;
     const u8 *m = window_get(at, 8);
-    if (!m || m[0] != 0xff || m[1] != 0xd8) {
-        skip_reason = m && m[0] == 0x89 && m[1] == 'P' ? "a PNG" : "a picture that is not a JPEG";
+    decoding_png = m && m[0] == 0x89 && m[1] == 'P';
+    if (!decoding_png && (!m || m[0] != 0xff || m[1] != 0xd8)) {
+        skip_reason = "a picture that is neither a JPEG nor a PNG";
         saw_skip = 1;
         return 0;
     }
-    int r = jpeg_start(at, end);
+    int r = decoding_png ? png_start(at, end) : jpeg_start(at, end);
     if (r == JPEG_MORE)
         return 1;
-    skip_reason = r == JPEG_PROGRESSIVE ? "a progressive JPEG" : r == JPEG_UNSUPPORTED ? "a JPEG it does not decode"
-                                                                                      : "a broken JPEG";
+    skip_reason = r == JPEG_PROGRESSIVE ? "a progressive JPEG"
+                  : r == PNG_INTERLACED ? "an interlaced PNG"
+                  : r == PNG_NO_MEMORY  ? "a PNG too large for the free memory"
+                  : r == JPEG_UNSUPPORTED ? (decoding_png ? "a PNG it does not decode" : "a JPEG it does not decode")
+                                          : (decoding_png ? "a broken PNG" : "a broken JPEG");
     saw_skip = 1;
     return 0;
 }
@@ -519,8 +524,8 @@ COLD static void album_done(u32 result)
     a->result = (u8)result;
     if (result == ART) {
         a->picture = (u8)added++;
-        say("album-art: %s: %u x %u JPEG at 1/%u in %u ms of work, %u ms in all", album_name, jpeg_width,
-            jpeg_height, jpeg_scale, udiv(album_work, 1000), udiv(now - album_start, 1000));
+        say("album-art: %s: %u x %u %s at 1/%u in %u ms of work, %u ms in all", album_name, jpeg_width,
+            jpeg_height, decoding_png ? "PNG" : "JPEG", jpeg_scale, udiv(album_work, 1000), udiv(now - album_start, 1000));
     } else if (result == NOTHING) {
         without_art++;
         say("album-art: %s: no picture", album_name);
@@ -560,7 +565,7 @@ COLD static void make_some(u32 until)
 {
     while ((i32)(until - NOW_US()) > 0 && !stop_asked) {
         if (decoding) {
-            int r = jpeg_step(until);
+            int r = decoding_png ? png_step(until) : jpeg_step(until);
             if (r == JPEG_MORE)
                 return;
             if (r == JPEG_DONE) {
@@ -573,7 +578,7 @@ COLD static void make_some(u32 until)
                 }
                 skip_reason = "the picture could not be written";
             } else {
-                skip_reason = "a broken JPEG";
+                skip_reason = decoding_png ? "a broken PNG" : "a broken JPEG";
             }
             saw_skip = 1;
             close_song();

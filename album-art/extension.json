@@ -1,6 +1,6 @@
 {
   "name": "album-art",
-  "sources": ["album_art.c", "update.c", "jpeg.c"],
+  "sources": ["album_art.c", "update.c", "jpeg.c", "png.c"],
   "hooks": [
     {"site": "np_string", "handler": "on_np_string"},
     {"site": "view_draw", "handler": "on_view_draw"},

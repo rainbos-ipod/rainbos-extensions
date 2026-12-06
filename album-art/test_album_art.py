@@ -23,12 +23,14 @@ the installer found no art for, or the placeholder the README draws for the late
 three, so moving between songs changes the art and the layout. Free heap is read at every allocation and free while
 Now Playing is on screen.
 
-UpdateAlbumArtInEmulator checks Update Album Art, ticket 0089, on the same library with the late album and five late
-albums whose songs carry covers made by testlib: a 300- and a 1,400-pixel baseline JPEG, a 500-pixel one in MP4
-songs, a progressive JPEG and a PNG. Five runs: before, Late Cover 1's song with the placeholder; update, Update Album
-Art from Settings with screenshots of its progress and result, then Late Cover 1's song with its new art; nothing,
-the same on a disk with nothing to make; stop, Menu while the 1,400-pixel cover decodes; again, the next boot of the
-update run's disk. It compares the new pictures with what the installer makes of the same files, within a
+UpdateAlbumArtInEmulator checks Update Album Art, tickets 0089 and 0090, on the same library with the late album and
+eleven late albums whose songs carry covers made by testlib: PNGs of every colour type at 8 and 16 bits with every
+filter and every kind of deflate block, one wider than 768 pixels; a 300- and a 1,400-pixel baseline JPEG and a
+500-pixel one in MP4 songs; and a progressive JPEG and an interlaced PNG, which it skips. Five runs: before, Late
+Cover 1's song with the placeholder; update, Update Album Art from Settings with screenshots of its progress and
+result, then Late Cover 1's song with its new art, made from a PNG; nothing, the same on a disk with nothing to make;
+stop, Menu while the 1,400-pixel cover decodes; again, the next boot of the update run's disk. It compares the new
+pictures with what the installer makes of the same files, within a
 tolerance, and prints the time per album.
 
 Needs what core/test_e2e.py needs, found the same way by core/paths.py, and a release build of rainbow-installer
@@ -331,14 +333,21 @@ UPDATE = WORK / "update"
 LATE_ARTIST = "Rainbow Test Late"
 LATE_ALBUM = "Late Arrivals"
 # The late albums with a cover, in the order testlib adds them and Rainbow Test opens with them: each a name, the
-# testlib jpeg options, and whether its songs are MP4s holding the picture in covr. The PNG is written here. The
-# 300- and 1,400-pixel covers are about the size of ticket 0050's photographs, 40 KB and 449 KB, by their grain.
-COVERS = (("c300", ("--side", "300", "--noise", "48"), False),
-          ("c1400", ("--side", "1400", "--noise", "16", "--restart", "8"), False),
-          ("c500", ("--side", "500", "--sampling", "444", "--noise", "16"), True),
-          ("cprog", ("--side", "300", "--progressive"), False),
-          ("cpng", None, False))
-ART, SKIPPED_COVERS = (1, 2, 3), (4, 5)
+# testlib command and its options, and whether its songs are MP4s holding the picture in covr. The 300- and
+# 1,400-pixel JPEGs are about the size of ticket 0050's photographs, 40 KB and 449 KB, by their grain. The PNGs
+# cycle through the five filters row by row unless they name one.
+COVERS = (("pga", "png", ("--side", "150", "--height", "200", "--colour", "grey-alpha", "--filter", "paeth"), False),
+          ("c1400", "jpeg", ("--side", "1400", "--noise", "16", "--restart", "8"), False),
+          ("c500", "jpeg", ("--side", "500", "--sampling", "444", "--noise", "16"), True),
+          ("cprog", "jpeg", ("--side", "300", "--progressive"), False),
+          ("c300", "jpeg", ("--side", "300", "--noise", "48"), False),
+          ("p300", "png", ("--side", "300", "--noise", "48"), False),
+          ("pgrey16", "png", ("--side", "200", "--colour", "grey", "--depth", "16", "--deflate", "fixed"), False),
+          ("ppal", "png", ("--side", "120", "--colour", "palette", "--deflate", "stored"), False),
+          ("prgba16", "png", ("--side", "256", "--colour", "rgba", "--depth", "16", "--noise", "8"), True),
+          ("p780", "png", ("--side", "780", "--height", "820", "--colour", "grey"), False),
+          ("pinter", "png", ("--side", "300", "--interlace"), False))
+ART, SKIPPED_COVERS = (1, 2, 3, 5, 6, 7, 8, 9, 10), (4, 11)
 # How close the player's picture must be to the installer's for the same file: they dither the same luminance at
 # different scales, so they are compared as the means of 8 x 8 blocks of greys, 0 to 255.
 BLOCK, MEAN_TOLERANCE, MAX_TOLERANCE = 8, 8, 24
@@ -353,7 +362,7 @@ ENGLISH = "wait 12s\npress select\nwait 1s\n"
 # Update Album Art, after Contrast. The wheel's first turn after boot loses four positions.
 TO_MENU = "press menu\nwait 1s\n" * 4
 TO_ITEM = "turn 14\nwait 300ms\npress select\nwait 1s\nturn 39\nwait 500ms\nturn 8\nwait 500ms\nscreenshot item.png\n"
-PROGRESS_SHOTS = 24
+PROGRESS_SHOTS = 32
 # Before: Late Cover 1's song plays with the placeholder. In the emulator, once a song of this library has played and
 # paused, the extension's opens and reads failed for as long as was tried, -12 and -1, and the core's report stopped
 # too; after the 1,400-pixel cover's song, with its 449 KB tag, even Now Playing's read of covers.bin failed. So the
@@ -361,7 +370,7 @@ PROGRESS_SHOTS = 24
 BEFORE_SCRIPT = ENGLISH + PLAY_FIRST + "screenshot before-1.png\n"
 UPDATE_SCRIPT = (
     ENGLISH + "probe heap\n" + TO_ITEM + "press select\n"
-    + "".join(f"wait 250ms\nscreenshot progress-{i:02}.png\n" for i in range(1, PROGRESS_SHOTS + 1))
+    + "".join(f"wait 500ms\nscreenshot progress-{i:02}.png\n" for i in range(1, PROGRESS_SHOTS + 1))
     + "wait 4s\nscreenshot result.png\npress menu\nwait 1s\npress menu\nwait 1s\nprobe heap\n"
     + "turn -40\nwait 300ms\n" + PLAY_FIRST + "screenshot after-1.png\n"
     + "wait 10s\n")
@@ -378,17 +387,6 @@ def blocks(rows):
     k = BLOCK
     return [sum(rows[by * k + y][bx * k + x] for y in range(k) for x in range(k)) / (k * k)
             for by in range(SIDE // k) for bx in range(SIDE // k)]
-
-
-def png_file(side=64):
-    """A greyscale PNG, a horizontal ramp."""
-    import zlib
-
-    def chunk(kind, body):
-        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
-    raw = b"".join(b"\0" + bytes((x * 4) & 255 for x in range(side)) for _ in range(side))
-    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", side, side, 8, 0, 0, 0, 0))
-            + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
 
 
 def header_whole(data):
@@ -430,12 +428,9 @@ class UpdateAlbumArtInEmulator(unittest.TestCase):
         cls.covers_before = (volume / "RainbOS/art/covers.bin").read_bytes()
         late = list(library_args) + ["--late-album"]
         cls.cover_files = {}
-        for name, options, m4a in COVERS:
-            path = UPDATE / (f"{name}.png" if options is None else f"{name}.jpg")
-            if options is None:
-                path.write_bytes(png_file())
-            else:
-                run(TESTLIB, "jpeg", *options, "--out", path)
+        for name, kind, options, m4a in COVERS:
+            path = UPDATE / f"{name}.{'jpg' if kind == 'jpeg' else 'png'}"
+            run(TESTLIB, kind, *options, "--out", path)
             cls.cover_files[name] = path.read_bytes()
             late += ["--late-cover-m4a" if m4a else "--late-cover", path]
         ext = ("--add", f"RainbOS/ext/album-art.rbx={UPDATE / 'album-art.rbx'}")
@@ -513,6 +508,8 @@ class UpdateAlbumArtInEmulator(unittest.TestCase):
         art = covers(self.after())
         rows = lambda shot: [shot[ART_Y + y][ART_X:ART_X + SIDE] for y in range(SIDE)]  # noqa: E731
         self.assertEqual(rows(self.shot("before", "before-1.png")), placeholder())
+        # Late Cover 1's cover is a PNG.
+        self.assertEqual(self.cover_files[COVERS[0][0]][:4], b"\x89PNG")
         self.assertIsNotNone(art[self.late_key(1)])
         self.assertEqual(rows(self.shot("update", "after-1.png")), art[self.late_key(1)])
 
@@ -538,7 +535,7 @@ class UpdateAlbumArtInEmulator(unittest.TestCase):
             self.assertIsNotNone(new[self.late_key(n)])
         for n in SKIPPED_COVERS:
             self.assertNotIn(self.late_key(n), new, "skipped, with no entry")
-        self.assertEqual(len(new), len(old) + 4)
+        self.assertEqual(len(new), len(old) + 10)
         self.assertEqual(self.cat("update", "RainbOS/art/covers.new"), b"")
         self.assertEqual(self.cat("update", "RainbOS/art/update.tmp"), b"")
 
@@ -546,13 +543,21 @@ class UpdateAlbumArtInEmulator(unittest.TestCase):
         load = self.loads["update"]
         self.assertIn(f"album-art: {LATE_ALBUM}: no picture", load)
         self.assertIn("album-art: Late Cover 4: skipped, a progressive JPEG", load)
-        self.assertIn("album-art: Late Cover 5: skipped, a PNG", load)
+        self.assertIn("album-art: Late Cover 11: skipped, an interlaced PNG", load)
         self.assertIn("album-art: Late Cover 3: 500 x 500 JPEG at 1/8", load)
-        self.assertIn("album-art: Update Album Art: 3 added, 1 without art, 2 skipped, of 6 new albums;", load)
+        self.assertIn("album-art: Update Album Art: 9 added, 1 without art, 2 skipped, of 12 new albums;", load)
+
+    def test_png_covers_of_every_colour_type_depth_filter_and_block_kind_make_art(self):
+        load = self.loads["update"]
+        for n, size, scale in ((1, "150 x 200", 1), (6, "300 x 300", 1), (7, "200 x 200", 1), (8, "120 x 120", 1),
+                               (9, "256 x 256", 1), (10, "780 x 820", 2)):
+            m = re.search(rf"Late Cover {n}: {size} PNG at 1/{scale} in (\d+) ms of work, (\d+) ms in all", load)
+            self.assertIsNotNone(m, f"Late Cover {n}")
+            print(f"PNG {size}: {m[1]} ms of work, {m[2]} ms from start to end in the emulator")
 
     def test_time_per_album_for_300_and_1400_pixel_covers_is_measured(self):
         load = self.loads["update"]
-        for n, side, scale in ((1, 300, 4), (2, 1400, 8)):
+        for n, side, scale in ((5, 300, 4), (2, 1400, 8)):
             m = re.search(rf"Late Cover {n}: {side} x {side} JPEG at 1/{scale} in (\d+) ms of work, (\d+) ms in all",
                           load)
             self.assertIsNotNone(m, f"Late Cover {n}")
@@ -577,13 +582,13 @@ class UpdateAlbumArtInEmulator(unittest.TestCase):
 
     def test_menu_stops_the_run_and_keeps_the_finished_albums(self):
         load = self.loads["stop"]
-        self.assertIn("album-art: Update Album Art: 1 added, 1 without art, 0 skipped, of 6 new albums;", load)
+        self.assertIn("album-art: Update Album Art: 1 added, 1 without art, 0 skipped, of 12 new albums;", load)
         data = self.after("stop")
         self.assertTrue(header_whole(data))
         new = covers(data)
         self.assertIsNone(new[key(LATE_ALBUM, LATE_ARTIST)])
         self.assertIsNotNone(new[self.late_key(1)])
-        for n in (2, 3, 4, 5):
+        for n in range(2, len(COVERS) + 1):
             self.assertNotIn(self.late_key(n), new)
         self.assertEqual(self.shot("stop", "stopped.png"), self.shot("stop", "item.png"), "back on Settings")
 
@@ -608,7 +613,10 @@ class UpdateAlbumArtInEmulator(unittest.TestCase):
             return values
         update, nothing = menus("update"), menus("nothing")
         print(f"free heap at the main menu before and after: {update} with the work, {nothing} with none")
-        self.assertEqual(update[1] - update[0], nothing[1] - nothing[0])
+        # A PNG borrows its window and row from Apple's heap, more than 256 bytes, and gives them back. Apple's own
+        # allocations for the songs the run opens move the total by up to about 100 bytes: 68 with the PNG memory
+        # made static for a trial, so the heap untouched by it. A borrowed block the run kept would move it by more.
+        self.assertLess(abs((update[1] - update[0]) - (nothing[1] - nothing[0])), 256)
 
 
 if __name__ == "__main__":

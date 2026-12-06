@@ -11,16 +11,7 @@
 
 /* The largest square side decoded: 256 pixels a cell, which keeps a cell's sum of 8-bit pixels within 16 bits. */
 #define MAX_SIDE (16 * SIDE)
-#define FAST_BITS 8
 #define SCAN_WITHOUT_LUMA 100
-
-struct huff {
-    u8 len[1 << FAST_BITS];
-    u8 sym[1 << FAST_BITS];
-    i32 maxcode[17];
-    i32 valoff[17];
-    u8 vals[256];
-};
 
 struct component {
     u32 id, h, v, tq, td, ta;
@@ -30,8 +21,10 @@ struct component {
 u32 jpeg_width, jpeg_height, jpeg_scale;
 u16 jpeg_sums[SIDE * SIDE] __attribute__((aligned(4)));
 
-static u16 quant[4][64];
-static struct huff dc_tables[2], ac_tables[2];
+union decoder_tables decoder_tables;
+#define quant decoder_tables.jpeg.quant
+#define dc_tables decoder_tables.jpeg.dc
+#define ac_tables decoder_tables.jpeg.ac
 static u32 defined;
 #define DEFINED_QUANT(t) (1u << (t))
 #define DEFINED_DC(t) (1u << (4 + (t)))
@@ -219,6 +212,46 @@ static int cells(i32 p, u32 *lo, u32 *hi)
         *hi = (u32)(((u64)((u32)(p + 1) * SIDE + square - 1) * recip) >> 32) - 1;
     }
     return 1;
+}
+
+int sums_start(u32 shift)
+{
+    u32 side = jpeg_width < jpeg_height ? jpeg_width : jpeg_height;
+    jpeg_scale = 1u << shift;
+    square = side >> shift;
+    if (square > MAX_SIDE || !square)
+        return -1;
+    off_x = ((jpeg_width - side) / 2) >> shift;
+    off_y = ((jpeg_height - side) / 2) >> shift;
+    recip = udiv(0xffffffffu, square) + 1;
+    for (u32 i = 0; i < SIDE; i++)
+        cell_count[i] = 0;
+    for (u32 p = 0; p < square; p++) {
+        u32 lo, hi;
+        cells((i32)p, &lo, &hi);
+        for (u32 c = lo; c <= hi; c++)
+            cell_count[c]++;
+    }
+    for (u32 i = 0; i < SIDE * SIDE; i++)
+        jpeg_sums[i] = 0;
+    return 0;
+}
+
+static u32 row_lo, row_hi;
+
+int sums_row(u32 y)
+{
+    return cells((i32)y - (i32)off_y, &row_lo, &row_hi);
+}
+
+void sums_add(u32 x, u32 v)
+{
+    u32 lo, hi;
+    if (!cells((i32)x - (i32)off_x, &lo, &hi))
+        return;
+    for (u32 cy = row_lo; cy <= row_hi; cy++)
+        for (u32 cx = lo; cx <= hi; cx++)
+            jpeg_sums[cy * SIDE + cx] += (u16)v;
 }
 
 static u8 clamp(i32 v)
@@ -416,24 +449,9 @@ COLD static int start_frame(void)
     u32 side = jpeg_width < jpeg_height ? jpeg_width : jpeg_height, shift = 3;
     while (shift > 0 && (side >> shift) < SIDE)
         shift--;
-    jpeg_scale = 1u << shift;
-    square = side >> shift;
-    if (square > MAX_SIDE)
-        return JPEG_UNSUPPORTED;
     n = 8u >> shift;
-    off_x = ((jpeg_width - side) / 2) >> shift;
-    off_y = ((jpeg_height - side) / 2) >> shift;
-    recip = udiv(0xffffffffu, square) + 1;
-    for (u32 i = 0; i < SIDE; i++)
-        cell_count[i] = 0;
-    for (u32 p = 0; p < square; p++) {
-        u32 lo, hi;
-        cells((i32)p, &lo, &hi);
-        for (u32 c = lo; c <= hi; c++)
-            cell_count[c]++;
-    }
-    for (u32 i = 0; i < SIDE * SIDE; i++)
-        jpeg_sums[i] = 0;
+    if (sums_start(shift))
+        return JPEG_UNSUPPORTED;
     return JPEG_MORE;
 }
 

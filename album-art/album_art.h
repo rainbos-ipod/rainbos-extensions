@@ -98,6 +98,49 @@ void jpeg_picture(u8 *out);
 extern u32 jpeg_width, jpeg_height, jpeg_scale;
 /* The decoder's 48 x 48 sums, which Update Album Art borrows while the decoder is idle. */
 extern u16 jpeg_sums[SIDE * SIDE];
+/* The sums for a picture of jpeg_width x jpeg_height at 1 / (1 << shift): a centred square of it, emptied. -1 when
+ * the square at that scale is too large for 16-bit sums, more than 768 pixels. */
+int sums_start(u32 shift);
+/* A row of the picture at the scale: 0 outside the square. Then each pixel of it: x at the scale, and its grey,
+ * added to the cells it falls in. */
+int sums_row(u32 y);
+void sums_add(u32 x, u32 v);
+
+/* The decoders' tables, which share their memory since only one decoder runs at a time. */
+#define FAST_BITS 8
+struct huff {
+    u8 len[1 << FAST_BITS];
+    u8 sym[1 << FAST_BITS];
+    i32 maxcode[17];
+    i32 valoff[17];
+    u8 vals[256];
+};
+/* A canonical Huffman code as inflate reads it: how many codes of each length, then the symbols in code order. */
+struct inflate_tables {
+    u16 lit_count[16], lit_sym[288], dist_count[16], dist_sym[32];
+    u8 lengths[320];
+    /* A palette's greys. */
+    u8 grey[256];
+    /* The literal code by its first 9 bits: length << 9 | symbol, or 0 for a longer code. */
+    u16 fast[512];
+};
+union decoder_tables {
+    struct {
+        u16 quant[4][64];
+        struct huff dc[2], ac[2];
+    } jpeg;
+    struct inflate_tables png;
+};
+extern union decoder_tables decoder_tables;
+
+/* The PNG decoder: a PNG at `offset` in the window's file, reduced to a 48 x 48 picture with jpeg_picture. Answers
+ * as the JPEG decoder does, or with one of these. */
+#define PNG_INTERLACED 5
+#define PNG_NO_MEMORY 6
+int png_start(u32 offset, u32 end);
+int png_step(u32 until);
+/* Gives back the memory it borrowed; at the end, or to stop early. */
+void png_stop(void);
 
 /* Update Album Art. */
 void update_init(const struct rainbos_api *api);
