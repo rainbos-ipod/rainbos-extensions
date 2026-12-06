@@ -6,7 +6,10 @@
  * Every hold-Select add in Apple's browse lists ends in 0xb1cd4(manager, row). The hook there opens Options and
  * cancels Apple's add. A choice calls Apple's own copy, 0x472f0 for a row or 0x48878 for the chosen album, with the
  * playing queue as the target instead of On-The-Go. They append; for Play Next, the hook on 0x47ea4 gives each copy
- * the position after the playing entry, then after the copy before it, so an album keeps its order. */
+ * the position after the playing entry, then after the copy before it, so an album keeps its order.
+ *
+ * Up Next lists the entries after the playing one. Holding Select there opens Options with Clear Up Next, ticket
+ * 0092, which removes them with Apple's own remove, 0x515e0. */
 
 #include "rainbos.h"
 
@@ -25,6 +28,9 @@ extern u32 apple_view_find(u32 view, u32 kind);
 extern void apple_pool_text(u32 pool, u32 index, u16 *buf);
 extern void apple_hold_pools(u32 db);
 extern void apple_release_pools(u32 db);
+extern int apple_remove(u32 entry);
+extern void apple_on_key(u32 controller, u32 group, u32 code, u32 handler);
+extern void apple_clear_key(u32 controller, u32 group, u32 code);
 
 #define NIL 0x80000001u
 #define SCOPE (*(volatile u32 *)0x1041bab4)
@@ -32,9 +38,13 @@ extern void apple_release_pools(u32 db);
 /* Apple's browse object, script global 0x9ad, and its manager; the list, 0x99e, its screen view, the list view in
  * that, and the ID of the value the view counts by. */
 #define G_BROWSE 0x9ad
+#define G_CONTROLLER 0x99d
 #define BROWSE_MANAGER 0x1c
 #define G_LIST 0x99e
 #define LIST_SCREEN_VIEW 0x24
+/* The list's current screen, whose ID is at + 0x1c. */
+#define LIST_SCREEN 0x20
+#define VIEW_ID 0x1c
 #define LIST_VIEW_KIND 0x1700
 #define VIEW_COUNT_ID 0x1c
 #define ARTISTS_COUNT_ID 0x3304
@@ -95,9 +105,12 @@ static u32 next_first;
 /* What Up Next shows: the entries after the playing one when it opened, and the database they name. Row 0 is
  * marks[0]; marks[i] is row i << mark_shift; the last row asked for was last_row, at last_entry. */
 static u32 up_next_db;
+static u32 up_next_queue;
 static u32 marks[MARKS];
 static u32 mark_shift;
 static u32 last_row, last_entry;
+/* Whether Up Next is open, and how many of its own lists, Options and the question, are open over it. */
+static u32 up_next_open, over_up_next;
 static char text[3 * (TEXT_UNITS - 1) + 1];
 
 /* A zeroed stand-in for the manager: 0xb1cd4 finds no On-The-Go list in it and returns at once. */
@@ -276,16 +289,99 @@ static const char *up_next_text(unsigned row)
     return text;
 }
 
-static struct rainbos_list up_next_list = {0, 0, up_next_text, 0, 0};
+static void up_next_closed(void)
+{
+    up_next_open = 0;
+}
+
+static struct rainbos_list up_next_list = {0, 0, up_next_text, 0, up_next_closed};
+
+static void over_closed(void)
+{
+    over_up_next--;
+}
+
+/* Clear Up Next: every entry after the playing one goes, by Apple's remove, which unlinks it from the queue and from
+ * its track, takes it off the counts, drops the order caches and frees it. The playing song plays on to its end. */
+static void clear_up_next(void)
+{
+    u32 browse = native(G_BROWSE), manager = browse ? word(browse + BROWSE_MANAGER) : 0, playing, db, e;
+    if (manager && playing_queue(manager) == up_next_queue) {
+        playing = word(word(word(manager) + PREFS_AUDIO) + AUDIO_PLAYING);
+        db = word(manager + MANAGER_DB);
+        apple_hold_pools(db);
+        while ((e = word(playing + ENTRY_NEXT)) && !apple_remove(e))
+            ;
+        apple_release_pools(db);
+    }
+    up_next_list.rows = 0;
+    last_entry = 0;
+}
+
+enum answer { CANCEL, CLEAR, ANSWERS };
+static const char *const ANSWER_TEXT[ANSWERS] = {"Cancel", "Clear"};
+
+static const char *answer_text(unsigned row)
+{
+    return ANSWER_TEXT[row];
+}
+
+/* Either answer goes back to Up Next, past Options. */
+static void answer(unsigned row)
+{
+    if (row == CLEAR)
+        clear_up_next();
+    rb->close_list();
+    rb->close_list();
+}
+
+/* Apple's own questions, such as Reset All Settings, put Cancel first, where the highlight starts. */
+static struct rainbos_list question = {0, ANSWERS, answer_text, answer, over_closed};
+
+static const char *edit_text(unsigned row)
+{
+    (void)row;
+    return "Clear Up Next";
+}
+
+static void edit(unsigned row)
+{
+    (void)row;
+    if (!rb->open_list(&question))
+        over_up_next++;
+}
+
+static struct rainbos_list edit_options = {0, 1, edit_text, edit, over_closed};
+
+/* Whether the list showing is on one of the screens the core's lists show on: Artists', Albums', Genres' or
+ * Playlists'. */
+static int list_screen_showing(void)
+{
+    u32 list = native(G_LIST), view = list ? word(list + LIST_SCREEN) : 0;
+    u32 id = view ? word(view + VIEW_ID) & 0xffff : 0;
+    return id == 0x2610 || id == 0x260f || id == 0x2612 || id == 0x260d;
+}
+
+/* Holding Select in Up Next, which binds it while it shows: Options, over a row. */
+static int hold_up_next(u32 receiver, u32 nargs, u32 *argv, u32 *result)
+{
+    (void)receiver, (void)nargs, (void)argv, (void)result;
+    if (up_next_open && !over_up_next && up_next_list.rows && list_screen_showing() && !rb->open_list(&edit_options))
+        over_up_next++;
+    return 1;
+}
+
+static unsigned hold_id;
 
 /* The Up Next item: the songs after the playing one, in the order they will play. */
 static int open_up_next(u32 receiver, u32 nargs, u32 *argv, u32 *result)
 {
-    u32 n = 0, browse = native(G_BROWSE), manager = browse ? word(browse + BROWSE_MANAGER) : 0;
+    u32 n = 0, browse = native(G_BROWSE), manager = browse ? word(browse + BROWSE_MANAGER) : 0, controller;
     (void)receiver, (void)nargs, (void)argv, (void)result;
     mark_shift = 0;
     last_entry = 0;
-    if (manager && playing_queue(manager)) {
+    up_next_queue = 0;
+    if (manager && (up_next_queue = playing_queue(manager))) {
         u32 e = word(word(word(manager) + PREFS_AUDIO) + AUDIO_PLAYING);
         up_next_db = word(manager + MANAGER_DB);
         for (; (e = word(e + ENTRY_NEXT)); n++) {
@@ -299,7 +395,14 @@ static int open_up_next(u32 receiver, u32 nargs, u32 *argv, u32 *result)
         }
     }
     up_next_list.rows = n;
-    rb->open_list(&up_next_list);
+    /* Opening it closes any lists left open, which counts them off over_up_next first. */
+    if (!rb->open_list(&up_next_list) && (controller = native(G_CONTROLLER))) {
+        up_next_open = 1;
+        over_up_next = 0;
+        /* Saved on Music, which gets it back when Menu returns there. */
+        apple_clear_key(controller, RAINBOS_KEY_HOLD, RAINBOS_KEY_SELECT);
+        apple_on_key(controller, RAINBOS_KEY_HOLD, RAINBOS_KEY_SELECT, RAINBOS_TAG_ID(hold_id));
+    }
     return 1;
 }
 
@@ -309,8 +412,11 @@ void rainbos_init(const struct rainbos_api *api)
     rb = api;
     options.title = api->register_string("Options");
     up_next_list.title = api->register_string("Up Next");
+    edit_options.title = options.title;
+    question.title = api->register_string("Clear Up Next");
     open_id = api->register_function(open_up_next);
-    if (!options.title || !up_next_list.title || !open_id) {
+    hold_id = api->register_function(hold_up_next);
+    if (!options.title || !up_next_list.title || !question.title || !open_id || !hold_id) {
         api->log("up-next: the core's tables are full");
         return;
     }

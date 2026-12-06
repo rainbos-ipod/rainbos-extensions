@@ -19,7 +19,16 @@ battery:
 - shuffle: sets Shuffle to Songs, plays a song from Songs and holds Select on another.
 - both: Custom EQ and Up Next: changes a band in Custom EQ's list, then plays Elwyn and chooses Play Next for Kelor
   Elvelven, and opens Up Next.
-- hold-in-up-next: plays Elwyn, holds Select on Up Next's first row and opens On-The-Go.
+- cancel: plays Elwyn, holds Select on Up Next's first row, leaves Options with Menu, the question with Cancel and
+  then with Menu twice, opens Up Next again, On-The-Go and Now Playing.
+- clear-end, clear-next: plays Elwyn, opens Up Next and clears it, opens Up Next again and Now Playing, then lets
+  Elwyn play to its end, or presses Next. list-end and list-end-next do the same from the last song of Songs, for
+  what the player does at the end of a list.
+- clear-gapless: turns Gapless on and clears Up Next a second before Elwyn ends, then lets it end.
+- clear-add: clears Up Next, then chooses Play Next on Kelor Elvelven and Play Last on Lumros Mornes, opens Now
+  Playing and presses Next three times.
+- clear-otg: adds Kelor Elvelven and Lumros Mornes to On-The-Go, plays On-The-Go, holds Select in Up Next and opens
+  On-The-Go again. clear-playlist: plays the playlist Rainbow Test, clears Up Next and opens the playlist again.
 - artist and artist-stock: plays a song from Artists, holds Select on the artist and opens On-The-Go, with Up Next
   and on Apple's firmware.
 - long: a disk of 600 songs of 1 s. Plays the first song from Songs and pauses it, scrolls Songs and Up Next to
@@ -61,6 +70,8 @@ NOW_PLAYING_POSITION = range(23, 33)
 # Where the audio object stores a new playing entry at + 0x2a8, once each time another song starts. 0xa9424 and
 # 0xa96b8 clear it just before.
 PLAYING_STORE = 0xA9210
+# Where it clears the playing entry, before each new one and when playback stops.
+PLAYING_CLEAR = 0xA9424
 
 # Choose English and spend the wheel's first four positions, which move nothing; from then on every five positions
 # move a list one row. The main menu has Music highlighted.
@@ -102,7 +113,7 @@ PLAY_ELWYN = OPEN + down(SONGS) + OPEN + OPEN + "screenshot np-start.png\n" + SE
 UP_NEXT = BACK + LAST + OPEN
 # From a list in Music: the main menu, and its last item, Now Playing.
 NOW_PLAYING = BACK + BACK + LAST + OPEN
-PROBES = f"probe-at {PLAYING_STORE:#x} heap\n"
+PROBES = f"probe-at {PLAYING_STORE:#x} heap\nprobe-at {PLAYING_CLEAR:#x} heap\n"
 
 QUEUE = (PROBES + BOOT + PLAY_ELWYN + "log adds\n"
          + down(KELOR) + HOLD + "screenshot options.png\n" + PLAY_NEXT + "screenshot closed.png\n"
@@ -117,7 +128,7 @@ SONG_END = (PROBES + BOOT + PLAY_ELWYN + down(KELOR) + HOLD + PLAY_NEXT + NOW_PL
 # Each song played from Songs, for its Now Playing screen.
 REFERENCES = (BOOT + OPEN + down(SONGS) + OPEN
               + "".join(down(n - m) + OPEN + SETTLE + f"screenshot ref{n}.png\n" + BACK + DEAD
-                        for m, n in ((0, FANESIS), (FANESIS, KELOR), (KELOR, NOIS))))
+                        for m, n in ((0, FANESIS), (FANESIS, KELOR), (KELOR, LUMROS), (LUMROS, NOIS))))
 # Plays the first song of Junel Lobri, then holds Select on the next album, Müño Elsa.
 ALBUM = (BOOT + OPEN + down(ALBUMS) + OPEN + down(JUNEL_LOBRI) + OPEN + OPEN + SETTLE + BACK + BACK + DEAD
          + down(MUNO_ELSA - JUNEL_LOBRI) + HOLD + PLAY_NEXT + "screenshot albums.png\n" + OPEN
@@ -127,9 +138,49 @@ OTG = (BOOT + OPEN + down(SONGS) + OPEN + down(KELOR) + "screenshot idle-before.
        + "screenshot idle-held.png\n" + down(LEREN - KELOR) + OPEN + SETTLE + BACK + DEAD + down(LUMROS - LEREN) + HOLD
        + ADD_TO_OTG + "screenshot closed.png\n" + BACK + TOP + OPEN + "screenshot playlists.png\n" + LAST + OPEN
        + "screenshot otg.png\n")
-# Plays Elwyn, opens Up Next and holds Select on its first row, then opens On-The-Go.
-HOLD_IN_UP_NEXT = (BOOT + PLAY_ELWYN + UP_NEXT + "screenshot up-next.png\n" + HOLD + "screenshot held.png\n" + BACK
-                   + TOP + OPEN + LAST + OPEN + "screenshot otg.png\n")
+# In Up Next: Options, Clear Up Next, and the question with Cancel highlighted. CLEAR moves to Clear, the last row,
+# past any positions the wheel ignores, and chooses it.
+QUESTION = HOLD + OPEN
+CLEAR = "turn 10\nwait 500ms\n" + OPEN
+# Plays Elwyn and holds Select in Up Next; Menu out of Options; Cancel; Menu out of the question and of Options. Then
+# Up Next again, and On-The-Go.
+CANCEL = (BOOT + PLAY_ELWYN + UP_NEXT + "screenshot up-next.png\n" + HOLD + "screenshot held.png\n" + BACK
+          + "screenshot after-menu.png\n" + QUESTION + "screenshot question.png\n" + OPEN
+          + "screenshot after-cancel.png\n" + QUESTION + BACK + BACK + "screenshot after-question-menu.png\n" + UP_NEXT
+          + "screenshot reopened.png\n" + BACK + TOP + OPEN + LAST + OPEN + "screenshot otg.png\n")
+# Plays Elwyn and clears Up Next, then opens it again and Now Playing.
+CLEARED = (PROBES + BOOT + PLAY_ELWYN + UP_NEXT + QUESTION + CLEAR + "screenshot cleared.png\n" + UP_NEXT
+           + "screenshot reopened.png\n" + NOW_PLAYING + "log cleared\n")
+# The last song of Songs, and Now Playing.
+LAST_SONG = (PROBES + BOOT + OPEN + down(SONGS) + OPEN + down(TRACKS - 1) + OPEN + SETTLE + BACK + NOW_PLAYING
+             + "log cleared\n")
+TO_SONG_END = f"wait {SECONDS}s\nscreenshot end.png\nlog end\n"
+NEXT_AT_END = "press next\nwait 5s\nscreenshot end.png\nlog end\n"
+# Gapless on, in Settings' fifth row after Repeat; then Clear a second before Elwyn ends, at 94 s, when Gapless has
+# its 20 ms tick: Elwyn starts at 25.0 s, and Clear is highlighted at 51.5 s. Left alone that long, the player goes to
+# Now Playing within 10 s, so the wheel turns down every 2.35 s, which leaves Clear, the last row, highlighted.
+KEEP_AWAKE = "wait 2s\nturn 5\nwait 300ms\n"
+GAPLESS_ROW = 4
+CLEAR_GAPLESS = (PROBES + BOOT + down(SETTINGS) + OPEN + down(GAPLESS_ROW) + "press select\nwait 1s\n"
+                 + "screenshot gapless.png\n" + BACK + TOP + PLAY_ELWYN + UP_NEXT + QUESTION + "turn 10\nwait 500ms\n"
+                 + "log question\n" + KEEP_AWAKE * 18 + "wait 70ms\nlog clearing\n" + OPEN + "log cleared\n"
+                 + TO_SONG_END)
+# Clears Up Next, then Play Next on Kelor Elvelven and Play Last on Lumros Mornes from Songs, and Next three times.
+# The wheel ignores four positions after Clear and in the second Options, checked by eye.
+CLEAR_ADD = (PROBES + BOOT + PLAY_ELWYN + UP_NEXT + QUESTION + CLEAR + BACK + TOP + DEAD + down(SONGS) + OPEN
+             + down(KELOR) + HOLD + PLAY_NEXT + down(LUMROS - KELOR) + HOLD + DEAD + PLAY_LAST + NOW_PLAYING
+             + "log next\n"
+             + "".join(f"press next\n{SETTLE}screenshot np-next{i}.png\n" for i in (1, 2, 3)) + "log end\n")
+# Adds Kelor Elvelven and Lumros Mornes to On-The-Go and plays it; Up Next, a hold there, and On-The-Go again. The
+# screens of a list playing show the playing song's speaker.
+CLEAR_OTG = (BOOT + PLAY_ELWYN + down(KELOR) + HOLD + ADD_TO_OTG + down(LUMROS - KELOR) + HOLD + ADD_TO_OTG + BACK + TOP
+             + OPEN + LAST + OPEN + OPEN + SETTLE + BACK + "screenshot otg-before.png\n" + BACK + UP_NEXT
+             + "screenshot up-next.png\n" + HOLD + "screenshot held.png\n" + BACK + TOP + OPEN + LAST + OPEN
+             + "screenshot otg-after.png\n")
+# Plays the first song of the playlist Rainbow Test, clears Up Next, and opens the playlist again.
+CLEAR_PLAYLIST = (BOOT + OPEN + OPEN + OPEN + OPEN + SETTLE + BACK + "screenshot playlist-before.png\n" + BACK
+                  + UP_NEXT + "screenshot up-next.png\n" + QUESTION + CLEAR + "screenshot cleared.png\n" + BACK + TOP
+                  + OPEN + OPEN + "screenshot playlist-after.png\n")
 # One Select on Shuffle sets it to Songs.
 SHUFFLE = (BOOT + down(SETTINGS) + OPEN + down(SHUFFLE_ROW) + "press select\nwait 1s\nscreenshot shuffle-songs.png\n"
            + BACK + TOP + PLAY_ELWYN + down(KELOR) + "screenshot before.png\n" + HOLD + "screenshot held.png\n")
@@ -151,7 +202,8 @@ WITHOUT = (BOOT + PLAY_ELWYN + down(KELOR) + "screenshot before.png\n" + HOLD + 
 # Play Next highlighted; Up Next after the three adds, from Ñois Faor, and at its end, Lumros Mornes; Up Next after
 # Play Next on Müño Elsa, from Fanesis Morlo; On-The-Go with Kelor Elvelven and Lumros Mornes; Custom EQ's bands at
 # 0 dB, and with 60 Hz at +3 dB; Up Next after Play Next on Kelor Elvelven with Custom EQ loaded; On-The-Go empty,
-# with Apple's hint; and On-The-Go on Apple's firmware after a hold on Kelor Elvelven.
+# with Apple's hint; Options from a hold in Up Next, with Clear Up Next; the question, Cancel highlighted over Clear;
+# a list with no rows; and On-The-Go on Apple's firmware after a hold on Kelor Elvelven.
 OPTIONS_SCREEN = "06eba5591f0c43c845930ceb9d31207185697218b38c591ae114d8626fb5b46d"
 UP_NEXT_SCREEN = "0fed14a476fcca420bf8f06b89f5923bbd050e5cc9aaedf101d5809e986fe770"
 UP_NEXT_END_SCREEN = "1ead2ee35073d5899aae6af2e8f92a2b71ebb786f08477361a35b0f170c3fc6b"
@@ -161,6 +213,9 @@ EQ_SCREEN = "848abf5db678c631a4ab9641f7e9aa8bcdcd1b052f8655cea368d118f464736b"
 EQ_SET_SCREEN = "a95565ed8dba10c74a09e3d7c709a103fe3a2b92dd72151bfd634e93785275d9"
 BOTH_UP_NEXT_SCREEN = "8c4cd9f021e914cc9bfbd69ad0e7e98227da4a164360ac88054be435e039f393"
 EMPTY_OTG_SCREEN = "37dc856d53b8a31ecaa552cde2e18af0fcccb40d14f2c1c2c341d234cf1d9030"
+EDIT_OPTIONS_SCREEN = "0eca49503058cb7cb9963d4a1f9577242658bac1fe1d47563101e0f95d88f87c"
+QUESTION_SCREEN = "250938bb81d0b9f755cc1380ca159def3e9ee85b14ca99d2d84f881d4805a53c"
+EMPTY_LIST_SCREEN = "1a444bc64681053901afee9284b0a9f0958a9a81109ce11dbcfc107819fb6967"
 STOCK_OTG_SCREEN = "115b309ce2388c3334219e10993cbd72463f0b9433b7c1bc2435e77765b80cdb"
 
 
@@ -179,7 +234,7 @@ class UpNextInEmulator(unittest.TestCase):
                 raise unittest.SkipTest(f"{p} is missing; see core/test_e2e.py")
         WORK.mkdir(parents=True, exist_ok=True)
         run(sys.executable, CORE / "build.py", "--stock", STOCK, "--out", WORK / "core")
-        for ext in (HERE, HERE.parent / "custom-eq"):
+        for ext in (HERE, HERE.parent / "custom-eq", HERE.parent / "gapless"):
             run(sys.executable, CORE / "build_ext.py", "--stock", STOCK, "--out", WORK, ext)
         stock_area = WORK / "stock-area.bin"
         stock_area.write_bytes(STOCK.read_bytes().ljust(AREA_BYTES, b"\0"))
@@ -195,6 +250,9 @@ class UpNextInEmulator(unittest.TestCase):
             run(TESTLIB, "--tracks", TRACKS, "--audio", "--seconds", SECONDS,
                 *(a for n in names for a in ("--add", f"RainbOS/ext/{n}.rbx={WORK / n}.rbx")),
                 "--out", WORK / f"disk-{disk}.img")
+        run(TESTLIB, "--tracks", TRACKS, "--audio", "--seconds", SECONDS,
+            *(a for n in ("up-next", "gapless") for a in ("--add", f"RainbOS/ext/{n}.rbx={WORK / n}.rbx")),
+            "--out", WORK / "disk-gapless.img")
         run(TESTLIB, "--tracks", LONG_TRACKS, "--audio", "--add", f"RainbOS/ext/up-next.rbx={WORK / 'up-next'}.rbx",
             "--out", WORK / "disk-long.img")
 
@@ -212,8 +270,14 @@ class UpNextInEmulator(unittest.TestCase):
                 "references": (REFERENCES, "up-next", area), "album": (ALBUM, "up-next", area),
                 "otg": (OTG, "up-next", area), "shuffle": (SHUFFLE, "up-next", area), "both": (BOTH, "both", area),
                 "removed": (WITHOUT, "none", area), "stock": (WITHOUT, "none", STOCK),
-                "hold-in-up-next": (HOLD_IN_UP_NEXT, "up-next", area), "artist": (ARTIST, "up-next", area), "artist-stock": (ARTIST, "none", STOCK),
-                "long": (LONG, "long", area)}
+                "cancel": (CANCEL, "up-next", area), "artist": (ARTIST, "up-next", area),
+                "artist-stock": (ARTIST, "none", STOCK),
+                "long": (LONG, "long", area), "clear-end": (CLEARED + TO_SONG_END, "up-next", area),
+                "clear-next": (CLEARED + NEXT_AT_END, "up-next", area),
+                "list-end": (LAST_SONG + TO_SONG_END, "up-next", area),
+                "list-end-next": (LAST_SONG + NEXT_AT_END, "up-next", area),
+                "clear-gapless": (CLEAR_GAPLESS, "gapless", area), "clear-add": (CLEAR_ADD, "up-next", area),
+                "clear-otg": (CLEAR_OTG, "up-next", area), "clear-playlist": (CLEAR_PLAYLIST, "up-next", area)}
         procs = {name: start(name, *args) for name, args in runs.items()}
         cls.logs = {}
         for name, p in procs.items():
@@ -227,10 +291,15 @@ class UpNextInEmulator(unittest.TestCase):
     def screen(self, name, shot, rows=BODY):
         return screen_rows(self.shot(name, shot), rows)
 
-    def songs_started(self, name, after, before):
+    def songs_started(self, name, after, before, at=PLAYING_STORE):
         """How many times the playing entry changed between two log lines of a run."""
         log = self.logs[name].split(f" s] {after}\n", 1)[1].split(f" s] {before}\n", 1)[0]
-        return log.count(f"CPU at {PLAYING_STORE:#010x}")
+        return log.count(f"CPU at {at:#010x}")
+
+    def assert_stopped(self, name, after="cleared"):
+        """Between the log lines after and end, no song started and playback stopped."""
+        self.assertEqual(self.songs_started(name, after, "end"), 0)
+        self.assertEqual(self.songs_started(name, after, "end", PLAYING_CLEAR), 1)
 
     def test_all_runs_finish_their_scripts(self):
         for name, log in self.logs.items():
@@ -285,9 +354,52 @@ class UpNextInEmulator(unittest.TestCase):
     def test_while_shuffled_holding_select_stays_apples(self):
         self.assertEqual(self.screen("shuffle", "held.png"), self.screen("shuffle", "before.png"))
 
-    def test_holding_select_in_up_next_does_nothing(self):
-        self.assertEqual(self.screen("hold-in-up-next", "held.png"), self.screen("hold-in-up-next", "up-next.png"))
-        self.assertEqual(self.screen("hold-in-up-next", "otg.png"), EMPTY_OTG_SCREEN)
+    def test_holding_select_in_up_next_opens_options_with_clear_up_next(self):
+        self.assertEqual(self.screen("cancel", "held.png"), EDIT_OPTIONS_SCREEN)
+        self.assertEqual(self.screen("cancel", "question.png"), QUESTION_SCREEN)
+
+    def test_cancel_and_menu_leave_the_queue_as_it_was(self):
+        up_next = self.screen("cancel", "up-next.png")
+        for shot in ("after-menu.png", "after-cancel.png", "after-question-menu.png", "reopened.png"):
+            with self.subTest(shot):
+                self.assertEqual(self.screen("cancel", shot), up_next)
+        self.assertEqual(self.screen("cancel", "otg.png"), EMPTY_OTG_SCREEN)
+
+    def test_clear_empties_up_next_and_playback_stops_at_the_end_of_the_song(self):
+        for shot in ("cleared.png", "reopened.png"):
+            with self.subTest(shot):
+                self.assertEqual(self.screen("clear-end", shot), EMPTY_LIST_SCREEN)
+        for name in ("clear-end", "list-end", "clear-next", "list-end-next"):
+            with self.subTest(name):
+                self.assert_stopped(name)
+        self.assertEqual(self.screen("clear-end", "end.png"), self.screen("list-end", "end.png"))
+
+    def test_next_after_clear_does_what_it_does_at_the_end_of_a_list(self):
+        self.assertEqual(self.screen("clear-next", "end.png"), self.screen("list-end-next", "end.png"))
+
+    def test_with_gapless_the_song_that_was_next_does_not_play_after_clear(self):
+        # Elwyn ends a second after the press on Clear.
+        self.assert_stopped("clear-gapless", "clearing")
+        # Up Next, still showing, has no rows.
+        self.assertEqual(self.screen("clear-gapless", "end.png"), EMPTY_LIST_SCREEN)
+
+    def test_play_next_and_play_last_after_clear_add_to_the_empty_queue(self):
+        for i, ref in ((1, KELOR), (2, LUMROS)):
+            with self.subTest(next=i):
+                self.assertEqual(self.screen("clear-add", f"np-next{i}.png", NOW_PLAYING_TRACK),
+                                 self.screen("references", f"ref{ref}.png", NOW_PLAYING_TRACK))
+        self.assertEqual(self.songs_started("clear-add", "next", "end"), 2)
+
+    def test_clear_leaves_saved_playlists_unchanged(self):
+        # On-The-Go playing is the queue itself: Up Next is empty, and holding Select there opens nothing.
+        self.assertEqual(self.screen("clear-otg", "up-next.png"), EMPTY_LIST_SCREEN)
+        self.assertEqual(self.screen("clear-otg", "held.png"), EMPTY_LIST_SCREEN)
+        self.assertEqual(self.screen("clear-otg", "otg-after.png"), self.screen("clear-otg", "otg-before.png"))
+        # A playlist plays from a copy, which Clear empties.
+        self.assertEqual(self.screen("clear-playlist", "cleared.png"), EMPTY_LIST_SCREEN)
+        self.assertNotEqual(self.screen("clear-playlist", "up-next.png"), EMPTY_LIST_SCREEN)
+        self.assertEqual(self.screen("clear-playlist", "playlist-after.png"),
+                         self.screen("clear-playlist", "playlist-before.png"))
 
     def test_holding_select_on_an_artist_stays_apples(self):
         for shot in ("held.png", "otg.png"):

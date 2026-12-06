@@ -1,7 +1,8 @@
 # Up Next
 
 Play Next and Play Last from any song or album list, and an Up Next list of what plays next
-([ticket 0075](../../../rainbow-ipod-installer/issues/features/0075-up-next-queue-in-the-emulator.md)), as
+([ticket 0075](../../../rainbow-ipod-installer/issues/features/0075-up-next-queue-in-the-emulator.md)), with Clear
+Up Next ([ticket 0092](../../../rainbow-ipod-installer/issues/features/0092-clear-up-next.md)), as
 [ticket 0067's findings](../../../rainbow-ipod-installer/docs/research/up-next-queue.md) recommend.
 
 ## What a person does
@@ -19,7 +20,17 @@ Play Next and Play Last from any song or album list, and an Up Next list of what
    chosen reads Unavailable and Options stays open. Pixo Plus changes the title instead; setting the title again
    while the screen was up did not redraw it in the emulator, so the row says it.
 5. **Up Next**, the last item in Music, lists the songs after the playing one by title, in the order they will play,
-   however many there are. It is empty when nothing plays. It is read-only: Select does nothing, and editing is for later.
+   however many there are. It is empty when nothing plays, and when On-The-Go itself plays. Select on a row does
+   nothing.
+6. **Hold Select on a row of Up Next**: Options opens with Clear Up Next. Choosing it asks Clear Up Next with Cancel
+   and Clear, Cancel highlighted and first, as in Apple's own questions such as Reset All Settings. Clear removes
+   every song after the playing one, and both answers go back to Up Next, which then has no rows after a Clear. The
+   playing song plays to its end and playback stops there, as at the end of a list; Next on it does the same. Menu
+   goes back a list and changes nothing. Play Next and Play Last then add to the emptied queue.
+
+A playlist plays from a copy that Apple makes when a song is chosen, so Clear empties the copy and the saved
+playlist keeps its songs. When On-The-Go plays, the queue is On-The-Go itself, so Up Next shows nothing and there is
+nothing to clear: the saved playlist never changes.
 
 Holding Select stays Apple's own add to On-The-Go when:
 
@@ -42,6 +53,8 @@ Holding Select stays Apple's own add to On-The-Go when:
 | `on_append` | `site_append`, `0x47ea4`, Apple's copy of one entry | During a Play Next only, gives each copy the position `{root, after}`: after the playing entry, then after the copy before it, so an album keeps its order. Otherwise it changes nothing |
 | Add to On-The-Go | Options' third row | Calls `0xb1cd4` itself, which the hook lets through |
 | `open_up_next` | the Up Next item, after Audiobooks in `Menu 0x25ee` | Counts the entries after the playing one by walking the queue's next links, remembering up to 32 of them evenly spaced on the way |
+| `hold_up_next` | `(2, 0x6f)`, holding Select, bound while Up Next opens | Saves Music's own handler with `0x1b9e0`, which Menu back to Music restores, and binds the key to this function; it opens Options with Clear Up Next when Up Next is the list showing and has rows |
+| `clear_up_next` | Clear | Removes each entry after the playing one with Apple's remove, `0x515e0`, holding the database. Apple's remove sends `'dpli'`, unlinks the entry from the queue and from its track's chain, takes it off the root's counts and drops the order caches, so the count, the caches and the next lookup stay Apple's own. The audio object keeps no pointer to the next entry (none in its first `0x3000` bytes, the preferences' `0x1000` or the manager's `0xc00`): the player looks it up when a song ends, so there is no prepared next track to reset |
 | `up_next_text` | each row Apple draws | Walks to the row's entry from the nearer of the last row asked for and the remembered entry before it, by next links or previous links (`+0xc`), and gives the track's title from the title pool, `[track + 0x24]` in the database's `+0xb0`, as UTF-8 |
 
 The queue counts its songs in a halfword and Apple's copy never checks it, so `add` refuses anything that would take
@@ -58,7 +71,7 @@ python3 extensions/up-next/test_up_next.py
 ```
 
 It needs what `core/test_e2e.py` needs, and `tools/testlib` with `--seconds`. It takes about five minutes,
-13 runs of rainbow-emu at once, 12 on 20 silent songs of 70 s and one on 600 songs of 1 s. It checks:
+21 runs of rainbow-emu at once, 20 on 20 silent songs of 70 s and one on 600 songs of 1 s. It checks:
 
 - holding Select on a song opens Options;
 - Play Next on Kelor Elvelven, Play Last on Lumros Mornes and Play Next on Ñois Faor, while Elwyn plays: Next then
@@ -72,12 +85,22 @@ It needs what `core/test_e2e.py` needs, and `tools/testlib` with `--seconds`. It
 - Play Next on the album Müño Elsa: Up Next's first six rows are the album's six songs, in its order;
 - holding Select with nothing playing changes nothing on screen, and Add to On-The-Go adds as Apple's hold does;
 - with Shuffle set to Songs, and on an artist, holding Select does what it does without the extension;
-- holding Select on a row of Up Next changes nothing and adds nothing to On-The-Go;
+- holding Select on a row of Up Next opens Options with Clear Up Next, and its question has Cancel highlighted;
+- Menu out of Options, Cancel, and Menu out of the question leave Up Next as it was, and add nothing to On-The-Go;
+- Clear empties Up Next; then Elwyn plays to its end and playback stops, on the screen a list's last song ends on,
+  and Next on Elwyn does what it does on a list's last song: no song starts and the playing entry is cleared;
+- with Gapless on, Clear a second before Elwyn ends: the song that was next does not play;
+- after a Clear, Play Next on Kelor Elvelven and Play Last on Lumros Mornes play in that order;
+- while On-The-Go plays, Up Next is empty and a hold there opens nothing, and On-The-Go keeps its songs; after a
+  Clear while the playlist Rainbow Test plays, the playlist keeps its songs;
 - with Custom EQ loaded too, both extensions' lists open and work in one run;
 - with the extension removed, the screens of a hold, of On-The-Go and of Now Playing are stock's.
 
 Screens are compared below the title bar, whose battery icon changes as the emulator charges. Where a screen has no
 reference in another run, the test holds the SHA-256 of one checked by eye.
+
+Left alone for about 10 s while a song plays, the player goes to Now Playing, so the Gapless run turns the wheel
+on the question until Clear is due.
 
 The runs are on battery, so the core writes its reports. The songs fit Apple's read-ahead cache: in ticket 0075's
 runs rainbow-emu never refilled it, so a song past what the cache read at play start stopped after its cached part
