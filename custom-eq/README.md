@@ -46,11 +46,15 @@ Choices, and why:
   complement. A missing, short or damaged file reads as every band at 0 dB. Every Select saves, as the other
   extensions' settings do, and nothing is written on FireWire or USB power, as in the core.
 - **The Settings item shows no value.** The values are on the list it opens.
+- **Custom chosen stays chosen over a restart.** Apple saves the choice by name in `iPod_Control\Device\Preferences`
+  (a counted UTF-16 name at file offset `0x8ea`). At start-up the first library load makes the player before the
+  core loads extensions, and the player clears a name no preset has (`0x4b114`), so Apple alone would boot with
+  EQ off. The extension reads the name from the file at start-up; if it is Custom, it puts it back in Apple's
+  mirror (library `+8`) once Custom is in the list and chooses Custom through `0xc5cf0`.
 
 With the extension removed, Settings has no Custom EQ item, Settings > EQ has no Custom, and Apple's table is its
-own, so the player is the core alone. Whether Apple's Preferences can name Custom after a restart, and what Apple
-does when the extension that made it is gone, was not seen in the emulator, where Apple did not keep any EQ choice
-over a restart; Apple's loader skips filter numbers beyond its own count, so such a preset would play flat (I).
+own, so the player is the core alone. If Preferences name Custom when the extension is gone, Apple finds no
+preset of that name at start-up and boots with EQ off.
 
 ## What it costs
 
@@ -68,8 +72,9 @@ It needs what `core/test_e2e.py` needs and a rainbow-emu with `record` (00e3a7c 
 On testlib disks whose songs are -6 dBFS sines at each band's centre it sets the bands to +12, -6, +6, -12 and +3 dB,
 chooses Custom and records each tone: each band plays what it asks for, within the skirts' 1 dB, lowered by the
 pre-cut, and within 0.2 dB of the design's response. Every band at +12 dB plays each tone without a clipped
-sample. A change made while a song plays applies to the songs that follow. A restart shows the same list and plays
-the same level. The disk with the extension deleted shows the same Settings and Settings > EQ as the core alone, and
+sample. A change made while a song plays applies to the songs that follow. A restart shows the same list, still has Custom
+chosen in Settings > EQ, and plays the same level with nothing chosen again; R & B chosen with the core alone stays
+chosen too. The disk with the extension deleted shows the same Settings and Settings > EQ as the core alone, and
 plays R & B the same, sample for sample. The Settings screens are checked against screens checked by eye.
 
 `gen_records.py` writes `records.h` from the table above; run it after changing the design.

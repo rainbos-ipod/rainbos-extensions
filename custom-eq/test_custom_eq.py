@@ -10,8 +10,11 @@ each band's centre, with the extension. Then it boots them in rainbow-emu at onc
   plays the first song and records it. Each band's level must be what the setting asks for there, less the core's
   pre-cut, and nothing may clip.
 - max-<hz>: the same with every band at its +12 dB maximum, which without the pre-cut clips every tone.
-- again: the next boot of the disk set-1000 saved. The list must show the setting, and choosing Custom must play
-  the 1 kHz tone at the level set-1000 recorded.
+- again: the next boot of the disk set-1000 saved, whose Preferences Apple wrote naming Custom about 3 s after the
+  play press. The list must show the setting, Settings > EQ must still have Custom chosen, and the first song must
+  play the 1 kHz tone at the level set-1000 recorded, with nothing chosen again.
+- core-again: the next boot of the disk core saved, R & B chosen with the core alone. Settings > EQ must still
+  have R & B chosen, and the song must play as it did.
 - removed, core: the disk set-1000 saved with the extension deleted, and a disk that never had it. Both open
   Settings and Settings > EQ, choose R & B and record. The screens and the songs must be the same.
 
@@ -65,11 +68,18 @@ CHOOSE_CUSTOM = ("press menu\nwait 1s\nturn -40\nwait 300ms\nturn 34\nwait 500ms
                  + ROW * 5 + "wait 200ms\nscreenshot eq.png\npress select\nwait 1s\n")
 PLAY = ("press menu\nwait 1s\npress menu\nwait 1s\nturn -40\nwait 300ms\npress select\nwait 1s\nturn -40\n"
         "wait 300ms\nturn 15\nwait 300ms\npress select\nwait 1s\nrecord out.wav\npress select\nwait 3s\nrecord-stop\n")
+# Back from the band list to Settings > EQ, which opens on the chosen preset, without choosing one.
+SHOW_EQ = "press menu\nwait 1s\nturn -40\nwait 300ms\nturn 34\nwait 500ms\npress select\nwait 1s\nscreenshot eq.png\n"
+# Apple writes iPod_Control\Device\Preferences whole when the disk spins down after a play press reads it, about
+# 3 s after the press. The EQ choice is a counted UTF-16 name at file offset 0x8ea.
+PREFS = "iPod_Control/Device/Preferences"
+PREFS_EQ_NAME = 0x8EA
+
 # Settings, highlighting the row after EQ; then up to its top, down to EQ, and in Settings > EQ down to R & B,
 # chosen and played.
 RNB = (BOOT + TO_CUSTOM_EQ + "screenshot settings.png\nturn -40\nwait 300ms\nturn 34\nwait 500ms\n"
-       "press select\nwait 1s\nscreenshot eq.png\n" + ROW * (PRESETS.index("R & B") + 1) + "press select\nwait 1s\n"
-       + PLAY)
+       "press select\nwait 1s\nscreenshot eq.png\n" + ROW * (PRESETS.index("R & B") + 1)
+       + "screenshot rnb.png\npress select\nwait 1s\n" + PLAY)
 
 # Custom chosen with every band at 0 dB and the first song playing, 2 s of it recorded; then back to Settings >
 # Custom EQ to set 60 Hz to +12 dB while the songs play on, and 2 s more recorded.
@@ -145,6 +155,15 @@ def delete_file(image, short_name):
     image.write_bytes(bytes(data))
 
 
+def preferences_eq(image):
+    """The EQ preset Apple's Preferences file on a disk names, or None without the file."""
+    r = subprocess.run([str(TESTLIB), "cat", str(image), PREFS], capture_output=True)
+    if r.returncode != 0:
+        return None
+    count = int.from_bytes(r.stdout[PREFS_EQ_NAME:PREFS_EQ_NAME + 2], "little")
+    return r.stdout[PREFS_EQ_NAME + 2:PREFS_EQ_NAME + 2 + 2 * count].decode("utf-16-le")
+
+
 def emulate(area, runs):
     """Boots each run at once, (disk, script) by name. Returns each run's log."""
     procs, logs = {}, {}
@@ -203,8 +222,11 @@ class CustomEqInEmulator(unittest.TestCase):
         shutil.copy(WORK / "set-1000.img", WORK / "removed-disk.img")
         delete_file(WORK / "removed-disk.img", b"CUSTOM~1RBX")
         again = (BOOT_SAVED + TO_CUSTOM_EQ + "press select\nwait 1s\n" + ROW * 4 + "wait 500ms\nscreenshot again.png\n"
-                 + CHOOSE_CUSTOM + PLAY)
-        cls.logs.update(emulate(area, {"again": ("set-1000.img", again), "removed": ("removed-disk.img", RNB.replace(BOOT, BOOT_SAVED, 1))}))
+                 + SHOW_EQ + PLAY)
+        cls.logs.update(emulate(area, {"again": ("set-1000.img", again),
+                                       "core-again": ("core.img", BOOT_SAVED + "turn 34\nwait 500ms\npress select\nwait 1s\n"
+                                                     "screenshot eq.png\n" + PLAY),
+                                       "removed": ("removed-disk.img", RNB.replace(BOOT, BOOT_SAVED, 1))}))
         cls.gain = {name: level_db(frames(WORK / name / "out.wav")) - INPUT_RMS_DB
                     for name in cls.logs if (WORK / name / "out.wav").exists()}
 
@@ -253,9 +275,16 @@ class CustomEqInEmulator(unittest.TestCase):
             self.assertLessEqual(level, expected + 0.05)
             self.assertGreaterEqual(level, expected - 0.2)
 
-    def test_the_setting_survives_a_restart(self):
+    def test_the_setting_and_the_choice_of_custom_survive_a_restart(self):
+        self.assertEqual(preferences_eq(WORK / "set-1000.img"), "Custom")
         self.assertEqual(self.screen("again", "again.png"), self.screen("set-1000", "set.png"))
+        self.assertEqual(self.screen("again", "eq.png"), EQ_SCREEN)
         self.assertAlmostEqual(self.gain["again"], self.gain["set-1000"], delta=0.01)
+
+    def test_apples_own_preset_survives_a_restart(self):
+        self.assertEqual(preferences_eq(WORK / "core.img"), "R & B")
+        self.assertEqual(self.screen("core-again", "eq.png"), self.screen("core", "rnb.png"))
+        self.assertAlmostEqual(self.gain["core-again"], self.gain["core"], delta=0.01)
 
     def test_with_the_extension_removed_the_player_is_the_core_alone(self):
         for shot in ("settings.png", "eq.png"):

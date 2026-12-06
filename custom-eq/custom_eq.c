@@ -48,6 +48,12 @@ extern int apple_eq_preset_choose(u32 library, const u16 *name, u32 zero);
 /* The library's player object, which holds the current preset's name at + 0x14. */
 #define LIBRARY_PLAYER 4
 #define PLAYER_PRESET_NAME 0x14
+/* Apple's Preferences, which the library mirrors from + 8: the chosen EQ preset is a counted UTF-16 name at file
+ * offset 0x8ea. The first library load makes the player before the core loads this extension, and the player
+ * clears that count when no preset has the name, so a Custom chosen before a restart is gone by then. */
+#define LIBRARY_PREFS 8
+#define PREFS_EQ_NAME 0x8ea
+static const char PREFS_PATH[] = "iPod_Control\\Device\\Preferences";
 
 #define MAGIC 0x31454352u /* "RCE1" */
 static const char PATH[] = "RainbOS\\customeq.set";
@@ -60,6 +66,8 @@ static int gain[BANDS];
 static u32 table[RECORDS][RECORD_WORDS];
 static u32 table_ready;
 static u32 library;
+/* Preferences named Custom at start-up; cleared once Custom is chosen again. */
+static u32 restore_custom;
 static u16 preset[PRESET_BYTES / 2];
 static char row_text[BANDS][16];
 
@@ -88,6 +96,28 @@ static void load(void)
             gain[b] = (int)(file[1] >> (4 * b) & 15) - STEPS;
     }
     apple_close(fd);
+}
+
+/* Whether Apple's Preferences file names Custom as the EQ preset. The file layer has no seek, so this reads up to
+ * the name in blocks. */
+static u32 prefs_name_custom(void)
+{
+    u16 buf[64];
+    u32 at = 0, found = 0, want;
+    int fd = apple_open(apple_current_volume(), PREFS_PATH, OPEN_READ);
+    if (fd < 0)
+        return 0;
+    while (at + sizeof buf <= PREFS_EQ_NAME && apple_read(fd, buf, sizeof buf) == (int)sizeof buf)
+        at += sizeof buf;
+    want = PREFS_EQ_NAME - at + sizeof NAME;
+    if (want <= sizeof buf && apple_read(fd, buf, want) == (int)want) {
+        const u16 *name = buf + (PREFS_EQ_NAME - at) / 2;
+        found = 1;
+        for (u32 i = 0; i < sizeof NAME / 2; i++)
+            found &= name[i] == NAME[i];
+    }
+    apple_close(fd);
+    return found;
 }
 
 /* Returns 1 if the gains reached the file. On external power they stay in memory until a change on battery. */
@@ -133,14 +163,15 @@ static void set_values(u16 *values)
         values[i] = (u16)(i < BANDS ? filter(i) * VALUE_SCALE : 0);
 }
 
-/* Apple's preset step has run: add Custom to the list it made, or bring its values up to date. */
+/* Apple's preset step has run: add Custom to the list it made, or bring its values up to date. Custom goes in even
+ * before the table is ready: the first library load makes the player right after this step, and the player clears
+ * an EQ choice from Preferences that names no preset, so a Custom chosen before a restart needs its node by then.
+ * Until the table is installed, Apple's loader skips Custom's filter numbers. */
 void on_eq_presets_made(u32 *r)
 {
     u32 node;
     install_table();
     library = r[4];
-    if (!table_ready)
-        return;
     node = apple_eq_preset_find(library, NAME);
     if (!node) {
         for (u32 i = 0; i < PRESET_BYTES / 2; i++)
@@ -156,6 +187,17 @@ void on_eq_presets_made(u32 *r)
     }
     set_values((u16 *)(node + NODE_VALUES));
     set_values((u16 *)(node + NODE_PRESET + PRESET_VALUES));
+    /* Put the choice back where the player cleared it, in the mirror, then choose Custom as Settings > EQ does. */
+    if (restore_custom && word(library + LIBRARY_PLAYER)) {
+        u16 *mirror = (u16 *)(library + LIBRARY_PREFS + PREFS_EQ_NAME);
+        restore_custom = 0;
+        if (!mirror[0]) {
+            for (u32 i = 0; i < sizeof NAME / 2; i++)
+                mirror[i] = NAME[i];
+            apple_eq_preset_choose(library, NAME, 0);
+            rb->log("custom-eq: Custom chosen again, as Preferences name it");
+        }
+    }
 }
 
 /* After a change: Custom's values, and if Custom is the preset Apple is applying, apply it again. */
@@ -233,6 +275,7 @@ void rainbos_init(const struct rainbos_api *api)
     unsigned open_id, value_id;
     rb = api;
     load();
+    restore_custom = prefs_name_custom();
     install_table();
     open_id = api->register_function(open_list);
     band_list.title = api->register_string(LABEL);
