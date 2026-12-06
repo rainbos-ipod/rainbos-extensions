@@ -7,6 +7,8 @@ a person knows to run Update Album Art. Ticket
 [0079](../../../rainbow-ipod-installer/issues/features/0079-album-artwork-in-the-emulator.md), on the findings of
 [ticket 0050](../../../rainbow-ipod-installer/docs/research/album-art-on-the-4g-mono.md); the placeholder is ticket
 [0088](../../../rainbow-ipod-installer/issues/features/0088-a-placeholder-for-albums-not-yet-scanned.md).
+Update Album Art in Settings makes the missing art on the player, with no computer: ticket
+[0089](../../../rainbow-ipod-installer/issues/features/0089-update-album-art-on-the-player.md).
 
 ## Where the art comes from
 
@@ -109,17 +111,83 @@ Three hooks, sites in `sdk/apple.ld`:
   placeholder with Apple's copybits, `0xd6f6c`, into the bitmap the line drew into, at its graphics context's origin, which pushes
   it to the LCD inside Apple's own draw pass.
 
+## Update Album Art
+
+A Settings item after Contrast. Choosing it opens a list titled Album Art whose first row shows the progress,
+"Album 3 of 6", and then the end, "Done", and whose other rows count the albums added, without art and skipped.
+Nothing runs at any other time. Menu stops it and keeps the albums it finished. The work is in
+[`update.c`](update.c), the decoder in [`jpeg.c`](jpeg.c).
+
+**In slices.** The work runs from the interface task's event loop, hooked at `site_event`, `0x7cdf0`, the
+instruction after the core's own event hook. At the menus the loop gets an event about four times a second. Each
+event gets a slice of about 100 ms, then the rows it changed are redrawn, so the screen moves on and Menu is
+honoured within a slice. Every step keeps its state in static variables and picks up where the last slice stopped;
+the decoder stops between MCUs. In the emulator the slices take about 55 % of the time while a large cover decodes.
+
+**Looking.** It reads `iPod_Control\iTunes\iTunesDB` through Apple's file layer and keeps each album and artist pair
+whose key covers.bin lacks, with the first three of its tracks, up to 128 albums a run; past that it says "Done; run
+again". Tracks with no album are left out, as the installer leaves them.
+
+**Making.** For each album it opens a track and finds its picture: in an ID3v2.2 to 2.4 tag the front cover, else
+the first picture, from `APIC` or `PIC`; in an MP4 file `moov/udta/meta/ilst/covr/data`. A track without a picture
+passes to the album's next track, as the installer does. A baseline JPEG is decoded by `jpeg.c`, cropped to a
+centred square, averaged to 48 x 48 and dithered with Floyd-Steinberg to the four shades the way the installer's
+converter dithers, and the 576 bytes go to `RainbOS\art\update.tmp`. An album none of whose tried tracks has a
+picture gets "no art", and the next run does not look at it again. A PNG, a progressive JPEG, an unsynchronised ID3
+tag, a song that would not open and any JPEG the decoder refuses are skipped and counted: they get no entry, so a
+later run, or the installer, can still make them. The log, `RainbOS\load.txt`, says which and why.
+
+**Writing.** At the end, or when Menu stops it, it writes the whole new file once: the header, the old entries and
+the new merged in key order, the old pictures, then the new ones, to `RainbOS\art\covers.new`. Then it copies that
+over `covers.bin`, empties `covers.new` and `update.tmp`, and opens `covers.bin` again, so Now Playing shows the new
+art at once. Until then `covers.bin` is untouched, so a run cut short leaves it whole. A copy cut short leaves
+`covers.new` whole, and the next boot finishes the copy before it opens `covers.bin`. Apple's file layer has no
+rename or delete, so the two files stay behind, empty. Without `covers.bin` the run writes one from nothing, if
+`RainbOS\art` is there.
+
+**The decoder.** Baseline JPEG only, 8-bit, greyscale or YCbCr at any sampling, with restart markers, in one scan
+or one scan a component. It decodes only the luminance and only as much of it as the picture needs: at 1/2, 1/4 or
+1/8 scale, the smallest that keeps the square at least 48 pixels, each 8 x 8 block becomes 4 x 4, 2 x 2 or 1 x 1
+pixels from the inverse DCT of its first coefficients, and at 1/8 the DC alone. The chrominance is decoded only to
+read past it. The pixels go straight into 48 x 48 sums, so the image is never held; a square over 768 pixels at
+the scale, a side over 6,144, is refused. A 300-pixel cover decodes at 1/4, a 1,400-pixel one at 1/8. Its
+luminance is JPEG's, Rec. 601, where the installer's converter takes Rec. 709 from the decoded colours, and it
+averages where the converter scales with Lanczos, so the pictures differ by a few greys: in the test the means of
+8 x 8 blocks differ by about 3 greys of 255 on average and at most 10.
+
+**Time,** measured in the emulator, which runs one instruction a cycle at 80 MHz, on covers about the size of ticket
+0050's photographs:
+
+| Cover | File | Scale | Work | Start to end |
+|---|---:|---|---:|---:|
+| 300 x 300, 4:2:0 | 40 KB | 1/4 | 106 ms | 106 ms |
+| 1,400 x 1,400, 4:2:0, restarts | 453 KB | 1/8 | 1,021 ms | 1,838 ms |
+| 500 x 500, 4:4:4, in an MP4 | 65 KB | 1/8 | 162 ms | 162 ms |
+
+The 1,400-pixel cover is about 82 million instructions, half of ticket 0050's full decode, almost all of it reading
+the Huffman codes, which every coefficient needs. Ticket 0048 puts the player at 1.5 to 3 times the emulator's
+time, so about 0.2 to 0.3 s for a 300-pixel cover and 1.5 to 3 s of work, 3 to 6 s on the screen, for a 1,400-pixel
+one. Writing covers.bin for the test's 20 entries took 17 ms.
+
 ## What it costs
 
-It allocates nothing after boot: the 576-byte picture, the bitmap structure and the state are `.bss`, 652 bytes,
-and the image is about 3.1 KB, 576 bytes of it the placeholder. Apple's copybits reads its source a word at a time,
-so the picture and the placeholder are word-aligned; from an address two bytes off, it swaps the halves of each
-word. In the test the lowest free heap through Now Playing and 24 track changes is
-5,444 bytes below the core's alone, inside the 8 KiB margin ticket 0050 set. An album change costs about a dozen
-seeks and 12-byte reads and one 576-byte read; the blit about 20,000 instructions.
+It allocates nothing after boot. With Update Album Art the image is 24,420 bytes, about 5 KB of it Now Playing's
+part and the placeholder, 7 KB the decoder and 12 KB the rest of Update Album Art, and the `.bss` 14,476 bytes: the
+decoder's 48 x 48 sums, 4,608 bytes, which also stage the writes; its Huffman tables, 3,616; the list of albums, 3,072;
+the file window, 1,024; quantisation tables, 512; the picture, 576; and the rest. The loader's block for it is 39,104
+bytes. Apple's copybits reads its source a word at a time, so the picture and the placeholder are word-aligned; from
+an address two bytes off, it swaps the halves of each word.
 
-The art is as current as the last installer run: albums synced since show the placeholder until the installer
-writes the file again. A long title scrolls in 103 pixels instead of 157, so more titles scroll.
+Extensions load before Apple's read-ahead cache takes its 256 KiB blocks, so the block comes out of the cache, not
+out of the menus' heap. On the test library a 32,000-byte extension still left the cache its 95 blocks; Album Art's
+block takes it to 94, and the free heap at the menus rises from 1,848,628 bytes to 2,071,212. Which libraries lose a
+block depends on what the database takes. The lowest free heap through Now Playing and 24 track changes stays within
+the 8 KiB margin ticket 0050 set, and the free heap at the main menu is the same after an Update Album Art run that
+makes three pictures as after one that finds nothing to do. An album change costs about a dozen seeks and 12-byte
+reads and one 576-byte read; the blit about 20,000 instructions.
+
+Albums synced since the last installer run show the placeholder until the installer writes the file again or the
+person runs Update Album Art. A long title scrolls in 103 pixels instead of 157, so more titles scroll.
 
 ## Test
 
@@ -139,3 +207,19 @@ album has no art shows the screen stock shows; that the late album shows the pla
 lines moved; that with the version 1 file every album without a picture shows stock's screen; that without the
 extension every screen is stock's; and that the lowest free heap, read at every allocation and free, is within
 8 KiB of the run without it and above 64 KiB.
+
+Update Album Art has five more runs on a library with the late album and five late albums with covers, made by
+`testlib jpeg` and `testlib --late-cover`: a 300-pixel and a 1,400-pixel baseline JPEG with grain, so their files are
+about the size of ticket 0050's photographs, a 500-pixel 4:4:4 JPEG in MP4 songs' `covr`, a progressive JPEG and a
+PNG. `covers.bin` is the installer's from before they arrived. Before: Late Cover 1's song shows the placeholder.
+Update: boots to Settings, runs Update Album Art with screenshots every 250 ms, then plays Late Cover 1's song, which
+shows its new art pixel for pixel. Nothing: the same on a disk whose `covers.bin` the installer made with the late
+albums. Stop: presses Menu 700 ms in, while the 1,400-pixel cover decodes. Again: the next boot of the update run's
+disk runs it once more. The test checks the progress rows move on and the result stays; that `covers.bin` is whole,
+sorted, keeps every old entry and picture, adds three pictures and the late album's "no art", and skips the
+progressive JPEG and the PNG, logged with why; that each new picture's 8 x 8 block means are within 8 greys on
+average and 24 at most of the installer's picture of the same file; that Menu keeps the two finished albums and
+nothing after; that the next run does not look at the album without art again; that a run with nothing new writes
+nothing; and that the free heap at the main menu after the run is what it is after the run with nothing to do. It
+prints the time per album for the 300- and 1,400-pixel covers. In the emulator, once a song of this library has
+played and paused, every open the extension tried failed, so these runs play only after the update.

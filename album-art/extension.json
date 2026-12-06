@@ -1,9 +1,10 @@
 {
   "name": "album-art",
-  "sources": ["album_art.c"],
+  "sources": ["album_art.c", "update.c", "jpeg.c"],
   "hooks": [
     {"site": "np_string", "handler": "on_np_string"},
     {"site": "view_draw", "handler": "on_view_draw"},
-    {"site": "text_drawn", "handler": "on_text_drawn"}
+    {"site": "text_drawn", "handler": "on_text_drawn"},
+    {"site": "event", "handler": "on_event"}
   ]
 }

@@ -23,6 +23,14 @@ the installer found no art for, or the placeholder the README draws for the late
 three, so moving between songs changes the art and the layout. Free heap is read at every allocation and free while
 Now Playing is on screen.
 
+UpdateAlbumArtInEmulator checks Update Album Art, ticket 0089, on the same library with the late album and five late
+albums whose songs carry covers made by testlib: a 300- and a 1,400-pixel baseline JPEG, a 500-pixel one in MP4
+songs, a progressive JPEG and a PNG. Five runs: before, Late Cover 1's song with the placeholder; update, Update Album
+Art from Settings with screenshots of its progress and result, then Late Cover 1's song with its new art; nothing,
+the same on a disk with nothing to make; stop, Menu while the 1,400-pixel cover decodes; again, the next boot of the
+update run's disk. It compares the new pictures with what the installer makes of the same files, within a
+tolerance, and prints the time per album.
+
 Needs what core/test_e2e.py needs, found the same way by core/paths.py, and a release build of rainbow-installer
 with the covers command. Everything it writes goes under build/album-art.
 """
@@ -315,6 +323,292 @@ class AlbumArtInEmulator(unittest.TestCase):
         lowest, control = self.lowest_heap("ext"), self.lowest_heap("control")
         self.assertGreaterEqual(lowest, control - MARGIN)
         self.assertGreaterEqual(lowest, FLOOR)
+
+
+# ---- Update Album Art ---------------------------------------------------------------------------------------------
+
+UPDATE = WORK / "update"
+LATE_ARTIST = "Rainbow Test Late"
+LATE_ALBUM = "Late Arrivals"
+# The late albums with a cover, in the order testlib adds them and Rainbow Test opens with them: each a name, the
+# testlib jpeg options, and whether its songs are MP4s holding the picture in covr. The PNG is written here. The
+# 300- and 1,400-pixel covers are about the size of ticket 0050's photographs, 40 KB and 449 KB, by their grain.
+COVERS = (("c300", ("--side", "300", "--noise", "48"), False),
+          ("c1400", ("--side", "1400", "--noise", "16", "--restart", "8"), False),
+          ("c500", ("--side", "500", "--sampling", "444", "--noise", "16"), True),
+          ("cprog", ("--side", "300", "--progressive"), False),
+          ("cpng", None, False))
+ART, SKIPPED_COVERS = (1, 2, 3), (4, 5)
+# How close the player's picture must be to the installer's for the same file: they dither the same luminance at
+# different scales, so they are compared as the means of 8 x 8 blocks of greys, 0 to 255.
+BLOCK, MEAN_TOLERANCE, MAX_TOLERANCE = 8, 8, 24
+# The list's rows: 18 pixels each from y 20, the text left of the arrow.
+LIST_ROW_TOP, LIST_ROW_HEIGHT, LIST_TEXT = 20, 18, range(0, 140)
+
+# Music, Playlists, Rainbow Test and its first song, Late Cover 1's, paused at once.
+PLAY_FIRST = "press select\nwait 1s\n" * 3 + "press select\nwait 300ms\npress play\nwait 1s\n"
+# Choose English.
+ENGLISH = "wait 12s\npress select\nwait 1s\n"
+# From Now Playing back to the main menu, and from the main menu, its first row highlighted, to Settings and down to
+# Update Album Art, after Contrast. The wheel's first turn after boot loses four positions.
+TO_MENU = "press menu\nwait 1s\n" * 4
+TO_ITEM = "turn 14\nwait 300ms\npress select\nwait 1s\nturn 39\nwait 500ms\nturn 8\nwait 500ms\nscreenshot item.png\n"
+PROGRESS_SHOTS = 24
+# Before: Late Cover 1's song plays with the placeholder. In the emulator, once a song of this library has played and
+# paused, the extension's opens and reads failed for as long as was tried, -12 and -1, and the core's report stopped
+# too; after the 1,400-pixel cover's song, with its 449 KB tag, even Now Playing's read of covers.bin failed. So the
+# update runs boot straight to Settings, and only Late Cover 1's song plays after.
+BEFORE_SCRIPT = ENGLISH + PLAY_FIRST + "screenshot before-1.png\n"
+UPDATE_SCRIPT = (
+    ENGLISH + "probe heap\n" + TO_ITEM + "press select\n"
+    + "".join(f"wait 250ms\nscreenshot progress-{i:02}.png\n" for i in range(1, PROGRESS_SHOTS + 1))
+    + "wait 4s\nscreenshot result.png\npress menu\nwait 1s\npress menu\nwait 1s\nprobe heap\n"
+    + "turn -40\nwait 300ms\n" + PLAY_FIRST + "screenshot after-1.png\n"
+    + "wait 10s\n")
+# Menu while the second cover, 1,400 pixels, decodes.
+STOP_SCRIPT = (ENGLISH + TO_ITEM + "press select\nwait 700ms\npress menu\nwait 1s\n"
+               + "screenshot stopped.png\nwait 10s\n")
+# The next boot of the disk the update run saved: Update Album Art once more. Apple had not saved its Preferences, so
+# the language is chosen again.
+AGAIN_SCRIPT = ENGLISH + TO_ITEM + "press select\nwait 4s\nscreenshot again.png\nwait 10s\n"
+
+
+def blocks(rows):
+    """The means of BLOCK x BLOCK blocks of a picture's greys."""
+    k = BLOCK
+    return [sum(rows[by * k + y][bx * k + x] for y in range(k) for x in range(k)) / (k * k)
+            for by in range(SIDE // k) for bx in range(SIDE // k)]
+
+
+def png_file(side=64):
+    """A greyscale PNG, a horizontal ramp."""
+    import zlib
+
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+    raw = b"".join(b"\0" + bytes((x * 4) & 255 for x in range(side)) for _ in range(side))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", side, side, 8, 0, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
+
+def header_whole(data):
+    """covers.bin's header agrees with its size, version 2, entries sorted with no repeats."""
+    n, pictures, pictures_at = u32(data, 12), u32(data, 20), u32(data, 24)
+    keys = [struct.unpack_from("<Q", data, 32 + 12 * i)[0] for i in range(n)]
+    return (data[:4] == b"RBA1" and struct.unpack_from("<H", data, 4)[0] == 2 and pictures_at == 32 + 12 * n
+            and len(data) == pictures_at + 576 * pictures and keys == sorted(set(keys)))
+
+
+class UpdateAlbumArtInEmulator(unittest.TestCase):
+    """Update Album Art makes the art for albums synced since the installer ran, on the player."""
+
+    @classmethod
+    def setUpClass(cls):
+        for p in (STOCK, EMU, INSTALLER, TESTLIB):
+            if not p.exists():
+                raise unittest.SkipTest(f"{p} is missing; see core/test_e2e.py")
+        UPDATE.mkdir(parents=True, exist_ok=True)
+        run(sys.executable, CORE / "build.py", "--stock", STOCK, "--out", UPDATE / "core")
+        run(sys.executable, CORE / "build_ext.py", "--stock", STOCK, "--out", UPDATE, HERE)
+        stock_area = UPDATE / "stock-area.bin"
+        stock_area.write_bytes(STOCK.read_bytes().ljust(AREA_BYTES, b"\0"))
+        base = UPDATE / "base.bin"
+        for p in (base, base.with_name(base.name + ".json")):
+            p.unlink(missing_ok=True)
+        run(INSTALLER, "backup", "--file", stock_area, "--out", base)
+        area = UPDATE / "area.bin"
+        run(INSTALLER, "build", "--stock", STOCK, "--base", base, "--patch", UPDATE / "core/rainbos-core.json",
+            "--out", area)
+
+        # The installer's covers.bin for the library before the late albums, and the late albums' covers.
+        library_args = ("--tracks", 100, "--audio", "--covers")
+        run(TESTLIB, *library_args, "--out", UPDATE / "library.img")
+        volume = UPDATE / "volume"
+        shutil.rmtree(volume, ignore_errors=True)
+        run(TESTLIB, "export", UPDATE / "library.img", volume)
+        run(INSTALLER, "covers", "--volume", volume)
+        cls.covers_before = (volume / "RainbOS/art/covers.bin").read_bytes()
+        late = list(library_args) + ["--late-album"]
+        cls.cover_files = {}
+        for name, options, m4a in COVERS:
+            path = UPDATE / (f"{name}.png" if options is None else f"{name}.jpg")
+            if options is None:
+                path.write_bytes(png_file())
+            else:
+                run(TESTLIB, "jpeg", *options, "--out", path)
+            cls.cover_files[name] = path.read_bytes()
+            late += ["--late-cover-m4a" if m4a else "--late-cover", path]
+        ext = ("--add", f"RainbOS/ext/album-art.rbx={UPDATE / 'album-art.rbx'}")
+        run(TESTLIB, *late, *ext, "--add", f"RainbOS/art/covers.bin={volume / 'RainbOS/art/covers.bin'}",
+            "--out", UPDATE / "disk-late.img", "--db", UPDATE / "iTunesDB")
+        cls.tracks, cls.playlists = library((UPDATE / "iTunesDB").read_bytes())
+
+        # What the installer makes of the same library, late albums and all: the pictures to compare with, and a
+        # covers.bin with nothing left to make.
+        late_volume = UPDATE / "late-volume"
+        shutil.rmtree(late_volume, ignore_errors=True)
+        run(TESTLIB, *late, "--out", UPDATE / "late-library.img")
+        run(TESTLIB, "export", UPDATE / "late-library.img", late_volume)
+        run(INSTALLER, "covers", "--volume", late_volume)
+        installer_bin = late_volume / "RainbOS/art/covers.bin"
+        cls.installer = covers(installer_bin.read_bytes())
+        run(TESTLIB, *late, *ext, "--add", f"RainbOS/art/covers.bin={installer_bin}", "--out",
+            UPDATE / "disk-nothing.img")
+
+        def start(name, disk, script):
+            (UPDATE / f"{name}.txt").write_text(script)
+            out = UPDATE / name
+            shutil.rmtree(out, ignore_errors=True)
+            out.mkdir()
+            return subprocess.Popen(
+                [str(EMU), "--firmware", str(area), "--disk", str(disk), "--board", "0x50013", "--quiet", "--power",
+                 "battery", "--script", str(UPDATE / f"{name}.txt"), "--out", str(out), "--save-disk",
+                 str(UPDATE / f"{name}.img")],
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+        cls.logs, cls.loads = {}, {}
+
+        def finish(runs):
+            for name, p in runs.items():
+                output = p.communicate()[0]
+                log = UPDATE / name / "run.log"
+                cls.logs[name] = output + (log.read_text() if log.exists() else "")
+                cls.loads[name] = cls.cat(name, "RainbOS/load.txt").decode(errors="replace")
+
+        finish({"before": start("before", UPDATE / "disk-late.img", BEFORE_SCRIPT),
+                "update": start("update", UPDATE / "disk-late.img", UPDATE_SCRIPT),
+                "nothing": start("nothing", UPDATE / "disk-nothing.img", UPDATE_SCRIPT),
+                "stop": start("stop", UPDATE / "disk-late.img", STOP_SCRIPT)})
+        shutil.copy(UPDATE / "update.img", UPDATE / "disk-again.img")
+        finish({"again": start("again", UPDATE / "disk-again.img", AGAIN_SCRIPT)})
+
+    @classmethod
+    def cat(cls, name, path):
+        r = subprocess.run([str(TESTLIB), "cat", str(UPDATE / f"{name}.img"), path], capture_output=True)
+        return r.stdout if r.returncode == 0 else b""
+
+    def shot(self, name, png):
+        return [row[:160] for row in png_pixels((UPDATE / name / png).read_bytes())[:128]]
+
+    def list_row(self, shot, r):
+        top = LIST_ROW_TOP + r * LIST_ROW_HEIGHT
+        return [bytes(shot[y][x] for x in LIST_TEXT) for y in range(top, top + LIST_ROW_HEIGHT)]
+
+    def late_key(self, n):
+        return key(f"Late Cover {n}", LATE_ARTIST)
+
+    def after(self, name="update"):
+        return self.cat(name, "RainbOS/art/covers.bin")
+
+    def test_every_run_finishes_its_script(self):
+        for name, log in self.logs.items():
+            self.assertIn("end of script", log, name)
+
+    def test_rainbow_test_opens_with_the_late_covers(self):
+        ids = self.playlists["Rainbow Test"]
+        self.assertEqual(self.tracks[ids[0]], ("Late Cover 1", LATE_ARTIST))
+        self.assertEqual(self.tracks[ids[2]], ("Late Cover 2", LATE_ARTIST))
+
+    def test_an_album_added_since_shows_the_placeholder_then_its_art_after_update_album_art(self):
+        art = covers(self.after())
+        rows = lambda shot: [shot[ART_Y + y][ART_X:ART_X + SIDE] for y in range(SIDE)]  # noqa: E731
+        self.assertEqual(rows(self.shot("before", "before-1.png")), placeholder())
+        self.assertIsNotNone(art[self.late_key(1)])
+        self.assertEqual(rows(self.shot("update", "after-1.png")), art[self.late_key(1)])
+
+    def test_the_player_s_picture_matches_the_installer_s_for_the_same_file_within_the_tolerance(self):
+        art = covers(self.after())
+        for n in ART:
+            with self.subTest(album=n):
+                ours, theirs = blocks(art[self.late_key(n)]), blocks(self.installer[self.late_key(n)])
+                diffs = [abs(a - b) for a, b in zip(ours, theirs)]
+                print(f"Late Cover {n}: 8 x 8 block means differ by {sum(diffs) / len(diffs):.1f} on average, "
+                      f"{max(diffs):.1f} at most")
+                self.assertLessEqual(sum(diffs) / len(diffs), MEAN_TOLERANCE)
+                self.assertLessEqual(max(diffs), MAX_TOLERANCE)
+
+    def test_covers_bin_keeps_every_old_entry_and_adds_the_new_albums_in_one_whole_file(self):
+        data = self.after()
+        self.assertTrue(header_whole(data))
+        old, new = covers(self.covers_before), covers(data)
+        for k, picture in old.items():
+            self.assertEqual(new[k], picture)
+        self.assertIsNone(new[key(LATE_ALBUM, LATE_ARTIST)], "no art")
+        for n in ART:
+            self.assertIsNotNone(new[self.late_key(n)])
+        for n in SKIPPED_COVERS:
+            self.assertNotIn(self.late_key(n), new, "skipped, with no entry")
+        self.assertEqual(len(new), len(old) + 4)
+        self.assertEqual(self.cat("update", "RainbOS/art/covers.new"), b"")
+        self.assertEqual(self.cat("update", "RainbOS/art/update.tmp"), b"")
+
+    def test_the_log_counts_each_album_and_says_why_it_skipped_two(self):
+        load = self.loads["update"]
+        self.assertIn(f"album-art: {LATE_ALBUM}: no picture", load)
+        self.assertIn("album-art: Late Cover 4: skipped, a progressive JPEG", load)
+        self.assertIn("album-art: Late Cover 5: skipped, a PNG", load)
+        self.assertIn("album-art: Late Cover 3: 500 x 500 JPEG at 1/8", load)
+        self.assertIn("album-art: Update Album Art: 3 added, 1 without art, 2 skipped, of 6 new albums;", load)
+
+    def test_time_per_album_for_300_and_1400_pixel_covers_is_measured(self):
+        load = self.loads["update"]
+        for n, side, scale in ((1, 300, 4), (2, 1400, 8)):
+            m = re.search(rf"Late Cover {n}: {side} x {side} JPEG at 1/{scale} in (\d+) ms of work, (\d+) ms in all",
+                          load)
+            self.assertIsNotNone(m, f"Late Cover {n}")
+            print(f"{side} x {side}: {m[1]} ms of work, {m[2]} ms from start to end in the emulator")
+
+    def test_progress_shows_and_moves_on_then_the_result_stays(self):
+        settings = self.shot("update", "item.png")
+        result = self.shot("update", "result.png")
+        nothing = self.shot("nothing", "result.png")
+        # The list replaces Settings while the first albums are made; Settings' rows are other text.
+        progress = [s for s in (self.shot("update", f"progress-{i:02}.png") for i in range(1, PROGRESS_SHOTS + 1))
+                    if self.list_row(s, 2) != self.list_row(settings, 2)]
+        self.assertGreaterEqual(len(progress), PROGRESS_SHOTS // 2)
+        # The status row moves on, album n of 6, then shows the end, which stays.
+        statuses = [tuple(self.list_row(s, 0)) for s in progress]
+        running = {st for st in statuses if st != tuple(self.list_row(result, 0))}
+        self.assertGreaterEqual(len(running), 2, "at least two albums' progress")
+        self.assertEqual(progress[-1], result)
+        self.assertNotEqual(self.list_row(result, 0), self.list_row(nothing, 0), "Done, not No new albums")
+        for r in (1, 2, 3):
+            self.assertNotEqual(self.list_row(result, r), self.list_row(nothing, r))
+
+    def test_menu_stops_the_run_and_keeps_the_finished_albums(self):
+        load = self.loads["stop"]
+        self.assertIn("album-art: Update Album Art: 1 added, 1 without art, 0 skipped, of 6 new albums;", load)
+        data = self.after("stop")
+        self.assertTrue(header_whole(data))
+        new = covers(data)
+        self.assertIsNone(new[key(LATE_ALBUM, LATE_ARTIST)])
+        self.assertIsNotNone(new[self.late_key(1)])
+        for n in (2, 3, 4, 5):
+            self.assertNotIn(self.late_key(n), new)
+        self.assertEqual(self.shot("stop", "stopped.png"), self.shot("stop", "item.png"), "back on Settings")
+
+    def test_an_album_scanned_without_art_is_not_scanned_again(self):
+        load = self.loads["again"]
+        self.assertNotIn(LATE_ALBUM, load)
+        self.assertIn("album-art: Update Album Art: 0 added, 0 without art, 2 skipped, of 2 new albums;", load)
+        again, nothing = self.shot("again", "again.png"), self.shot("nothing", "result.png")
+        self.assertEqual(self.list_row(again, 1), self.list_row(nothing, 1), "Added 0")
+        self.assertEqual(self.list_row(again, 2), self.list_row(nothing, 2), "No art 0")
+        self.assertNotEqual(self.list_row(again, 3), self.list_row(nothing, 3), "Skipped 2")
+
+    def test_with_nothing_new_the_run_writes_nothing(self):
+        self.assertIn("album-art: Update Album Art: 0 added, 0 without art, 0 skipped, of 0 new albums;",
+                      self.loads["nothing"])
+        self.assertEqual(self.cat("nothing", "RainbOS/art/covers.new"), b"")
+
+    def test_free_heap_at_the_menus_is_unchanged_by_the_run(self):
+        def menus(name):
+            values = [int(v) for v in re.findall(r"probe heap 0x103ca088 = 0x[0-9a-f]+ \((\d+)\)", self.logs[name])]
+            self.assertEqual(len(values), 2, name)
+            return values
+        update, nothing = menus("update"), menus("nothing")
+        print(f"free heap at the main menu before and after: {update} with the work, {nothing} with none")
+        self.assertEqual(update[1] - update[0], nothing[1] - nothing[0])
 
 
 if __name__ == "__main__":

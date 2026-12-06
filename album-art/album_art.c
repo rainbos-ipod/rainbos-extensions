@@ -8,35 +8,15 @@
  * (installer crate album-art). This reads the playing track's album and artist from Now Playing's string provider,
  * finds the key in the file by binary search, reads the picture and blits it with Apple's copybits after each of the
  * three lines draws, into the bitmap the line drew into. It moves the lines right by their frames. It allocates
- * nothing: every buffer is static. */
+ * nothing: every buffer is static.
+ *
+ * Update Album Art, in update.c with its decoder in jpeg.c, makes the art for albums synced since on the player
+ * (ticket 0089). This file also holds what the parts share: covers.bin's opening and search, and the file window. */
 
-#include "rainbos.h"
+#include "album_art.h"
 
-typedef rainbos_u32 u32;
-typedef unsigned short u16;
-typedef unsigned long long u64;
-
-extern int apple_current_volume(void);
-extern int apple_open(int volume, const char *path, int mode);
-extern int apple_read(int fd, void *buf, u32 len);
-extern int apple_seek(int fd, int offset, int whence);
-extern void apple_close(int fd);
 extern void apple_copybits(const void *src, const void *dst, const int *src_rect, const int *dst_rect, u32 colour,
                            u32 colour2, u32 mode, const int *clip);
-
-#define COVERS_PATH "RainbOS\\art\\covers.bin"
-#define FROM_START (-1)
-
-/* covers.bin, all little-endian: "RBA1", u16 version 2, side 48, rowbytes 12, depth 2, then u32 entry count, entry
- * offset, picture count, picture offset and 0. Entries are 12 bytes, sorted: u64 key, u32 picture index, or NO_ART
- * for an album the installer scanned and found no art for. An album with no entry arrived after the file was made.
- * Version 1 has no NO_ART entries, so there an album with no entry has no art. */
-#define HEADER_BYTES 32
-#define ENTRY_BYTES 12
-#define SIDE 48
-#define ROWBYTES 12
-#define PICTURE_BYTES (SIDE * ROWBYTES)
-#define NO_ART 0xffffffffu
 
 /* What Now Playing shows for the playing album. */
 #define SHOW_STOCK 0
@@ -64,8 +44,8 @@ extern void apple_copybits(const void *src, const void *dst, const int *src_rect
 #define LEFT_ART 56
 #define LINES_RIGHT 158
 
-static int fd = -1;
-static u32 version, entries, picture_at, pictures;
+int covers_fd = -1;
+u32 covers_version, covers_entries, covers_picture_at, covers_pictures;
 static u32 provider;
 /* The key last looked up, and what its album shows: stock, its art in `picture`, or the placeholder. */
 static u32 key_hi, key_lo;
@@ -126,14 +106,62 @@ static const unsigned char placeholder[PICTURE_BYTES] __attribute__((aligned(4))
     0xa5, 0xaa, 0x5a, 0xa5, 0xaa, 0x5a, 0xa5, 0xaa, 0x5a, 0xa5, 0xaa, 0x5a,
 };
 static u32 bitmap[8];
-static const struct rainbos_api *rb;
+const struct rainbos_api *rb;
 static int logged_error;
 
-static u32 le32(const unsigned char *b) { return b[0] | b[1] << 8 | b[2] << 16 | (u32)b[3] << 24; }
-static u32 le16(const unsigned char *b) { return b[0] | b[1] << 8; }
+u32 le32(const u8 *b) { return b[0] | b[1] << 8 | b[2] << 16 | (u32)b[3] << 24; }
+u32 le16(const u8 *b) { return b[0] | b[1] << 8; }
+
+void put_le32(u8 *b, u32 v)
+{
+    b[0] = (u8)v;
+    b[1] = (u8)(v >> 8);
+    b[2] = (u8)(v >> 16);
+    b[3] = (u8)(v >> 24);
+}
+
+u32 udiv(u32 a, u32 b)
+{
+    u32 q = 0, r = 0;
+    for (int i = 31; i >= 0; i--) {
+        r = r << 1 | ((a >> i) & 1);
+        if (r >= b) {
+            r -= b;
+            q |= 1u << i;
+        }
+    }
+    return q;
+}
+
+u8 window[WINDOW_BYTES] __attribute__((aligned(4)));
+u32 window_at, window_len;
+static int window_fd = -1;
+
+void window_use(int fd)
+{
+    window_fd = fd;
+    window_len = 0;
+}
+
+const u8 *window_get(u32 offset, u32 n)
+{
+    if (offset < window_at || offset + n > window_at + window_len) {
+        window_len = 0;
+        window_at = offset;
+        if (apple_seek(window_fd, (int)offset, FROM_START) != (int)offset)
+            return 0;
+        int got = apple_read(window_fd, window, WINDOW_BYTES);
+        if (got <= 0)
+            return 0;
+        window_len = (u32)got;
+        if (n > window_len)
+            return 0;
+    }
+    return window + (offset - window_at);
+}
 
 /* FNV-1a, 64-bit, one byte at a time, in two words: the prime is 2^40 + 0x1b3. */
-static void fnv(u32 *hi, u32 *lo, u32 byte)
+void fnv(u32 *hi, u32 *lo, u32 byte)
 {
     u32 l = *lo ^ byte;
     u64 p = (u64)l * 0x1b3u;
@@ -157,38 +185,54 @@ static void fail(const char *line)
     }
 }
 
-static int read_at(u32 offset, void *buf, u32 len)
+COLD static int read_at(u32 offset, void *buf, u32 len)
 {
-    if (apple_seek(fd, (int)offset, FROM_START) != (int)offset || apple_read(fd, buf, len) != (int)len) {
+    if (apple_seek(covers_fd, (int)offset, FROM_START) != (int)offset || apple_read(covers_fd, buf, len) != (int)len) {
         fail("album-art: a read of covers.bin failed; that album shows no art");
         return -1;
     }
     return 0;
 }
 
-/* Finds the key in the sorted entries and reads its picture: what the album shows. */
-static int look_up(u32 hi, u32 lo)
+int covers_find(u32 hi, u32 lo, u32 *index)
 {
-    unsigned char e[ENTRY_BYTES];
-    u32 first = 0, end = entries;
+    u8 e[ENTRY_BYTES];
+    u32 first = 0, end = covers_entries;
     while (first < end) {
         u32 mid = first + (end - first) / 2;
         if (read_at(HEADER_BYTES + mid * ENTRY_BYTES, e, sizeof e))
-            return SHOW_STOCK;
+            return -1;
         u32 mlo = le32(e), mhi = le32(e + 4);
         if (mhi == hi && mlo == lo) {
-            u32 index = le32(e + 8);
-            if (index == NO_ART || index >= pictures ||
-                read_at(picture_at + index * PICTURE_BYTES, picture, PICTURE_BYTES))
-                return SHOW_STOCK;
-            return SHOW_ART;
+            *index = le32(e + 8);
+            return 1;
         }
         if (mhi < hi || (mhi == hi && mlo < lo))
             first = mid + 1;
         else
             end = mid;
     }
-    return version >= 2 ? SHOW_PLACEHOLDER : SHOW_STOCK;
+    return 0;
+}
+
+/* Finds the key and reads its picture: what the album shows. */
+static int look_up(u32 hi, u32 lo)
+{
+    u32 index;
+    int found = covers_find(hi, lo, &index);
+    if (found < 0)
+        return SHOW_STOCK;
+    if (found)
+        return index != NO_ART && index < covers_pictures &&
+                       !read_at(covers_picture_at + index * PICTURE_BYTES, picture, PICTURE_BYTES)
+                   ? SHOW_ART
+                   : SHOW_STOCK;
+    return covers_version >= 2 ? SHOW_PLACEHOLDER : SHOW_STOCK;
+}
+
+void covers_changed(void)
+{
+    looked_up = 0;
 }
 
 /* Brings `shows` up to date with the playing track. */
@@ -236,7 +280,7 @@ void on_np_string(u32 *r)
 void on_view_draw(u32 *r)
 {
     u32 view = r[0];
-    if (fd < 0 || !provider || !is_line(view))
+    if (covers_fd < 0 || !provider || !is_line(view))
         return;
     update();
     ((int *)(view + VIEW_FRAME))[1] = shows != SHOW_STOCK ? LEFT_ART : LEFT_STOCK;
@@ -247,7 +291,7 @@ void on_view_draw(u32 *r)
 void on_text_drawn(u32 *r)
 {
     u32 view = r[4];
-    if (fd < 0 || shows == SHOW_STOCK || !is_line(view))
+    if (covers_fd < 0 || shows == SHOW_STOCK || !is_line(view))
         return;
     const int *frame = (const int *)(view + VIEW_FRAME);
     u32 gc = view + VIEW_GC;
@@ -260,38 +304,103 @@ void on_text_drawn(u32 *r)
     apple_copybits(bitmap, (const void *)dst, src_rect, dst_rect, 0xffffffff, 0, 0, (const int *)(dst + BITMAP_BOUNDS));
 }
 
+/* A covers.bin whose size is what its header says. */
+COLD static int complete(const char *path)
+{
+    u8 h[HEADER_BYTES];
+    int f = apple_open(apple_current_volume(), path, READ), ok = 0;
+    if (f < 0)
+        return 0;
+    if (apple_read(f, h, sizeof h) == sizeof h && le32(h) == MAGIC && le16(h + 6) == SIDE) {
+        int size = apple_seek(f, 0, FROM_END);
+        ok = size >= HEADER_BYTES && (u32)size == le32(h + 24) + le32(h + 20) * PICTURE_BYTES;
+    }
+    apple_close(f);
+    return ok;
+}
+
+/* Copies one file over another through the window. Apple's read past the end returns an error, not 0, so the copy
+ * counts the bytes against the size. */
+COLD static int copy_file(const char *from, const char *to)
+{
+    int vol = apple_current_volume(), in = apple_open(vol, from, READ), out, got;
+    if (in < 0)
+        return -1;
+    int size = apple_seek(in, 0, FROM_END), copied = 0;
+    out = size > 0 && apple_seek(in, 0, FROM_START) == 0 ? apple_open(vol, to, WRITE) : -1;
+    if (out < 0) {
+        apple_close(in);
+        return -1;
+    }
+    window_use(-1);
+    while (copied < size && (got = apple_read(in, window, WINDOW_BYTES)) > 0 &&
+           apple_write(out, window, (u32)got) == got)
+        copied += got;
+    apple_close(in);
+    apple_close(out);
+    return copied == size ? 0 : -1;
+}
+
+void covers_close(void)
+{
+    if (covers_fd >= 0)
+        apple_close(covers_fd);
+    covers_fd = -1;
+    looked_up = 0;
+}
+
+int covers_open(void)
+{
+    u8 h[HEADER_BYTES];
+    covers_close();
+    /* Update Album Art writes covers.new whole, then copies it over covers.bin, then empties it. A whole covers.new
+     * means the copy did not finish. */
+    if (complete(NEW_PATH)) {
+        if (copy_file(NEW_PATH, COVERS_PATH) == 0) {
+            int f = apple_open(apple_current_volume(), NEW_PATH, WRITE);
+            if (f >= 0)
+                apple_close(f);
+            rb->log("album-art: finished copying covers.new over covers.bin");
+        } else {
+            rb->log("album-art: could not copy covers.new over covers.bin");
+        }
+    }
+    covers_fd = apple_open(apple_current_volume(), COVERS_PATH, READ);
+    if (covers_fd < 0) {
+        rb->log("album-art: no RainbOS\\art\\covers.bin; Now Playing shows no art");
+        return -1;
+    }
+    if (apple_read(covers_fd, h, sizeof h) != sizeof h || le32(h) != MAGIC || le16(h + 4) < 1 ||
+        le16(h + 4) > VERSION || le16(h + 6) != SIDE || le16(h + 8) != ROWBYTES || le16(h + 10) != 2 ||
+        le32(h + 16) != HEADER_BYTES) {
+        rb->log("album-art: covers.bin is not a version 1 or 2 file of 48-pixel pictures; Now Playing shows no art");
+        covers_close();
+        return -1;
+    }
+    covers_version = le16(h + 4);
+    covers_entries = le32(h + 12);
+    covers_pictures = le32(h + 20);
+    covers_picture_at = le32(h + 24);
+    /* Check the seek before relying on it: back to the start, the magic again. */
+    if (read_at(0, h, 4) || le32(h) != MAGIC) {
+        rb->log("album-art: seeking in covers.bin does not work; Now Playing shows no art");
+        covers_close();
+        return -1;
+    }
+    logged_error = 0;
+    return 0;
+}
+
 void rainbos_init(const struct rainbos_api *api)
 {
-    unsigned char h[HEADER_BYTES];
     rb = api;
-    fd = apple_open(apple_current_volume(), COVERS_PATH, 1);
-    if (fd < 0) {
-        api->log("album-art: no RainbOS\\art\\covers.bin; Now Playing shows no art");
-        return;
-    }
-    if (apple_read(fd, h, sizeof h) != sizeof h || le32(h) != 0x31414252 || le16(h + 4) < 1 || le16(h + 4) > 2 ||
-        le16(h + 6) != SIDE || le16(h + 8) != ROWBYTES || le16(h + 10) != 2 || le32(h + 16) != HEADER_BYTES) {
-        api->log("album-art: covers.bin is not a version 1 or 2 file of 48-pixel pictures; Now Playing shows no art");
-        apple_close(fd);
-        fd = -1;
-        return;
-    }
-    version = le16(h + 4);
-    entries = le32(h + 12);
-    pictures = le32(h + 20);
-    picture_at = le32(h + 24);
     bitmap[0] = (u32)picture;
     bitmap[1] = ROWBYTES;
     bitmap[2] = 2;
     bitmap[3] = 1;
     bitmap[6] = SIDE;
     bitmap[7] = SIDE;
-    /* Check the seek before relying on it: back to the start, the magic again. */
-    if (read_at(0, h, 4) || le32(h) != 0x31414252) {
-        api->log("album-art: seeking in covers.bin does not work; Now Playing shows no art");
-        apple_close(fd);
-        fd = -1;
-        return;
-    }
-    api->log("album-art: Now Playing shows art from covers.bin");
+    if (covers_open() == 0)
+        api->log("album-art: Now Playing shows art from covers.bin");
+    update_init(api);
 }
