@@ -1,0 +1,8 @@
+{
+  "name": "custom-eq",
+  "sources": ["custom_eq.c"],
+  "hooks": [
+    {"site": "eq_presets_made", "handler": "on_eq_presets_made"},
+    {"site": "artists_recount", "handler": "on_artists_recount"}
+  ]
+}

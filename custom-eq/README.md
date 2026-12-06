@@ -1,0 +1,75 @@
+# Custom EQ
+
+Adds a Custom preset to Settings > EQ and a Custom EQ item to Settings, after EQ, which opens a list of five bands
+([ticket 0073](../../../rainbow-ipod-installer/issues/features/0073-custom-eq-in-the-emulator.md)). Select on a band
+raises its gain by 3 dB, from +12 dB round to -12 dB. Choosing Custom in Settings > EQ plays every track through the
+bands; a change made while Custom is chosen applies to what is playing.
+
+## The design
+
+| Band | Centre | Shape |
+|---|---|---|
+| 1 | 60 Hz | peaking, one octave wide |
+| 2 | 250 Hz | peaking, one octave wide |
+| 3 | 1 kHz | peaking, one octave wide |
+| 4 | 4 kHz | peaking, one octave wide |
+| 5 | 16 kHz | peaking, one octave wide |
+
+Each band is the peaking filter of Robert Bristow-Johnson's Audio EQ Cookbook with Q = 1.414, one octave between
+the boost's -3 dB points, at -12, -9, -6, -3, 0, +3, +6, +9 or +12 dB. A band at 0 dB uses no filter. Two octaves
+apart, one band's skirt moves its neighbour's centre by at most 1.1 dB, with neighbours at +12 and -12 dB.
+
+Choices, and why:
+
+- **Five bands and 3 dB steps** because Apple's EQ runs at most five filters, and the filter numbers a preset can
+  name stop at 96. Five bands at eight non-zero gains are 40 records, numbers 55 to 94. Steps of 2 dB would need
+  60 and don't fit.
+- **The bands are Apple's filters.** The extension copies Apple's 55 records into a table of its own, appends its 40
+  (`records.h`, written by `gen_records.py`), and points Apple's table word `0x1041b5b8` and count `0x103925d8` at
+  them, as [the audio path findings](../../../rainbow-ipod-installer/docs/research/audio-path-and-eq.md) suggest.
+  Apple's loader then fills the EQ block as for any preset, so the core's pre-cut
+  ([ticket 0069](../../core/README.md)) lowers a boost by its peak and Custom never clips. The codec's bass and
+  treble are not used.
+- **Custom sits with Apple's presets.** After each library load, at the new site `site_eq_presets_made`
+  (`0x98134`, the end of `0x980bc`), the extension adds a node named Custom to Apple's preset list through
+  `0xbaa5c`, which keeps the list in name order, so Custom appears between Classical and Dance. Its first five
+  values are the bands' filter numbers. Apple applies Custom exactly as its own presets: by name, from the node, at
+  each track start. Changing a band updates the node and, when Custom is the chosen preset, chooses it again
+  through `0xc5cf0`, as Settings > EQ does.
+- **The band list is Apple's Artists screen, `0x2610`,** opened as Album Artists opens it, with the list's row
+  text answered by the extension: the browse object's row text word, `0x262fc`, points at the extension through the
+  core's `patch_word`, and answers Apple's way while the list is closed. After a Select, highlighting the same row
+  again through `0xc60ac` redraws it with its new text and keeps the highlight where it is. The list leaves its
+  mode on Menu, and at `site_artists_recount` (`0xe049c`) whenever an Artists list opens, in case the list was
+  left another way, for example by Hold Menu. Rows show Apple's arrow, which the screen draws for every row.
+- **The gains live in `RainbOS\customeq.set`,** 12 bytes: `RCE1`, the five gains packed four bits each, and their
+  complement. A missing, short or damaged file reads as every band at 0 dB. Every Select saves, as the other
+  extensions' settings do, and nothing is written on FireWire or USB power, as in the core.
+- **The Settings item shows no value.** The values are on the list it opens.
+
+With the extension removed, Settings has no Custom EQ item, Settings > EQ has no Custom, and Apple's table is its
+own, so the player is the core alone. Whether Apple's Preferences can name Custom after a restart, and what Apple
+does when the extension that made it is gone, was not seen in the emulator, where Apple did not keep any EQ choice
+over a restart; Apple's loader skips filter numbers beyond its own count, so such a preset would play flat (I).
+
+## What it costs
+
+Each band away from 0 dB is one software stage, 1.3 million instructions a second on the CPU by ticket 0048's
+measurement, so all five cost about 6.5 million on top of the EQ's own 1.3 million: the CPU at about 23% in the
+emulator while playing AAC at 256 kb/s. The image is about 5 KiB and the table 3.8 KiB.
+
+## Test
+
+```sh
+python3 extensions/custom-eq/test_custom_eq.py
+```
+
+It needs what `core/test_e2e.py` needs and a rainbow-emu with `record` (00e3a7c or later), and takes about a minute.
+On testlib disks whose songs are -6 dBFS sines at each band's centre it sets the bands to +12, -6, +6, -12 and +3 dB,
+chooses Custom and records each tone: each band plays what it asks for, within the skirts' 1 dB, lowered by the
+pre-cut, and within 0.2 dB of the design's response. Every band at +12 dB plays each tone without a clipped
+sample. A change made while a song plays applies to the songs that follow. A restart shows the same list and plays
+the same level. The disk with the extension deleted shows the same Settings and Settings > EQ as the core alone, and
+plays R & B the same, sample for sample. The Settings screens are checked against screens checked by eye.
+
+`gen_records.py` writes `records.h` from the table above; run it after changing the design.
