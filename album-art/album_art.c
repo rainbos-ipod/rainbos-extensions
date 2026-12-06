@@ -50,6 +50,8 @@ static u32 provider;
 /* The key last looked up, and what its album shows: stock, its art in `picture`, or the placeholder. */
 static u32 key_hi, key_lo;
 static int looked_up, shows;
+/* Disk mode closed covers.bin; Now Playing opens it again at its next draw. */
+static int closed_for_disk_mode;
 /* Apple's copybits reads its source a word at a time, so both sources are word-aligned. */
 static unsigned char picture[PICTURE_BYTES] __attribute__((aligned(4)));
 
@@ -280,7 +282,13 @@ void on_np_string(u32 *r)
 void on_view_draw(u32 *r)
 {
     u32 view = r[0];
-    if (covers_fd < 0 || !provider || !is_line(view))
+    if (!provider || !is_line(view))
+        return;
+    if (closed_for_disk_mode) {
+        closed_for_disk_mode = 0;
+        covers_open();
+    }
+    if (covers_fd < 0)
         return;
     update();
     ((int *)(view + VIEW_FRAME))[1] = shows != SHOW_STOCK ? LEFT_ART : LEFT_STOCK;
@@ -302,6 +310,19 @@ void on_text_drawn(u32 *r)
     int src_rect[4] = {0, 0, SIDE, SIDE};
     int dst_rect[4] = {y, x, y + SIDE, x + SIDE};
     apple_copybits(bitmap, (const void *)dst, src_rect, dst_rect, 0xffffffff, 0, 0, (const int *)(dst + BITMAP_BOUNDS));
+}
+
+/* Disk mode waits for every file on the data volume to close before the computer sees the disk, so a covers.bin
+ * kept open stopped a normal USB connection from mounting (ticket 0117). This closes it as disk mode starts, in the
+ * interface task, the one Now Playing and Update Album Art run in. The computer may replace the file, so Now Playing
+ * opens it again, whichever it is then, the next time it draws. */
+void on_disk_mode(u32 *r)
+{
+    (void)r;
+    if (covers_fd >= 0) {
+        covers_close();
+        closed_for_disk_mode = 1;
+    }
 }
 
 /* A covers.bin whose size is what its header says. */

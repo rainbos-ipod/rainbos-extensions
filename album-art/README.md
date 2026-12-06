@@ -97,7 +97,7 @@ xx::xxxx::xxxx::xxxx::xxxx::xxxx::xxxx::xxxx::xx
 At boot `rainbos_init` opens `covers.bin`, checks its header and that seeking in it works, and keeps it open. It
 logs `album-art: Now Playing shows art from covers.bin` to `RainbOS/load.txt`, or why it shows none.
 
-Three hooks, sites in `sdk/apple.ld`:
+Now Playing's hooks, sites in `sdk/apple.ld`:
 
 - `np_string`, `0x7492c`: Now Playing's string provider answering a lookup for the title, artist or album. The
   extension keeps the provider, which holds the playing track's artist at `+0x428` and album at `+0x628`, each a
@@ -111,6 +111,14 @@ Three hooks, sites in `sdk/apple.ld`:
 - `text_drawn`, `0x5bac0`: a text view has drawn its text. After each line, the extension draws the picture or the
   placeholder with Apple's copybits, `0xd6f6c`, into the bitmap the line drew into, at its graphics context's origin, which pushes
   it to the LCD inside Apple's own draw pass.
+- `disk_mode_unmount`, `0xbb804`: a computer has set the player's configuration over USB, and 3.1.1 is about to
+  unmount the data volume for disk mode. `0xbb7fc` retries every millisecond while any file on the volume is open,
+  so the open `covers.bin` kept the player on "Do not disconnect." with its no-entry sign and the computer never saw
+  the disk (ticket [0117](../../../rainbow-ipod-installer/issues/features/0117-a-normal-usb-connection-mounts-in-the-emulator.md)).
+  The extension closes the file here, in the interface task, and opens it again at Now Playing's next draw, so a
+  `covers.bin` the computer replaced is the one read. `core/test_usb.py` plugs USB in with every extension loaded.
+
+The `event` hook belongs to Update Album Art, below.
 
 ## Update Album Art
 
