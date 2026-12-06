@@ -34,7 +34,7 @@ HERE = Path(__file__).resolve().parent
 CORE = HERE.parent.parent / "core"
 sys.path.insert(0, str(CORE))
 from paths import EMU, INSTALLER, REPO, STOCK, TESTLIB  # noqa: E402
-from test_e2e import AREA_BYTES, run, screen_rows  # noqa: E402
+from test_e2e import AREA_BYTES, png_pixels, run, screen_rows  # noqa: E402
 from test_eq import INPUT_RMS_DB, PRESETS, clipped, frames, level_db, songs  # noqa: E402
 
 WORK = REPO / "build/custom-eq"
@@ -42,6 +42,11 @@ EXT = "RainbOS/ext/custom-eq.rbx"
 RATE = 44100
 # The LCD's rows in rainbow-emu's screenshots.
 SCREEN = range(128)
+# In Settings with Custom EQ highlighted at the bottom, the EQ row above it and the Custom EQ row, and the columns
+# where Apple draws a row's arrow.
+EQ_ROW = range(92, 110)
+CUSTOM_EQ_ROW = range(110, 128)
+ARROW = slice(134, 150)
 
 # The design, from README.md: five peaking bands one octave wide, at -12 to +12 dB in 3 dB steps.
 BANDS_HZ = (60, 250, 1000, 4000, 16000)
@@ -93,7 +98,7 @@ LIVE_SETTING = (12, 0, 0, 0, 0)
 # SHA-256 of the screens, recorded from runs whose screenshots were checked by eye: Settings from Shuffle to Custom
 # EQ with Custom EQ highlighted; the list with every band at 0 dB; the list after SETTING, with 16 kHz highlighted;
 # and Settings > EQ from Off to Custom, Custom highlighted between Classical and Dance.
-SETTINGS_SCREEN = "2554f6d9f2e41b29df50bee776a8345e79ac1ab17aa8e6f2c4f53ea70359f5bf"
+SETTINGS_SCREEN = "9aa67c74c8e373220364a34101eab5a5c3872ee5e69877f380ca52b4404a7999"
 FLAT_SCREEN = "0747d0f9d1e4833aae31c51dab89b34d6ecc5b754c7ab05e20f404fde1ab0ddd"
 SET_SCREEN = "00a1619089069218973d9d090566e4b3de7345f060c85400c2a5493e8df24344"
 EQ_SCREEN = "785afd3d686e5f60a3f7a0c6f12b62e2d42ec4d92dd13b20d37bd26fd1524773"
@@ -242,6 +247,14 @@ class CustomEqInEmulator(unittest.TestCase):
         self.assertEqual(self.screen("set-1000", "flat.png"), FLAT_SCREEN)
         self.assertEqual(self.screen("set-1000", "set.png"), SET_SCREEN)
         self.assertEqual(self.screen("set-1000", "eq.png"), EQ_SCREEN)
+
+    def test_the_custom_eq_row_shows_the_arrow_as_the_eq_row_does(self):
+        # Highlighted, the Custom EQ row draws white on black what the EQ row above draws black on white.
+        pixels = png_pixels((WORK / "set-1000" / "settings.png").read_bytes())
+        eq = [bytes(255 - v for v in pixels[y][ARROW]) for y in EQ_ROW]
+        custom = [pixels[y][ARROW] for y in CUSTOM_EQ_ROW]
+        self.assertIn(0, b"".join(pixels[y][ARROW] for y in EQ_ROW))
+        self.assertEqual(custom, eq)
 
     def test_each_band_plays_at_the_level_the_setting_asks_for(self):
         cut = max(design_peak_db(SETTING), 0)

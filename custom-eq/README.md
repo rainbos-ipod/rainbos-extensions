@@ -45,7 +45,11 @@ Choices, and why:
 - **The gains live in `RainbOS\customeq.set`,** 12 bytes: `RCE1`, the five gains packed four bits each, and their
   complement. A missing, short or damaged file reads as every band at 0 dB. Every Select saves, as the other
   extensions' settings do, and nothing is written on FireWire or USB power, as in the core.
-- **The Settings item shows no value.** The values are on the list it opens.
+- **The Settings item shows Apple's arrow and no value,** as EQ and the other rows that open something do; the values
+  are on the list it opens. Apple draws a Settings row's right-hand side from `'Str '` and `'BMap'` looked up with
+  the item's word 6. The item's word 6 is `0x25ae`, About's: `'BMap'` `0x25ae` is the arrow and no `'Str '` has that
+  ID ([ticket 0113](../../../rainbow-ipod-installer/issues/features/0113-the-eq-row-s-arrow-in-the-emulator.md)). A
+  value from `register_value` would show no arrow, because the core answers no `'BMap'`.
 - **Custom chosen stays chosen over a restart.** Apple saves the choice by name in `iPod_Control\Device\Preferences`
   (a counted UTF-16 name at file offset `0x8ea`). At start-up the first library load makes the player before the
   core loads extensions, and the player clears a name no preset has (`0x4b114`), so Apple alone would boot with
@@ -75,6 +79,7 @@ pre-cut, and within 0.2 dB of the design's response. Every band at +12 dB plays 
 sample. A change made while a song plays applies to the songs that follow. A restart shows the same list, still has Custom
 chosen in Settings > EQ, and plays the same level with nothing chosen again; R & B chosen with the core alone stays
 chosen too. The disk with the extension deleted shows the same Settings and Settings > EQ as the core alone, and
-plays R & B the same, sample for sample. The Settings screens are checked against screens checked by eye.
+plays R & B the same, sample for sample. The Settings screens are checked against screens checked by eye, and the
+Custom EQ row's arrow against the EQ row's.
 
 `gen_records.py` writes `records.h` from the table above; run it after changing the design.

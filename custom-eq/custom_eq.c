@@ -55,6 +55,10 @@ extern int apple_eq_preset_choose(u32 library, const u16 *name, u32 zero);
 #define PREFS_EQ_NAME 0x8ea
 static const char PREFS_PATH[] = "iPod_Control\\Device\\Preferences";
 
+/* The value ID of Apple's About row. Its 'BMap' is Apple's arrow and it has no 'Str ', so a row with it shows the
+ * arrow and no value, as Settings' rows that open a list do. */
+#define ARROW_VALUE 0x25ae
+
 #define MAGIC 0x31454352u /* "RCE1" */
 static const char PATH[] = "RainbOS\\customeq.set";
 static const char LABEL[] = "Custom EQ";
@@ -265,25 +269,19 @@ static int open_list(u32 receiver, u32 nargs, u32 *argv, u32 *result)
     return 1;
 }
 
-static unsigned no_value(void)
-{
-    return 0;
-}
-
 void rainbos_init(const struct rainbos_api *api)
 {
-    unsigned open_id, value_id;
+    unsigned open_id;
     rb = api;
     load();
     restore_custom = prefs_name_custom();
     install_table();
     open_id = api->register_function(open_list);
     band_list.title = api->register_string(LABEL);
-    value_id = api->register_value(no_value);
-    if (!open_id || !band_list.title || !value_id) {
+    if (!open_id || !band_list.title) {
         api->log("custom-eq: the core's tables are full");
         return;
     }
-    if (!api->add_setting(RAINBOS_SETTING_EQ, RAINBOS_TAG_ID(open_id), band_list.title, value_id))
+    if (!api->add_setting(RAINBOS_SETTING_EQ, RAINBOS_TAG_ID(open_id), band_list.title, ARROW_VALUE))
         api->log("custom-eq: Custom EQ after EQ");
 }
