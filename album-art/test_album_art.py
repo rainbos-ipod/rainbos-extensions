@@ -5,19 +5,23 @@
 
 Builds the core and Album Art and a firmware area with the core, and a 100-track testlib library with `--covers`,
 which embeds a generated front cover in the songs of every other album. It exports the library's volume to a
-folder and runs `rainbow-installer covers` on it, as a person's installer run would on the mounted player, then
-builds two disks of that library: one with the extension and covers.bin, one with covers.bin alone. Three runs boot
-at once, each opening Music, Playlists, Rainbow Test and its first song, pausing it, and pressing Next through all
-25 songs with a screenshot of Now Playing at each:
+folder and runs `rainbow-installer covers` on it, as a person's installer run would on the mounted player. Then an
+album arrives: the disks hold the same library with testlib's `--late-album`, two more songs at the end of the
+Rainbow Test playlist that the installer never saw. It builds three disks of that library: one with the extension
+and covers.bin, one with the extension and the same file rewritten as version 1, and one with covers.bin alone.
+Four runs boot at once, each opening Music, Playlists, Rainbow Test and its first song, pausing it, and pressing
+Next through all 27 songs with a screenshot of Now Playing at each:
 
 - ext: the core with Album Art.
+- v1: the core with Album Art and a version 1 covers.bin.
 - control: the core without it.
 - stock: Apple's firmware.
 
-Which song plays at each screenshot comes from the library's iTunesDB, which the test reads itself, and the picture
-it should show from covers.bin, found by the key the installer documents. The playlist crosses albums with and
-without art, so moving between songs changes the art and the layout. Free heap is read at every allocation and
-free while Now Playing is on screen.
+Which song plays at each screenshot comes from the disk's iTunesDB, which the test reads itself, and what it should
+show from covers.bin, found by the key the installer documents: the album's picture, the stock screen for an album
+the installer found no art for, or the placeholder the README draws for the late album. The playlist crosses all
+three, so moving between songs changes the art and the layout. Free heap is read at every allocation and free while
+Now Playing is on screen.
 
 Needs what core/test_e2e.py needs, found the same way by core/paths.py, and a release build of rainbow-installer
 with the covers command. Everything it writes goes under build/album-art.
@@ -38,7 +42,7 @@ from paths import EMU, INSTALLER, REPO, STOCK, TESTLIB  # noqa: E402
 from test_e2e import AREA_BYTES, png_pixels, run  # noqa: E402
 
 WORK = REPO / "build/album-art"
-SONGS = 25
+SONGS = 27
 # The emulator's greys for the four shades, 0 white to 3 black.
 GREYS = (255, 184, 104, 0)
 # Where the picture goes, and the rows of the three lines beside it.
@@ -108,17 +112,42 @@ def key(album, artist):
     return h
 
 
+NO_ART = 0xffffffff
+
+
 def covers(data):
-    """covers.bin's pictures by key, each as rows of greys."""
+    """covers.bin's entries by key, each the picture as rows of greys, or None for an album without art."""
     assert data[:4] == b"RBA1"
     n, entries, pictures_at = u32(data, 12), u32(data, 16), u32(data, 24)
     out = {}
     for i in range(n):
         k, index = struct.unpack_from("<QI", data, entries + 12 * i)
+        if index == NO_ART:
+            out[k] = None
+            continue
         px = data[pictures_at + 576 * index:pictures_at + 576 * (index + 1)]
         out[k] = [bytes(GREYS[(px[y * 12 + x // 4] >> (6 - 2 * (x % 4))) & 3] for x in range(SIDE))
                   for y in range(SIDE)]
     return out
+
+
+def version_1(data):
+    """The same covers.bin as version 1 wrote it: without its "no art" entries."""
+    n, entries, pictures, pictures_at = u32(data, 12), u32(data, 16), u32(data, 20), u32(data, 24)
+    kept = [data[entries + 12 * i:entries + 12 * (i + 1)] for i in range(n)]
+    kept = [e for e in kept if u32(e, 8) != NO_ART]
+    header = data[:4] + struct.pack("<4H5I", 1, 48, 12, 2, len(kept), 32, pictures, 32 + 12 * len(kept), 0)
+    return header + b"".join(kept) + data[pictures_at:]
+
+
+def placeholder():
+    """The placeholder as the README draws it, as rows of greys: `.` white, `:` light grey, `x` dark grey, `#`
+    black."""
+    text = (HERE / "README.md").read_text()
+    block = text.split("```text\n", 1)[1].split("```", 1)[0]
+    rows = [bytes(GREYS[".:x#".index(c)] for c in line) for line in block.splitlines()]
+    assert len(rows) == SIDE and all(len(r) == SIDE for r in rows)
+    return rows
 
 
 class AlbumArtInEmulator(unittest.TestCase):
@@ -150,12 +179,17 @@ class AlbumArtInEmulator(unittest.TestCase):
         cls.installer_said = run(INSTALLER, "covers", "--volume", volume)
         covers_bin = volume / "RainbOS/art/covers.bin"
         cls.covers = covers(covers_bin.read_bytes())
-        cls.tracks, cls.playlists = library((volume / "iPod_Control/iTunes/iTunesDB").read_bytes())
+        covers_v1 = WORK / "covers-v1.bin"
+        covers_v1.write_bytes(version_1(covers_bin.read_bytes()))
 
+        # An album synced since the installer ran.
+        late = (*library_args, "--late-album")
         art = ("--add", f"RainbOS/art/covers.bin={covers_bin}")
-        run(TESTLIB, *library_args, *art, "--add", f"RainbOS/ext/album-art.rbx={WORK / 'album-art.rbx'}",
-            "--out", WORK / "disk-ext.img")
-        run(TESTLIB, *library_args, *art, "--out", WORK / "disk-control.img")
+        ext = ("--add", f"RainbOS/ext/album-art.rbx={WORK / 'album-art.rbx'}")
+        run(TESTLIB, *late, *art, *ext, "--out", WORK / "disk-ext.img", "--db", WORK / "iTunesDB")
+        run(TESTLIB, *late, *ext, "--add", f"RainbOS/art/covers.bin={covers_v1}", "--out", WORK / "disk-v1.img")
+        run(TESTLIB, *late, *art, "--out", WORK / "disk-control.img")
+        cls.tracks, cls.playlists = library((WORK / "iTunesDB").read_bytes())
 
         def start(name, firmware, disk):
             (WORK / f"{name}.txt").write_text(SCRIPT)
@@ -168,8 +202,8 @@ class AlbumArtInEmulator(unittest.TestCase):
                  "--save-disk", str(WORK / f"{name}.img")],
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
-        runs = {"ext": start("ext", area, "ext"), "control": start("control", area, "control"),
-                "stock": start("stock", STOCK, "control")}
+        runs = {"ext": start("ext", area, "ext"), "v1": start("v1", area, "v1"),
+                "control": start("control", area, "control"), "stock": start("stock", STOCK, "control")}
         cls.logs, cls.loads = {}, {}
         for name, p in runs.items():
             output = p.communicate()[0]
@@ -187,8 +221,24 @@ class AlbumArtInEmulator(unittest.TestCase):
         """The album and artist of the playlist's i-th song, counting from 1."""
         return self.tracks[self.playlists["Rainbow Test"][i - 1]]
 
+    def entry(self, i):
+        """Whether covers.bin has an entry for the i-th song's album, and its picture, None if it has no art."""
+        k = key(*self.playing(i))
+        return k in self.covers, self.covers.get(k)
+
     def art(self, i):
-        return self.covers.get(key(*self.playing(i)))
+        return self.entry(i)[1]
+
+    def is_late(self, i):
+        return not self.entry(i)[0]
+
+    def area(self, shot):
+        return [shot[ART_Y + y][ART_X:ART_X + SIDE] for y in range(SIDE)]
+
+    def assert_beside(self, shot, i):
+        """The lines moved right of the picture and are centred there, not where stock centres them."""
+        self.assertTrue(all(v == 255 for y in LINES for v in shot[y][:ART_X] + shot[y][ART_X + SIDE:56]))
+        self.assertNotEqual([shot[y][56:] for y in LINES], [self.screen("stock", i)[y][56:] for y in LINES])
 
     def lowest_heap(self, name):
         values = [int(v) for v in re.findall(r"probe heap 0x103ca088 = 0x[0-9a-f]+ \((\d+)\)", self.logs[name])]
@@ -199,28 +249,32 @@ class AlbumArtInEmulator(unittest.TestCase):
         for name, log in self.logs.items():
             self.assertIn("end of script", log, name)
 
-    def test_the_installer_wrote_art_for_the_albums_with_covers(self):
+    def test_the_installer_wrote_art_for_the_albums_with_covers_and_no_art_for_the_rest(self):
         self.assertIn("albums with art", self.installer_said)
-        self.assertGreaterEqual(len(self.covers), 4)
+        self.assertGreaterEqual(sum(p is not None for p in self.covers.values()), 4)
+        self.assertGreaterEqual(sum(p is None for p in self.covers.values()), 4)
 
     def test_the_extension_loads_and_finds_covers_bin(self):
         self.assertIn("album-art: Now Playing shows art from covers.bin", self.loads["ext"])
+        self.assertIn("album-art: Now Playing shows art from covers.bin", self.loads["v1"])
         self.assertNotIn("album-art", self.loads["control"])
 
-    def test_the_playlist_crosses_albums_with_and_without_art(self):
+    def test_the_playlist_crosses_albums_with_art_without_art_and_added_since(self):
         has = [self.art(i) is not None for i in range(1, SONGS + 1)]
         changes = [(a, b) for a, b in zip(has, has[1:]) if a != b]
         self.assertIn((True, False), changes)
         self.assertIn((False, True), changes)
+        self.assertEqual([i for i in range(1, SONGS + 1) if self.is_late(i)], [SONGS - 1, SONGS])
+        self.assertEqual(self.playing(SONGS), ("Late Arrivals", "Rainbow Test Late"))
         pictures = {tuple(self.art(i)) for i in range(1, SONGS + 1) if has[i - 1]}
         self.assertGreaterEqual(len(pictures), 2, "two albums with different art")
 
-    def test_each_song_plays_the_same_in_all_three_runs(self):
+    def test_each_song_plays_the_same_in_every_run(self):
         for i in range(1, SONGS + 1):
             with self.subTest(song=i):
                 outside = [self.screen("stock", i)[y] for y in OUTSIDE]
-                self.assertEqual([self.screen("ext", i)[y] for y in OUTSIDE], outside)
-                self.assertEqual([self.screen("control", i)[y] for y in OUTSIDE], outside)
+                for name in ("ext", "v1", "control"):
+                    self.assertEqual([self.screen(name, i)[y] for y in OUTSIDE], outside, name)
 
     def test_a_song_from_an_album_with_art_shows_its_album_s_picture_beside_the_lines(self):
         for i in range(1, SONGS + 1):
@@ -228,17 +282,29 @@ class AlbumArtInEmulator(unittest.TestCase):
             if picture is None:
                 continue
             with self.subTest(song=i, album=self.playing(i)[0]):
-                shot = self.screen("ext", i)
-                self.assertEqual([shot[ART_Y + y][ART_X:ART_X + SIDE] for y in range(SIDE)], picture)
-                # The lines moved right of the picture and are centred there, not where stock centres them.
-                self.assertTrue(all(v == 255 for y in LINES for v in shot[y][:ART_X] + shot[y][ART_X + SIDE:56]))
-                self.assertNotEqual([shot[y][56:] for y in LINES], [self.screen("stock", i)[y][56:] for y in LINES])
+                for name in ("ext", "v1"):
+                    shot = self.screen(name, i)
+                    self.assertEqual(self.area(shot), picture, name)
+                    self.assert_beside(shot, i)
 
-    def test_a_song_with_no_art_shows_now_playing_as_on_stock(self):
+    def test_a_song_whose_album_the_installer_found_no_art_for_shows_now_playing_as_on_stock(self):
+        for i in range(1, SONGS + 1):
+            if self.art(i) is None and not self.is_late(i):
+                with self.subTest(song=i, album=self.playing(i)[0]):
+                    self.assertEqual(self.screen("ext", i), self.screen("stock", i))
+
+    def test_a_song_from_an_album_added_since_the_installer_ran_shows_the_placeholder_beside_the_lines(self):
+        for i in (SONGS - 1, SONGS):
+            with self.subTest(song=i):
+                shot = self.screen("ext", i)
+                self.assertEqual(self.area(shot), placeholder())
+                self.assert_beside(shot, i)
+
+    def test_with_a_version_1_file_every_album_without_a_picture_shows_now_playing_as_on_stock(self):
         for i in range(1, SONGS + 1):
             if self.art(i) is None:
                 with self.subTest(song=i, album=self.playing(i)[0]):
-                    self.assertEqual(self.screen("ext", i), self.screen("stock", i))
+                    self.assertEqual(self.screen("v1", i), self.screen("stock", i))
 
     def test_without_the_extension_now_playing_is_as_on_stock(self):
         for i in range(1, SONGS + 1):
