@@ -30,7 +30,11 @@ battery:
 - clear-otg: adds Kelor Elvelven and Lumros Mornes to On-The-Go, plays On-The-Go, holds Select in Up Next and opens
   On-The-Go again. clear-playlist: plays the playlist Rainbow Test, clears Up Next and opens the playlist again.
 - artist and artist-stock: plays a song from Artists, holds Select on the artist and opens On-The-Go, with Up Next
-  and on Apple's firmware.
+  choosing Add to On-The-Go, and on Apple's firmware.
+- artist-next: plays Elwyn, holds Select on the artist Yarfapa Dunpa in Artists, leaves Options with Menu, holds
+  again and chooses Play Next; opens the artist's songs and Up Next. artist-last: the same with Play Last.
+- album-artist: on a disk of 100 songs of 1 s with Album Artists too, plays the first song and pauses it, holds
+  Select on Various Artists in Album Artists and chooses Play Next; opens its songs and Up Next.
 - long: a disk of 600 songs of 1 s. Plays the first song from Songs and pauses it, scrolls Songs and Up Next to
   their ends.
 - removed and stock: the disk without the extension, on the core and on Apple's firmware: plays Elwyn, holds Select
@@ -60,9 +64,13 @@ TRACKS = 20
 SECONDS = 70
 # More songs to come than the 500 rows Up Next once stopped at.
 LONG_TRACKS = 600
+# Enough songs for an album artist, Various Artists, that is no song's artist.
+ALBUM_ARTIST_TRACKS = 100
 SCREEN = range(128)
 # Below the title bar, whose battery icon moves while it charges.
 BODY = range(20, 128)
+# The title bar left of the battery icon.
+TITLE_COLUMNS = 128
 # Now Playing's title, artist and album lines.
 NOW_PLAYING_TRACK = range(39, 87)
 # Now Playing's "1 of 20".
@@ -191,6 +199,24 @@ BOTH = (BOOT + down(SETTINGS) + OPEN + down(CUSTOM_EQ) + OPEN + "screenshot eq.p
 # Plays the first song of the artist from Artists, then holds Select on the artist, and opens On-The-Go.
 ARTIST = (BOOT + OPEN + down(1) + OPEN + down(1) + OPEN + OPEN + OPEN + SETTLE + BACK + BACK + BACK + HOLD
           + "screenshot held.png\n" + BACK + TOP + OPEN + LAST + OPEN + "screenshot otg.png\n")
+# From Songs: Music, Artists, and the one artist, Yarfapa Dunpa, below All.
+ARTISTS, YARFAPA = 1, 1
+TO_ARTIST = BACK + TOP + DEAD + down(ARTISTS) + OPEN + down(YARFAPA)
+# From an artist's row: its albums, and All, its songs.
+ARTIST_SONGS = OPEN + OPEN
+ARTIST_NEXT = (BOOT + PLAY_ELWYN + LAST + "screenshot songs-end.png\n" + TO_ARTIST + "screenshot artists.png\n" + HOLD
+               + "screenshot options.png\n" + BACK + "screenshot menu.png\n" + HOLD + PLAY_NEXT
+               + "screenshot closed.png\n" + ARTIST_SONGS + "screenshot artist-songs.png\n" + BACK + BACK + UP_NEXT
+               + "screenshot up-next.png\n" + LAST + "screenshot up-next-end.png\n")
+ARTIST_LAST = (BOOT + PLAY_ELWYN + TO_ARTIST + HOLD + PLAY_LAST + ARTIST_SONGS + LAST
+               + "screenshot artist-songs-end.png\n" + BACK + BACK + UP_NEXT + LAST + "screenshot up-next-end.png\n")
+ARTIST_OTG = ARTIST.replace("screenshot held.png\n", "screenshot held.png\n" + ADD_TO_OTG)
+# Music with Album Artists: Album Artists third, and Songs one row lower. Various Artists is Album Artists' fifth row.
+ALBUM_ARTISTS, VARIOUS_ARTISTS = 2, 4
+ALBUM_ARTIST = (BOOT + OPEN + down(SONGS + 1) + OPEN + OPEN + "press play\n" + SETTLE + BACK + BACK + TOP + DEAD
+                + down(ALBUM_ARTISTS) + OPEN + down(VARIOUS_ARTISTS) + "screenshot album-artists.png\n" + HOLD
+                + PLAY_NEXT + "screenshot closed.png\n" + ARTIST_SONGS + "screenshot songs.png\n" + BACK + BACK
+                + UP_NEXT + "screenshot up-next.png\n")
 # Plays the first song of 600 from Songs and pauses it, then the ends of Songs and of Up Next.
 TO_END = "turn 3100\nwait 5s\n"
 LONG = (BOOT + OPEN + down(SONGS) + OPEN + OPEN + "press play\n" + SETTLE + BACK + TO_END + "screenshot songs-end.png\n"
@@ -234,7 +260,7 @@ class UpNextInEmulator(unittest.TestCase):
                 raise unittest.SkipTest(f"{p} is missing; see core/test_e2e.py")
         WORK.mkdir(parents=True, exist_ok=True)
         run(sys.executable, CORE / "build.py", "--stock", STOCK, "--out", WORK / "core")
-        for ext in (HERE, HERE.parent / "custom-eq", HERE.parent / "gapless"):
+        for ext in (HERE, HERE.parent / "custom-eq", HERE.parent / "gapless", HERE.parent / "album-artists"):
             run(sys.executable, CORE / "build_ext.py", "--stock", STOCK, "--out", WORK, ext)
         stock_area = WORK / "stock-area.bin"
         stock_area.write_bytes(STOCK.read_bytes().ljust(AREA_BYTES, b"\0"))
@@ -253,6 +279,9 @@ class UpNextInEmulator(unittest.TestCase):
         run(TESTLIB, "--tracks", TRACKS, "--audio", "--seconds", SECONDS,
             *(a for n in ("up-next", "gapless") for a in ("--add", f"RainbOS/ext/{n}.rbx={WORK / n}.rbx")),
             "--out", WORK / "disk-gapless.img")
+        run(TESTLIB, "--tracks", ALBUM_ARTIST_TRACKS, "--audio",
+            *(a for n in ("up-next", "album-artists") for a in ("--add", f"RainbOS/ext/{n}.rbx={WORK / n}.rbx")),
+            "--out", WORK / "disk-album-artists.img")
         run(TESTLIB, "--tracks", LONG_TRACKS, "--audio", "--add", f"RainbOS/ext/up-next.rbx={WORK / 'up-next'}.rbx",
             "--out", WORK / "disk-long.img")
 
@@ -270,9 +299,11 @@ class UpNextInEmulator(unittest.TestCase):
                 "references": (REFERENCES, "up-next", area), "album": (ALBUM, "up-next", area),
                 "otg": (OTG, "up-next", area), "shuffle": (SHUFFLE, "up-next", area), "both": (BOTH, "both", area),
                 "removed": (WITHOUT, "none", area), "stock": (WITHOUT, "none", STOCK),
-                "cancel": (CANCEL, "up-next", area), "artist": (ARTIST, "up-next", area),
+                "cancel": (CANCEL, "up-next", area), "artist": (ARTIST_OTG, "up-next", area),
                 "artist-stock": (ARTIST, "none", STOCK),
-                "long": (LONG, "long", area), "clear-end": (CLEARED + TO_SONG_END, "up-next", area),
+                "long": (LONG, "long", area), "artist-next": (ARTIST_NEXT, "up-next", area),
+                "artist-last": (ARTIST_LAST, "up-next", area),
+                "album-artist": (ALBUM_ARTIST, "album-artists", area), "clear-end": (CLEARED + TO_SONG_END, "up-next", area),
                 "clear-next": (CLEARED + NEXT_AT_END, "up-next", area),
                 "list-end": (LAST_SONG + TO_SONG_END, "up-next", area),
                 "list-end-next": (LAST_SONG + NEXT_AT_END, "up-next", area),
@@ -401,10 +432,47 @@ class UpNextInEmulator(unittest.TestCase):
         self.assertEqual(self.screen("clear-playlist", "playlist-after.png"),
                          self.screen("clear-playlist", "playlist-before.png"))
 
-    def test_holding_select_on_an_artist_stays_apples(self):
-        for shot in ("held.png", "otg.png"):
+    def titled(self, name, shot):
+        """A screen with its title, left of the battery icon."""
+        pixels = png_pixels(self.shot(name, shot))
+        return [pixels[y][:TITLE_COLUMNS] for y in range(BODY.start)] + [pixels[y] for y in BODY]
+
+    def test_play_next_on_an_artist_puts_its_songs_next_in_order(self):
+        songs, up_next = self.shot("artist-next", "artist-songs.png"), self.shot("artist-next", "up-next.png")
+        for n in range(6):
+            with self.subTest(row=n):
+                self.assertEqual(list_row(up_next, n), list_row(songs, n))
+        # The queue's own songs come after them, ending as Songs ends.
+        songs, up_next = self.shot("artist-next", "songs-end.png"), self.shot("artist-next", "up-next-end.png")
+        for n in range(6):
+            with self.subTest(end_row=n):
+                self.assertEqual(list_row(up_next, n), list_row(songs, n))
+
+    def test_play_last_on_an_artist_puts_its_songs_last_in_order(self):
+        songs, up_next = self.shot("artist-last", "artist-songs-end.png"), self.shot("artist-last", "up-next-end.png")
+        for n in range(6):
+            with self.subTest(row=n):
+                self.assertEqual(list_row(up_next, n), list_row(songs, n))
+
+    def test_options_on_an_artist_goes_back_to_artists_on_its_row(self):
+        artists = self.titled("artist-next", "artists.png")
+        self.assertEqual(self.screen("artist-next", "options.png"), OPTIONS_SCREEN)
+        for shot in ("menu.png", "closed.png"):
             with self.subTest(shot):
-                self.assertEqual(self.screen("artist", shot), self.screen("artist-stock", shot))
+                self.assertEqual(self.titled("artist-next", shot), artists)
+
+    def test_play_next_on_an_album_artist_adds_what_album_artists_shows(self):
+        songs, up_next = self.shot("album-artist", "songs.png"), self.shot("album-artist", "up-next.png")
+        # Various Artists' albums have other artists, so the songs go in by album, as the list shows them, not by
+        # artist as Apple's add to On-The-Go puts them.
+        for n in range(6):
+            with self.subTest(row=n):
+                self.assertEqual(list_row(up_next, n), list_row(songs, n))
+        self.assertEqual(self.titled("album-artist", "closed.png"), self.titled("album-artist", "album-artists.png"))
+
+    def test_add_to_on_the_go_on_an_artist_adds_what_apples_hold_adds(self):
+        self.assertEqual(self.screen("artist", "held.png"), OPTIONS_SCREEN)
+        self.assertEqual(self.screen("artist", "otg.png"), self.screen("artist-stock", "otg.png"))
 
     def test_custom_eq_and_up_next_lists_work_together(self):
         self.assertEqual(self.screen("both", "eq.png"), EQ_SCREEN)

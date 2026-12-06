@@ -1,18 +1,21 @@
 # Up Next
 
-Play Next and Play Last from any song or album list, and an Up Next list of what plays next
+Play Next and Play Last from any song, album or artist list, and an Up Next list of what plays next
 ([ticket 0075](../../../rainbow-ipod-installer/issues/features/0075-up-next-queue-in-the-emulator.md)), with Clear
-Up Next ([ticket 0092](../../../rainbow-ipod-installer/issues/features/0092-clear-up-next.md)), as
+Up Next ([ticket 0092](../../../rainbow-ipod-installer/issues/features/0092-clear-up-next.md)) and artists
+([ticket 0093](../../../rainbow-ipod-installer/issues/features/0093-up-next-on-artist-rows.md)), as
 [ticket 0067's findings](../../../rainbow-ipod-installer/docs/research/up-next-queue.md) recommend.
 
 ## What a person does
 
-1. **Hold Select on a song or an album** while a song plays: Options opens, with Play Next, Play Last and Add to
-   On-The-Go, Play Next highlighted. A song row is a row of any song list (Songs, an album's or an artist's songs, a
-   playlist, a genre's or a composer's), and an album row a row of Albums. The emulator test covers Songs and Albums;
-   the other lists end in the same hook ([0067](../../../rainbow-ipod-installer/docs/research/up-next-queue.md#3-which-key-and-how-a-choice-reaches-extension-code)).
+1. **Hold Select on a song, an album or an artist** while a song plays: Options opens, with Play Next, Play Last and
+   Add to On-The-Go, Play Next highlighted. A song row is a row of any song list (Songs, an album's or an artist's
+   songs, a playlist, a genre's or a composer's), an album row a row of Albums, and an artist row a row of Artists or
+   of Album Artists. Options opens on another of Apple's list screens, so Menu gives Artists back on its row. The
+   emulator test covers Songs, Albums, Artists and Album Artists; the other lists end in the same hook ([0067](../../../rainbow-ipod-installer/docs/research/up-next-queue.md#3-which-key-and-how-a-choice-reaches-extension-code)).
 2. **Select** a row. Play Next puts the songs straight after the playing song, so the latest Play Next plays first;
-   Play Last puts them at the end; an album keeps its track order. Add to On-The-Go is what holding Select does on
+   Play Last puts them at the end; an album keeps its track order, and an artist's songs go in the order the
+   artist's songs list shows them. Add to On-The-Go is what holding Select does on
    stock. Options closes, and the list underneath is as it was, on the same row. The playing song plays on, and Now
    Playing's count grows, "1 of 23".
 3. **Menu** closes Options and adds nothing.
@@ -39,10 +42,7 @@ Holding Select stays Apple's own add to On-The-Go when:
   ([0067, open questions](../../../rainbow-ipod-installer/docs/research/up-next-queue.md#open-for-0075-to-settle)),
   and renumbering the order as Pixo Plus does is left for later;
 - the queue plays in an order other than its list's, which the queues started from Songs and from an album in the
-  test do not;
-- the row is an artist in Artists or Album Artists. Options would open on the screen Artists is showing, so artists
-  wait on [ticket 0053](../../../rainbow-ipod-installer/issues/initial-research/0053-a-list-opened-from-a-list.md),
-  a second list screen.
+  test do not.
 
 ## How it works
 
@@ -50,6 +50,7 @@ Holding Select stays Apple's own add to On-The-Go when:
 | --- | --- | --- |
 | `on_hold_add` | `site_hold_add`, `0xb1cd4`, the first instruction of Apple's hold add | Remembers the manager and the row, opens Options through the core's [lists](../../core/README.md#lists), and cancels Apple's add by pointing `r0` at a zeroed stand-in, whose On-The-Go at `+0x48` is 0, so `0xb1cd4` returns at once |
 | `add` | Options' Play Next and Play Last | Checks the queue again and counts the songs (`0x4de7c` for an album), then calls Apple's own copy with the queue as the target instead of On-The-Go: `0x472f0` for a row, `0x48878` for the chosen album. They walk the browse list as Apple's add does, keep what it keeps, and hold the database around the copy |
+| Order | `add` | Walks the browse list in `0x79418`'s order, as Apple's add does, except for an artist's row: that order there is 7, by artist, album and track, and the artist's songs list shows order 6, by album and track. In Album Artists an album artist's albums can have other artists (Various Artists), and order 7 would put them in by those artists, as Apple's add to On-The-Go still does, so `add` walks order 6 |
 | `on_append` | `site_append`, `0x47ea4`, Apple's copy of one entry | During a Play Next only, gives each copy the position `{root, after}`: after the playing entry, then after the copy before it, so an album keeps its order. Otherwise it changes nothing |
 | Add to On-The-Go | Options' third row | Calls `0xb1cd4` itself, which the hook lets through |
 | `open_up_next` | the Up Next item, after Audiobooks in `Menu 0x25ee` | Counts the entries after the playing one by walking the queue's next links, remembering up to 32 of them evenly spaced on the way |
@@ -71,7 +72,8 @@ python3 extensions/up-next/test_up_next.py
 ```
 
 It needs what `core/test_e2e.py` needs, and `tools/testlib` with `--seconds`. It takes about five minutes,
-21 runs of rainbow-emu at once, 20 on 20 silent songs of 70 s and one on 600 songs of 1 s. It checks:
+24 runs of rainbow-emu at once: 22 on 20 silent songs of 70 s, one on 600 songs of 1 s and one on 100 songs of
+1 s with Album Artists. It checks:
 
 - holding Select on a song opens Options;
 - Play Next on Kelor Elvelven, Play Last on Lumros Mornes and Play Next on Ñois Faor, while Elwyn plays: Next then
@@ -84,7 +86,12 @@ It needs what `core/test_e2e.py` needs, and `tools/testlib` with `--seconds`. It
 - with 598 songs to come, Up Next's last six rows are Songs' last six;
 - Play Next on the album Müño Elsa: Up Next's first six rows are the album's six songs, in its order;
 - holding Select with nothing playing changes nothing on screen, and Add to On-The-Go adds as Apple's hold does;
-- with Shuffle set to Songs, and on an artist, holding Select does what it does without the extension;
+- with Shuffle set to Songs, holding Select does what it does without the extension;
+- Play Next on the artist Yarfapa Dunpa: Up Next's first six rows are the artist's songs list's first six, and its
+  last six Songs' last six; Play Last: Up Next's last six rows are the artist's songs list's last six;
+- Menu from Options on an artist, and Play Next, give Artists back on the artist's row, with its title;
+- Play Next on Various Artists in Album Artists: Up Next's first six rows are Various Artists' songs list's;
+- Add to On-The-Go on an artist adds what Apple's hold adds on stock;
 - holding Select on a row of Up Next opens Options with Clear Up Next, and its question has Cancel highlighted;
 - Menu out of Options, Cancel, and Menu out of the question leave Up Next as it was, and add nothing to On-The-Go;
 - Clear empties Up Next; then Elwyn plays to its end and playback stops, on the screen a list's last song ends on,

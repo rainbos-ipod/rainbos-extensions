@@ -1,12 +1,13 @@
-/* Up Next: holding Select on a song or an album opens Options, whose Play Next and Play Last put its songs in the
- * playing queue, after the playing song or at the end, while the song plays on; Add to On-The-Go is Apple's own
- * hold. Ticket 0075 in the installer repository; the findings are docs/research/up-next-queue.md (ticket 0067),
- * and the design is in README.md.
+/* Up Next: holding Select on a song, an album or an artist opens Options, whose Play Next and Play Last put its
+ * songs in the playing queue, after the playing song or at the end, while the song plays on; Add to On-The-Go is
+ * Apple's own hold. Tickets 0075, 0091, 0092 and 0093 in the installer repository; the findings are
+ * docs/research/up-next-queue.md (ticket 0067), and the design is in README.md.
  *
  * Every hold-Select add in Apple's browse lists ends in 0xb1cd4(manager, row). The hook there opens Options and
- * cancels Apple's add. A choice calls Apple's own copy, 0x472f0 for a row or 0x48878 for the chosen album, with the
- * playing queue as the target instead of On-The-Go. They append; for Play Next, the hook on 0x47ea4 gives each copy
- * the position after the playing entry, then after the copy before it, so an album keeps its order.
+ * cancels Apple's add. A choice calls Apple's own copy, 0x472f0 for a row or 0x48878 for the chosen album or
+ * artist, with the playing queue as the target instead of On-The-Go. They append; for Play Next, the hook on
+ * 0x47ea4 gives each copy the position after the playing entry, then after the copy before it, so an album keeps
+ * its order.
  *
  * Up Next lists the entries after the playing one. Holding Select there opens Options with Clear Up Next, ticket
  * 0092, which removes them with Apple's own remove, 0x515e0. */
@@ -24,7 +25,6 @@ extern u32 apple_play_order(u32 manager);
 extern u32 apple_browse_list(u32 manager);
 extern int apple_find_global(u32 scope, u32 tagged_id, u32 *slot);
 extern void apple_store_ref(u32 *slot, u32 value);
-extern u32 apple_view_find(u32 view, u32 kind);
 extern void apple_pool_text(u32 pool, u32 index, u16 *buf);
 extern void apple_hold_pools(u32 db);
 extern void apple_release_pools(u32 db);
@@ -35,19 +35,14 @@ extern void apple_clear_key(u32 controller, u32 group, u32 code);
 #define NIL 0x80000001u
 #define SCOPE (*(volatile u32 *)0x1041bab4)
 #define NATIVE_OBJECT 0x2c
-/* Apple's browse object, script global 0x9ad, and its manager; the list, 0x99e, its screen view, the list view in
- * that, and the ID of the value the view counts by. */
+/* Apple's browse object, script global 0x9ad, and its manager; the screen controller, 0x99d; the list, 0x99e, and
+ * its current screen, whose ID is at + 0x1c. */
 #define G_BROWSE 0x9ad
 #define G_CONTROLLER 0x99d
 #define BROWSE_MANAGER 0x1c
 #define G_LIST 0x99e
-#define LIST_SCREEN_VIEW 0x24
-/* The list's current screen, whose ID is at + 0x1c. */
 #define LIST_SCREEN 0x20
 #define VIEW_ID 0x1c
-#define LIST_VIEW_KIND 0x1700
-#define VIEW_COUNT_ID 0x1c
-#define ARTISTS_COUNT_ID 0x3304
 
 /* The manager's fields, the audio object's, a list's and an entry's; see apple.ld. */
 #define MANAGER_QUEUE 0x44
@@ -62,6 +57,10 @@ extern void apple_clear_key(u32 controller, u32 group, u32 code);
 #define LIST_FLAGS 0xe4
 #define LIST_SHUFFLED 1
 #define ORDER_LIST 1
+/* The orders apple_play_order gives at an artist's row, by artist, album and track, and in the songs list the artist
+ * opens to, by album and track. They differ for an album artist in Album Artists whose albums have other artists. */
+#define ORDER_ARTISTS 7
+#define ORDER_ARTIST_SONGS 6
 #define ROOT_TRACKS 0x2e
 #define ENTRY_LIST 0
 #define ENTRY_NEXT 8
@@ -130,16 +129,6 @@ static u32 native(u32 id)
     return object;
 }
 
-/* Whether the list showing is an Artists list, on the screen the core's lists use, which can't open over itself. Its
- * list view counts by the value 0x3304. */
-static int artists_showing(void)
-{
-    u32 list = native(G_LIST), view;
-    if (!list || !(view = apple_view_find(word(list + LIST_SCREEN_VIEW), LIST_VIEW_KIND)))
-        return 0;
-    return *(volatile u16 *)(view + VIEW_COUNT_ID) == ARTISTS_COUNT_ID;
-}
-
 /* The queue the player is playing from, if songs can go in it: not On-The-Go itself, not shuffled, played in its
  * list's order, and holding the playing entry. Otherwise 0, and holding Select stays Apple's. */
 static u32 playing_queue(u32 manager)
@@ -175,6 +164,8 @@ static int add(u32 manager, int row, enum choice how)
     if (!songs || before + songs > QUEUE_CAP)
         return -1;
     order = apple_play_order(manager);
+    if (row < 0 && order == ORDER_ARTISTS)
+        order = ORDER_ARTIST_SONGS;
     filter = *(volatile unsigned char *)(manager + MANAGER_FILTER);
     if (how == PLAY_NEXT) {
         position[0] = word(queue + LIST_ROOT);
@@ -230,7 +221,7 @@ static struct rainbos_list options = {0, CHOICES, choice_text, choose, 0};
 /* Holding Select on a row: Options, in place of Apple's add, while there is a queue to add to. */
 void on_hold_add(u32 *r)
 {
-    if (passing || !playing_queue(r[0]) || artists_showing())
+    if (passing || !playing_queue(r[0]))
         return;
     held_manager = r[0];
     held_row = (int)r[1];
