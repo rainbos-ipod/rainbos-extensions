@@ -77,10 +77,8 @@ It needs what `core/test_e2e.py` needs, and `tools/testlib` with `--seconds`. It
 Screens are compared below the title bar, whose battery icon changes as the emulator charges. Where a screen has no
 reference in another run, the test holds the SHA-256 of one checked by eye.
 
-The runs are on USB power and the songs fit Apple's read-ahead cache, for two things rainbow-emu does that the
-player should not (see ticket 0075's resolution). On battery the core writes its reports, and runs on battery lost
-presses around those writes. And rainbow-emu never refills the read-ahead cache, so a song past what the cache
-read at play start stops after its cached part and the player skips on; the 20 songs of 70 s at 128 kb/s, 22.4 MB,
-all fit in its 24.9 MB.
+The runs are on battery, so the core writes its reports. The songs fit Apple's read-ahead cache: in ticket 0075's
+runs rainbow-emu never refilled it, so a song past what the cache read at play start stopped after its cached part
+and the player skipped on; the 20 songs of 70 s at 128 kb/s, 22.4 MB, all fit in its 24.9 MB.
 
 `UP_NEXT_WORK` moves the test's output from `build/up-next-test`.

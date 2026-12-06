@@ -89,6 +89,5 @@ played when.
   the core without Gapless.
 - Settings with Gapless Off and On: only the value on its row changes; a restart shows On.
 
-In the emulator the core's report, every 10 s of uptime, stopped Apple's music tick when it comes during playback on a
-disk with a `RainbOS` folder, so the next track never starts, with or without Gapless; the test starts each album
-just after the report at 20 s.
+A disk an earlier run saved holds Apple's Preferences, so it boots past the language screen; the runs on the disk
+the On run saved wait instead of pressing Select there.

@@ -52,6 +52,9 @@ SKIRT_DB = 1.0
 
 # Choose English, then Settings, and go down seven rows to Custom EQ, after EQ.
 BOOT = "wait 10s\npress select\nwait 1s\nturn 14\nwait 300ms\npress select\nwait 1s\n"
+# A disk an earlier run saved holds Apple's Preferences with English chosen, so it boots to the main menu: the same
+# time, with no press.
+BOOT_SAVED = BOOT.replace("press select\nwait 1s\nturn", "wait 1100ms\nturn", 1)
 TO_CUSTOM_EQ = "turn 39\nwait 500ms\n"
 ROW = "turn 5\nwait 300ms\n"
 SELECT = "press select\nwait 300ms\n"
@@ -199,9 +202,9 @@ class CustomEqInEmulator(unittest.TestCase):
 
         shutil.copy(WORK / "set-1000.img", WORK / "removed-disk.img")
         delete_file(WORK / "removed-disk.img", b"CUSTOM~1RBX")
-        again = (BOOT + TO_CUSTOM_EQ + "press select\nwait 1s\n" + ROW * 4 + "wait 500ms\nscreenshot again.png\n"
+        again = (BOOT_SAVED + TO_CUSTOM_EQ + "press select\nwait 1s\n" + ROW * 4 + "wait 500ms\nscreenshot again.png\n"
                  + CHOOSE_CUSTOM + PLAY)
-        cls.logs.update(emulate(area, {"again": ("set-1000.img", again), "removed": ("removed-disk.img", RNB)}))
+        cls.logs.update(emulate(area, {"again": ("set-1000.img", again), "removed": ("removed-disk.img", RNB.replace(BOOT, BOOT_SAVED, 1))}))
         cls.gain = {name: level_db(frames(WORK / name / "out.wav")) - INPUT_RMS_DB
                     for name in cls.logs if (WORK / name / "out.wav").exists()}
 

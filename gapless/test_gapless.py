@@ -54,6 +54,9 @@ ROW = range(96, 112)
 VALUE_COLUMNS = range(96, 160)
 
 BOOT = "wait 12s\npress select\nwait 1s\n"
+# A disk an earlier run saved holds Apple's Preferences with English chosen, so it boots to the main menu: the same
+# time, with no press.
+BOOT_SAVED = "wait 13100ms\n"
 # From the main menu: Settings, then down four rows past About, Main Menu, Shuffle and Repeat to Gapless.
 TO_SETTING = "turn 14\nwait 300ms\npress select\nwait 1s\nturn 20\nwait 500ms\n"
 TOGGLE = "press select\nwait 1s\n"
@@ -62,11 +65,8 @@ TOP = "turn -40\nwait 300ms\n"
 # turned to its top first.
 TO_SONGS = ("press menu\nwait 1500ms\n" + TOP + "press select\nwait 1s\n" + TOP + "turn 19\nwait 300ms\n"
             "press select\nwait 1s\n")
-# From boot, with nothing chosen in Settings: the first turn after boot loses four positions. In the emulator the
-# core's report, every 10 s of uptime, stops Apple's music tick when it comes during playback with a RainbOS folder
-# on the disk, and the next track never starts, with or without Gapless; the wait starts the album just after the
-# report at 20 s, so it ends before the one at 30 s. The runs through Settings start later anyway.
-TO_SONGS_FROM_BOOT = "wait 5s\npress select\nwait 1s\nturn 19\nwait 300ms\npress select\nwait 1s\n"
+# From boot, with nothing chosen in Settings: the first turn after boot loses four positions.
+TO_SONGS_FROM_BOOT = "press select\nwait 1s\nturn 19\nwait 300ms\npress select\nwait 1s\n"
 
 
 # Settings > EQ and its R & B row, from the main menu, with and without Gapless above it; then back to Settings.
@@ -218,10 +218,10 @@ class GaplessInEmulator(unittest.TestCase):
         })
         # The on run leaves Gapless On on its disk, so these runs open Songs as the core's runs do, at the same time.
         logs, loads = emulate(cls.area, {
-            "again": ("area", "on.img", BOOT + TO_SETTING + "screenshot again.png\n" + TO_SONGS + play()),
-            **{f"{action}-{fw}": ("area", disk, BOOT + TO_SONGS_FROM_BOOT + script)
+            "again": ("area", "on.img", BOOT_SAVED + TO_SETTING + "screenshot again.png\n" + TO_SONGS + play()),
+            **{f"{action}-{fw}": ("area", disk, boot + TO_SONGS_FROM_BOOT + script)
                for action, script in (("next", NEXT), ("seek", SEEK), ("pause", PAUSE))
-               for fw, disk in (("on", "on.img"), ("core", "plain.img"))},
+               for fw, disk, boot in (("on", "on.img", BOOT_SAVED), ("core", "plain.img", BOOT))},
         })
         cls.logs.update(logs)
         cls.loads.update(loads)

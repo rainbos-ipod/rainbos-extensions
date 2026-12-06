@@ -4,8 +4,8 @@
     python3 extensions/up-next/test_up_next.py
 
 Builds the core, Up Next, Custom EQ and a firmware area with the core, and testlib disks of 20 silent songs of 70 s:
-with Up Next, with Up Next and Custom EQ, and with no extension. Then it boots them in rainbow-emu at once, on USB
-power (see README.md for why):
+with Up Next, with Up Next and Custom EQ, and with no extension. Then it boots them in rainbow-emu at once, on
+battery:
 
 - queue: plays Elwyn from Songs, then holds Select on Kelor Elvelven and chooses Play Next, on Lumros Mornes and
   chooses Play Later, and on Ñois Faor and chooses Play Next. It opens Up Next, then Now Playing, and presses Next
@@ -195,7 +195,7 @@ class UpNextInEmulator(unittest.TestCase):
             out.mkdir()
             return subprocess.Popen(
                 [str(EMU), "--firmware", str(firmware), "--disk", str(WORK / f"disk-{disk}.img"), "--board",
-                 "0x50013", "--quiet", "--power", "usb", "--script", str(WORK / f"{name}.txt"), "--out", str(out)],
+                 "0x50013", "--quiet", "--power", "battery", "--script", str(WORK / f"{name}.txt"), "--out", str(out)],
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
         runs = {"queue": (QUEUE, "up-next", area), "song-end": (SONG_END, "up-next", area),
