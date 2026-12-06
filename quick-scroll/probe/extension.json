@@ -1,0 +1,7 @@
+{
+  "name": "quick-scroll-probe",
+  "sources": ["probe.c"],
+  "hooks": [
+    {"site": "qs_wheel_done", "handler": "on_wheel_done"}
+  ]
+}

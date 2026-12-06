@@ -1,0 +1,7 @@
+{
+  "name": "quick-scroll",
+  "sources": ["quick_scroll.c"],
+  "hooks": [
+    {"site": "list_wheel", "handler": "on_wheel"}
+  ]
+}
