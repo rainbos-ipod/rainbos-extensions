@@ -1,5 +1,9 @@
 {
   "name": "custom-eq",
+  "display_name": "Custom EQ",
+  "description": "Set five EQ bands yourself, then choose Custom in Settings › EQ.",
+  "where": "Settings › Custom EQ",
+  "menu_item": {"menu": "Settings", "after": "EQ", "label": "Custom EQ"},
   "sources": ["custom_eq.c"],
   "hooks": [
     {"site": "eq_presets_made", "handler": "on_eq_presets_made"}

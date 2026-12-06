@@ -1,5 +1,9 @@
 {
   "name": "album-artists",
+  "display_name": "Album Artists",
+  "description": "Browse by album artist, so compilations and guest spots stop cluttering Artists.",
+  "where": "Music › Album Artists",
+  "menu_item": {"menu": "Music", "after": "Artists", "label": "Album Artists"},
   "sources": ["album_artists.c"],
   "hooks": [
     {"site": "parse_start", "handler": "on_parse_start"},

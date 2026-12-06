@@ -1,5 +1,9 @@
 {
   "name": "gapless",
+  "display_name": "Gapless Playback",
+  "description": "Live albums and mixes play from one track into the next with no pause.",
+  "where": "Settings › Gapless",
+  "menu_item": {"menu": "Settings", "after": "Repeat", "label": "Gapless"},
   "sources": ["gapless.c"],
   "hooks": [
     {"site": "gl_request", "handler": "on_request"},

@@ -1,5 +1,8 @@
 {
   "name": "quick-scroll",
+  "display_name": "Quick Scroll",
+  "description": "Spin fast through a long list and a big letter shows where you are.",
+  "where": "Songs, Artists, Albums, Genres and Composers",
   "sources": ["quick_scroll.c"],
   "hooks": [
     {"site": "list_wheel", "handler": "on_wheel"}

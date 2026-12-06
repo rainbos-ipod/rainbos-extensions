@@ -1,5 +1,9 @@
 {
   "name": "album-art",
+  "display_name": "Album Art",
+  "description": "Shows each album's cover beside the song on Now Playing.",
+  "where": "Now Playing",
+  "menu_item": {"menu": "Settings", "after": "Contrast", "label": "Update Album Art"},
   "sources": ["album_art.c", "update.c", "jpeg.c", "png.c"],
   "hooks": [
     {"site": "np_string", "handler": "on_np_string"},

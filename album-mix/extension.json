@@ -1,5 +1,9 @@
 {
   "name": "album-mix",
+  "display_name": "Album Mix",
+  "description": "With Shuffle set to Albums, plays the albums in a random order with each album's songs shuffled.",
+  "where": "Settings › Album Mix",
+  "menu_item": {"menu": "Settings", "after": "Shuffle", "label": "Album Mix"},
   "sources": ["album_mix.c"],
   "hooks": [{"site": "shuffle_albums", "handler": "on_shuffle_albums"}]
 }

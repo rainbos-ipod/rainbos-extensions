@@ -1,5 +1,8 @@
 {
   "name": "hold-menu",
+  "display_name": "Hold Menu for Home",
+  "description": "Hold Menu on any screen to jump back to the main menu.",
+  "where": "Everywhere",
   "sources": ["hold_menu.c"],
   "hooks": []
 }
