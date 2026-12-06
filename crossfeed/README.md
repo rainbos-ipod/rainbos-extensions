@@ -1,0 +1,86 @@
+# Crossfeed
+
+Mixes some of each channel into the other for headphone listening, so a hard-panned sound no longer plays in one ear
+only. Turned on and off in Settings, after Sound Check. Ticket
+[0085](../../../rainbow-ipod-installer/issues/features/0085-crossfeed-in-the-emulator.md), on the audio path findings
+of [ticket 0048](../../../rainbow-ipod-installer/docs/research/audio-path-and-eq.md).
+
+## The design
+
+The cheap kind Rockbox and bs2b use: each ear gets its own channel and a quieter, low-passed, slightly delayed copy
+of the other. For each frame:
+
+```text
+left  = DIRECT x left  + CROSS x lowpass(right, 13 frames ago)
+right = DIRECT x right + CROSS x lowpass(left, 13 frames ago)
+```
+
+| Part | Value | Why |
+|---|---|---|
+| Delay | 13 frames, 0.29 ms at 44.1 kHz | about the time sound takes around the head |
+| Low-pass | one pole at 700 Hz, `y += (1 - e^(-2 pi 700 / 44100)) (x - y)` | the head's shadow; bs2b's default cut-off |
+| Cross level | 4.5 dB below the direct path at low frequencies | bs2b's default feed level |
+| Gains | `DIRECT` = 1 / (1 + 10^(-4.5/20)) = 0.627 (-4.06 dB), `CROSS` = 1 - `DIRECT` = 0.373 (-8.56 dB) | they add up to one |
+
+So a sound in the left channel only plays in the left at -4.06 dB and in the right 13 frames later at -8.56 dB below
+700 Hz, falling off above it: -8.65 dB at 100 Hz and -18.9 dB at 2,205 Hz, relative to the input.
+
+**No clipping.** The gains add up to one and the low-pass never overshoots its input, so every output sample is a
+weighted mean of two samples in range: full scale in both channels, hard-panned, in antiphase or random, cannot
+overflow, and nothing clamps. The price is level: a hard-panned sound plays 4.06 dB quieter, which the volume makes
+up. A centred sound below the cut-off plays at its own level.
+
+**Arithmetic.** Integer only, for the ARM7TDMI: gains in Q15, the low-pass step in Q16 and its state with 14
+fractional bits, four `smull` and two `mla` a frame. Rounded to nearest at the end.
+
+## Where it runs
+
+The extension hooks `site_dsp_out`, `0x115c1c`, in the output worker's DSP chain `0x115b68` on the CPU: the
+instruction after the call at `0x115c18`, where every MP3, AAC and WAV slot is final 16-bit interleaved stereo at
+the output rate, after the EQ. `r6` is the slot and `r0` its length in bytes, 1,152 frames (1,024 for AAC). It works
+on the slot in place and keeps its state, the last 13 frames and each channel's low-pass, from slot to slot. Turning
+Crossfeed on clears the state. With Crossfeed off the handler returns before reading the slot, so the output is
+stock's sample for sample.
+
+## The setting
+
+Settings > Crossfeed, after Sound Check, shows Apple's Off or On in the chosen language and flips on Select,
+through the core's API 1.2 (`add_setting`, `register_value`), as
+[the settings findings](../../../rainbow-ipod-installer/docs/research/settings-items.md) describe. The value is kept
+in `RainbOS\crossfeed.set`: the magic `RCF1`, the value and its complement. A missing or foreign file reads as Off.
+As the core does, it writes nothing on FireWire or USB power; a change made there lasts until the player restarts.
+At boot it logs `crossfeed: Crossfeed after Sound Check, On` or `Off` to `RainbOS/load.txt`.
+
+## What it costs
+
+Measured in rainbow-emu at 80 MHz, one instruction a cycle, 5 s from 2 s into ticket 0048's test music, with
+`research/0085-crossfeed/measure.sh`:
+
+| Playing | CPU, Crossfeed off | CPU, Crossfeed on | Added |
+|---|---|---|---|
+| MP3 320 kb/s | 6.54 M instructions/s, 8.2% | 8.47 M, 10.6% | 1.93 M/s, 2.4% |
+| AAC 256 kb/s | 10.55 M, 13.2% | 12.47 M, 15.6% | 1.92 M/s, 2.4% |
+
+About 44 instructions a frame. The COP is unchanged, and the I2S output played all 220,500 frames in each window.
+On the player the code runs from SDRAM in the heap, so expect it to cost more than this; ticket 0048 guesses 1.5 to
+3 times for its figures.
+
+## Test
+
+```sh
+python3 extensions/crossfeed/test_crossfeed.py
+```
+
+Needs what `core/test_e2e.py` needs; the MP3 and AAC part also needs `ffmpeg`, `lame`, `afconvert` and ticket 0048's
+probe built (`cd research/0048-audio-path/probe && cargo build --release`), and is skipped without them. It boots
+nine runs in rainbow-emu, up to four at a time, about a minute in all, and records the I2S output with `record`:
+
+- Songs that are a sine in the left channel only (`testlib --tone <hz> --left-only`). With Crossfeed turned on, the
+  right channel starts exactly 13 frames after the left, the left plays at -4.06 dB, and the right is
+  `-4.5 dB + the one-pole's gain` below the left: at 100 Hz and at 2,205 Hz, each within 0.05 dB.
+- The 100 Hz song with Crossfeed off and on Apple's firmware: the same sample for sample, and the right channel
+  silent.
+- Settings with Crossfeed Off and On: only the value on its row changes. A restart on the disk the first run left
+  shows On again and plays with the crossfeed.
+- MP3 at 320 kb/s and AAC at 256 kb/s with Crossfeed on and off: every 5 s window holds exactly 220,500 frames, so
+  the output never ran dry, and the two differ.

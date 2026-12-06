@@ -1,0 +1,293 @@
+#!/usr/bin/env python3
+"""End-to-end check of the Crossfeed extension in rainbow-emu.
+
+    python3 extensions/crossfeed/test_crossfeed.py
+
+Builds the core and Crossfeed and a firmware area with the core, then boots it in rainbow-emu several times at once
+and records what the I2S output plays:
+
+- on-100, on-2205: testlib libraries whose songs are a sine in the left channel only. Each turns Crossfeed on in
+  Settings, plays the first song and records it. The right channel must carry the left at the designed delay and
+  level, and less of it at 2,205 Hz than at 100 Hz.
+- again: boots the disk on-100 left, opens Settings, which must show Crossfeed On, and plays the song with the
+  crossfeed still applied.
+- off, stock: the 100 Hz library played with Crossfeed left off, and on Apple's firmware. The two must be the same
+  sample for sample.
+- mp3-320-on, mp3-320-off, aac-256-on, aac-256-off: ticket 0048's test music at the highest bit rates it measured,
+  recorded for 5 s from 2 s into the song. The output must play every frame of the window with Crossfeed on.
+
+Needs what core/test_e2e.py needs, found the same way by core/paths.py. The MP3 and AAC part also needs ffmpeg, lame,
+afconvert and ticket 0048's audio-probe, and is skipped without them. Everything it writes goes under
+build/crossfeed.
+"""
+
+import math
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+CORE = HERE.parent.parent / "core"
+sys.path.insert(0, str(CORE))
+from paths import EMU, INSTALLER, REPO, STOCK, TESTLIB  # noqa: E402
+from test_e2e import AREA_BYTES, png_pixels, run, screen_rows  # noqa: E402
+
+WORK = REPO / "build/crossfeed"
+# Ticket 0048's probe, which builds a library whose songs are one encoded file.
+PROBE = Path(os.environ.get("RAINBOW_AUDIO_PROBE",
+                            REPO / "research/0048-audio-path/probe/target/release/audio-probe"))
+RATE = 44100
+
+# The design, from README.md: the opposite channel, delayed 13 frames, low-passed by a one-pole filter at 700 Hz,
+# 4.5 dB below the direct path at low frequencies. The direct and cross gains add up to one, so the direct path is
+# 20 log10(1 / (1 + 10^(-4.5 / 20))) = -4.06 dB.
+DELAY_FRAMES = 13
+CROSS_DB = -4.5
+CUTOFF_HZ = 700
+DIRECT_DB = -4.06
+# testlib's tone peaks at 16,384.
+TONE_PEAK = 16384
+# The LCD's rows in rainbow-emu's screenshots.
+SCREEN = range(128)
+# Settings' last visible row, where Crossfeed shows highlighted after Sound Check, and the part of it that holds the
+# value.
+ROW = range(112, 128)
+VALUE_COLUMNS = range(96, 160)
+
+BOOT = "wait 12s\npress select\nwait 1s\n"
+# From the main menu: Settings, then down eight rows to Crossfeed, after Sound Check.
+TO_SETTING = "turn 14\nwait 300ms\npress select\nwait 1s\nturn 40\nwait 500ms\n"
+TOGGLE = "press select\nwait 1s\n"
+# Back to the main menu, then Music, Songs, and play the first song, recording from the press. The first turn after
+# Menu can lose up to four positions, so each list is turned to its top first.
+TOP = "turn -40\nwait 300ms\n"
+PLAY = ("press menu\nwait 1500ms\n" + TOP + "press select\nwait 1s\n" + TOP + "turn 19\nwait 300ms\n"
+        + "press select\nwait 1s\nrecord song.wav\npress select\nwait 1500ms\nrecord-stop\n")
+# Stock and a player with Crossfeed off: Music, Songs, the first song, the first turn after boot losing four positions.
+PLAY_FROM_BOOT = ("press select\nwait 1s\nturn 19\nwait 300ms\npress select\nwait 1s\nrecord song.wav\npress select\n"
+                  "wait 1500ms\nrecord-stop\n")
+
+
+def wav_frames(path):
+    """The (left, right) frames of one of rainbow-emu's 16-bit stereo WAVs."""
+    data = path.read_bytes()
+    at = data.index(b"data") + 8
+    n = (len(data) - at) // 4
+    return list(struct.iter_unpack("<hh", data[at:at + 4 * n]))
+
+
+def onset(frames, channel):
+    return next(i for i, f in enumerate(frames) if f[channel])
+
+
+def level_db(frames, channel, start, count):
+    """The RMS of a channel over count frames from start, in dB relative to testlib's tone."""
+    rms = math.sqrt(sum(f[channel] ** 2 for f in frames[start:start + count]) / count)
+    return 20 * math.log10(rms / (TONE_PEAK / math.sqrt(2)))
+
+
+def segments(frames, gap=100):
+    """The stretches of sound in a recording, split at runs of at least gap silent frames."""
+    out, start, quiet = [], None, 0
+    for i, f in enumerate(frames):
+        if f != (0, 0):
+            if start is None:
+                start = i
+            quiet = 0
+        elif start is not None:
+            quiet += 1
+            if quiet == gap:
+                out.append(frames[start:i - gap + 1])
+                start = None
+    if start is not None:
+        out.append(frames[start:])
+    return out
+
+
+def one_pole_db(hz):
+    """The gain of a one-pole low-pass at CUTOFF_HZ, as a digital filter at 44.1 kHz with its pole at
+    exp(-2 pi fc / fs)."""
+    a = 1 - math.exp(-2 * math.pi * CUTOFF_HZ / RATE)
+    w = 2 * math.pi * hz / RATE
+    return 20 * math.log10(a / abs(1 - (1 - a) * complex(math.cos(w), -math.sin(w))))
+
+
+def build_area():
+    """Builds the core and Crossfeed, and a firmware area with the core, once for both test classes."""
+    area = WORK / "area.bin"
+    if getattr(build_area, "done", False):
+        return area
+    for p in (STOCK, EMU, INSTALLER, TESTLIB):
+        if not p.exists():
+            raise unittest.SkipTest(f"{p} is missing; see core/test_e2e.py")
+    WORK.mkdir(parents=True, exist_ok=True)
+    run(sys.executable, CORE / "build.py", "--stock", STOCK, "--out", WORK / "core")
+    run(sys.executable, CORE / "build_ext.py", "--stock", STOCK, "--out", WORK, HERE)
+    stock_area = WORK / "stock-area.bin"
+    stock_area.write_bytes(STOCK.read_bytes().ljust(AREA_BYTES, b"\0"))
+    base = WORK / "base.bin"
+    for p in (base, base.with_name(base.name + ".json")):
+        p.unlink(missing_ok=True)
+    run(INSTALLER, "backup", "--file", stock_area, "--out", base)
+    run(INSTALLER, "build", "--stock", STOCK, "--base", base, "--patch", WORK / "core/rainbos-core.json",
+        "--out", area)
+    build_area.done = True
+    return area
+
+
+def emulate(area, runs):
+    """Boots each run at once, (disk, script) by name, on the area or, for "stock", Apple's firmware. Returns each
+    run's log and the load.txt it left."""
+    procs, logs, loads = {}, {}, {}
+    for name, (disk, script) in runs.items():
+        (WORK / f"{name}.txt").write_text(script)
+        out = WORK / name
+        shutil.rmtree(out, ignore_errors=True)
+        (WORK / f"{name}.img").unlink(missing_ok=True)
+        out.mkdir()
+        firmware = STOCK if name.startswith("stock") else area
+        procs[name] = subprocess.Popen(
+            [str(EMU), "--firmware", str(firmware), "--disk", str(WORK / disk), "--board", "0x50013",
+             "--quiet", "--power", "battery", "--script", str(WORK / f"{name}.txt"), "--out", str(out),
+             "--save-disk", str(WORK / f"{name}.img")],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    for name, p in procs.items():
+        output = p.communicate()[0]
+        log = WORK / name / "run.log"
+        logs[name] = output + (log.read_text() if log.exists() else "")
+        r = subprocess.run([str(TESTLIB), "cat", str(WORK / f"{name}.img"), "RainbOS/load.txt"],
+                           capture_output=True, text=True)
+        loads[name] = r.stdout if r.returncode == 0 else None
+    return logs, loads
+
+
+class CrossfeedInEmulator(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.area = build_area()
+        for hz in (100, 2205):
+            run(TESTLIB, "--tracks", 10, "--tone", hz, "--left-only",
+                "--add", f"RainbOS/ext/crossfeed.rbx={WORK / 'crossfeed.rbx'}", "--out", WORK / f"left{hz}.img")
+
+        cls.logs, cls.loads = emulate(cls.area, {
+            "on-100": ("left100.img",
+                       BOOT + TO_SETTING + "screenshot off.png\n" + TOGGLE + "screenshot on.png\n" + PLAY),
+            "on-2205": ("left2205.img", BOOT + TO_SETTING + TOGGLE + PLAY),
+            "off": ("left100.img", BOOT + PLAY_FROM_BOOT),
+            "stock": ("left100.img", BOOT + PLAY_FROM_BOOT)})
+        logs, loads = emulate(cls.area, {"again": ("on-100.img", BOOT + TO_SETTING + "screenshot again.png\n" + PLAY)})
+        cls.logs.update(logs)
+        cls.loads.update(loads)
+
+    def song(self, name):
+        return wav_frames(WORK / name / "song.wav")
+
+    def test_all_runs_finish_their_scripts(self):
+        for name, log in self.logs.items():
+            self.assertIn("end of script", log, name)
+
+    def test_the_right_channel_carries_the_left_at_the_designed_delay_and_level(self):
+        frames = self.song("on-100")
+        left = onset(frames, 0)
+        self.assertEqual(onset(frames, 1) - left, DELAY_FRAMES)
+        # Half a second from a tenth of a second in: 50 cycles at 100 Hz, past the filter's settling.
+        start, count = left + RATE // 10, RATE // 2
+        self.assertAlmostEqual(level_db(frames, 0, start, count), DIRECT_DB, delta=0.05)
+        self.assertAlmostEqual(level_db(frames, 1, start, count) - level_db(frames, 0, start, count),
+                               CROSS_DB + one_pole_db(100), delta=0.05)
+
+
+    def test_the_crossfeed_is_low_passed(self):
+        frames = self.song("on-2205")
+        start, count = onset(frames, 0) + RATE // 10, RATE // 2
+        self.assertAlmostEqual(level_db(frames, 1, start, count) - level_db(frames, 0, start, count),
+                               CROSS_DB + one_pole_db(2205), delta=0.05)
+        low = self.song("on-100")
+        low_start = onset(low, 0) + RATE // 10
+        self.assertLess(level_db(frames, 1, start, count) - level_db(frames, 0, start, count),
+                        level_db(low, 1, low_start, count) - level_db(low, 0, low_start, count) - 9)
+
+    def test_with_crossfeed_off_the_output_is_stock_sample_for_sample(self):
+        off, stock = segments(self.song("off")), segments(self.song("stock"))
+        self.assertGreaterEqual(len(stock), 2)
+        self.assertEqual(len(off), len(stock))
+        self.assertEqual(off[:-1], stock[:-1])
+        n = min(len(off[-1]), len(stock[-1]))
+        self.assertEqual(off[-1][:n], stock[-1][:n])
+        self.assertTrue(all(f[1] == 0 for f in self.song("off")))
+
+    def test_the_setting_shows_its_value_and_only_its_value_changes(self):
+        off, on = (png_pixels((WORK / "on-100" / shot).read_bytes()) for shot in ("off.png", "on.png"))
+        changed = {(y, x) for y in SCREEN for x in range(len(off[y])) if off[y][x] != on[y][x]}
+        self.assertTrue(changed)
+        self.assertTrue(all(y in ROW and x in VALUE_COLUMNS for y, x in changed))
+        self.assertIn("crossfeed: Crossfeed after Sound Check, Off", self.loads["on-100"])
+
+    def test_the_setting_survives_a_restart(self):
+        self.assertIn("crossfeed: Crossfeed after Sound Check, On", self.loads["again"])
+        self.assertEqual(screen_rows((WORK / "again" / "again.png").read_bytes(), SCREEN),
+                         screen_rows((WORK / "on-100" / "on.png").read_bytes(), SCREEN))
+        frames = self.song("again")
+        self.assertEqual(onset(frames, 1) - onset(frames, 0), DELAY_FRAMES)
+
+
+
+# Ticket 0048's test music: 20 s of pink noise and two tones at about -6 dBFS, at the highest bit rates measured
+# there, MP3 at 320 kb/s (LAME) and AAC at 256 kb/s (Apple's encoder).
+MUSIC = ("-f lavfi -i anoisesrc=color=pink:amplitude=0.35:seed=7:duration=20,aformat=channel_layouts=stereo "
+         "-f lavfi -i sine=frequency=220:duration=20 -f lavfi -i sine=frequency=1760:duration=20 "
+         "-filter_complex [0][1][2]amix=inputs=3:normalize=0,volume=0.9 -ar 44100 -c:a pcm_s16le")
+SONG_MS = 20000
+RECORD_S = 5
+# Crossfeed on, then 5 s recorded from 2 s into the first song; the same with Crossfeed left off.
+DECODE_ON = (BOOT + TO_SETTING + TOGGLE + PLAY.replace("record song.wav\n", "").replace(
+    "wait 1500ms\nrecord-stop\n", f"wait 2s\nrecord song.wav\nwait {RECORD_S}s\nrecord-stop\n"))
+DECODE_OFF = (BOOT + PLAY_FROM_BOOT.replace("record song.wav\n", "").replace(
+    "wait 1500ms\nrecord-stop\n", f"wait 2s\nrecord song.wav\nwait {RECORD_S}s\nrecord-stop\n"))
+
+
+class CrossfeedOnMp3AndAac(unittest.TestCase):
+    """MP3 at 320 kb/s and AAC at 256 kb/s play with Crossfeed on and the I2S output never runs dry."""
+
+    @classmethod
+    def setUpClass(cls):
+        if not PROBE.exists() or not all(shutil.which(t) for t in ("ffmpeg", "lame", "afconvert")):
+            raise unittest.SkipTest("needs ffmpeg, lame, afconvert and ticket 0048's audio-probe "
+                                    "(cd research/0048-audio-path/probe && cargo build --release)")
+        cls.area = build_area()
+        media = WORK / "media"
+        media.mkdir(exist_ok=True)
+        wav = media / "music.wav"
+        run("ffmpeg", "-loglevel", "error", "-y", *MUSIC.split(), wav)
+        run("lame", "--quiet", "-b", 320, wav, media / "music320.mp3")
+        run("afconvert", "-f", "m4af", "-d", "aac", "-b", 256000, wav, media / "music256.m4a")
+        rbx = f"RainbOS/ext/crossfeed.rbx={WORK / 'crossfeed.rbx'}"
+        run(PROBE, "mkimg", "--kind", "mp3", "--audio", media / "music320.mp3", "--ms", SONG_MS, "--add", rbx,
+            "--out", WORK / "mp3-320.img")
+        run(PROBE, "mkimg", "--kind", "m4a", "--audio", media / "music256.m4a", "--ms", SONG_MS, "--add", rbx,
+            "--out", WORK / "aac-256.img")
+        cls.logs, cls.loads = emulate(cls.area, {
+            f"{kind}-{mode}": (f"{kind}.img", script)
+            for kind in ("mp3-320", "aac-256") for mode, script in (("on", DECODE_ON), ("off", DECODE_OFF))})
+
+    def test_all_runs_finish_their_scripts(self):
+        for name, log in self.logs.items():
+            self.assertIn("end of script", log, name)
+
+    def test_the_output_plays_every_frame_with_crossfeed_on(self):
+        for kind in ("mp3-320", "aac-256"):
+            with self.subTest(kind):
+                on, off = (wav_frames(WORK / f"{kind}-{mode}" / "song.wav") for mode in ("on", "off"))
+                self.assertIn("crossfeed: Crossfeed after Sound Check", self.loads[f"{kind}-on"])
+                self.assertEqual(len(on), RECORD_S * RATE)
+                self.assertEqual(len(off), RECORD_S * RATE)
+                self.assertNotEqual(on, off)
+                self.assertTrue(any(f != (0, 0) for f in on))
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

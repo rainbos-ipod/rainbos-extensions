@@ -1,0 +1,7 @@
+{
+  "name": "crossfeed",
+  "sources": ["crossfeed.c"],
+  "hooks": [
+    {"site": "dsp_out", "handler": "on_dsp_out"}
+  ]
+}
