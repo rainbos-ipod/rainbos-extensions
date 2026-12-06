@@ -1,0 +1,8 @@
+{
+  "name": "long-names",
+  "sources": ["long_names.c"],
+  "hooks": [
+    {"site": "marquee_stepped", "handler": "on_marquee_stepped"},
+    {"site": "marquee_pause", "handler": "on_marquee_pause"}
+  ]
+}
