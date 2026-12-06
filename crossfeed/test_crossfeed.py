@@ -51,6 +51,8 @@ CUTOFF_HZ = 700
 DIRECT_DB = -4.06
 # testlib's tone peaks at 16,384.
 TONE_PEAK = 16384
+# The frames Apple's WAV decoder reads a slot, which stock loses at the end of every WAV song.
+WAV_SLOT_FRAMES = 1152
 # The LCD's rows in rainbow-emu's screenshots.
 SCREEN = range(128)
 # Settings' last visible row, where Crossfeed shows highlighted after Sound Check, and the part of it that holds the
@@ -212,12 +214,15 @@ class CrossfeedInEmulator(unittest.TestCase):
                         level_db(low, 1, low_start, count) - level_db(low, 0, low_start, count) - 9)
 
     def test_with_crossfeed_off_the_output_is_stock_sample_for_sample(self):
+        # Stock stops each WAV song 1,152 frames short of its end; the core's WAV fix plays them, so a whole song
+        # with Crossfeed off is stock's and then those frames.
         off, stock = segments(self.song("off")), segments(self.song("stock"))
         self.assertGreaterEqual(len(stock), 2)
-        self.assertEqual(len(off), len(stock))
-        self.assertEqual(off[:-1], stock[:-1])
-        n = min(len(off[-1]), len(stock[-1]))
-        self.assertEqual(off[-1][:n], stock[-1][:n])
+        self.assertGreaterEqual(len(off), 2)
+        self.assertEqual(off[0][:len(stock[0])], stock[0])
+        self.assertEqual(len(off[0]), len(stock[0]) + WAV_SLOT_FRAMES)
+        n = min(len(off[1]), len(stock[1]))
+        self.assertEqual(off[1][:n], stock[1][:n])
         self.assertTrue(all(f[1] == 0 for f in self.song("off")))
 
     def test_the_setting_shows_its_value_and_only_its_value_changes(self):

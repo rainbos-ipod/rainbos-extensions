@@ -78,8 +78,8 @@ nine runs in rainbow-emu, up to four at a time, about a minute in all, and recor
 - Songs that are a sine in the left channel only (`testlib --tone <hz> --left-only`). With Crossfeed turned on, the
   right channel starts exactly 13 frames after the left, the left plays at -4.06 dB, and the right is
   `-4.5 dB + the one-pole's gain` below the left: at 100 Hz and at 2,205 Hz, each within 0.05 dB.
-- The 100 Hz song with Crossfeed off and on Apple's firmware: the same sample for sample, and the right channel
-  silent.
+- The 100 Hz song with Crossfeed off and on Apple's firmware: the same sample for sample, bar the last 1,152 frames
+  of each song, which stock loses and the core's WAV fix plays, and the right channel silent.
 - Settings with Crossfeed Off and On: only the value on its row changes. A restart on the disk the first run left
   shows On again and plays with the crossfeed.
 - MP3 at 320 kb/s and AAC at 256 kb/s with Crossfeed on and off: every 5 s window holds exactly 220,500 frames, so
