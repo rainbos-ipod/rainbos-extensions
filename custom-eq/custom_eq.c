@@ -19,19 +19,6 @@ extern int apple_open(void *vol, const char *path, int mode);
 extern int apple_read(int fd, void *buf, u32 len);
 extern int apple_write(int fd, const void *buf, u32 len);
 extern int apple_close(int fd);
-extern int apple_find_global(u32 scope, u32 tagged_id, u32 *slot);
-extern int apple_call(u32 scope, u32 function, u32 nargs, u32 *argv, u32 *result);
-extern void apple_store_ref(u32 *slot, u32 value);
-extern void apple_title_save(u32 controller, u32 element);
-extern void apple_title(u32 controller, u32 element, u32 string_id, u32 provider);
-extern void apple_on_key(u32 controller, u32 group, u32 code, u32 handler);
-extern void apple_on_enter(u32 controller, u32 handler);
-extern void apple_on_return(u32 controller, u32 handler);
-extern void apple_clear_key(u32 controller, u32 group, u32 code);
-extern void apple_list_header(u32 list, u32 view);
-extern u32 apple_list_row(u32 list);
-extern u32 apple_view_find(u32 view, u32 kind);
-extern void apple_list_select(u32 list_view, u32 row);
 extern u32 apple_eq_preset_add(u32 library, const u16 *preset);
 extern u32 apple_eq_preset_find(u32 library, const u16 *name);
 extern int apple_eq_preset_choose(u32 library, const u16 *name, u32 zero);
@@ -62,50 +49,10 @@ extern int apple_eq_preset_choose(u32 library, const u16 *name, u32 zero);
 #define LIBRARY_PLAYER 4
 #define PLAYER_PRESET_NAME 0x14
 
-#define NIL 0x80000001u
-#define SCOPE (*(volatile u32 *)0x1041bab4)
-#define NATIVE_OBJECT 0x2c
-#define FUNCTION_CODE 0x34
-#define TAG_INT(n) ((((u32)(n)) << 1) | 1)
-
-/* Apple's script globals and functions the list uses, as Album Artists uses them: the screen controller, the list,
- * the browse object that answers the list screen's rows, the default keys, the push and the back handler. */
-#define G_CONTROLLER 0x99d
-#define G_LIST 0x99e
-#define G_BROWSE 0x9ad
-#define F_DEFAULT_KEYS 0x79e
-#define F_PUSH 0x74a
-#define F_BACK 0x744
-#define TITLE_ELEMENT 0x261f
-#define TITLE_PROVIDER 0x80
-#define HEADER_VIEW 0x261d
-#define LIST_SCREEN 0x2610
-#define GROUP_3 3
-#define KEY_MENU 0x6e
-#define KEY_CLICK 0x6f
-#define KEY_3_10 0x10
-/* The list's screen view, and the kind of the list view in it. */
-#define LIST_SCREEN_VIEW 0x24
-#define LIST_VIEW_KIND 0x1700
-
-/* The browse object: its vtable, the row text method's word, and the row count the list reads. Vtable words hold
- * offsets from the vtable. */
-#define BROWSE_VTABLE 0x26294u
-#define BROWSE_ROWS_WORD 0x262fcu
-#define BROWSE_ROWS_STOCK 0x48ffcu
-#define BROWSE_COUNT 0x150c
-#define BROWSE_CHANGED 0x48
-#define TYPE_STR 0x53747220u  /* 'Str ' */
-#define TYPE_VMAX 0x564d6178u /* 'VMax' */
-#define ROW_TEXT 0x336c
-#define COUNT_ID 0x3304
-
 #define MAGIC 0x31454352u /* "RCE1" */
 static const char PATH[] = "RainbOS\\customeq.set";
 static const char LABEL[] = "Custom EQ";
 static const u16 NAME[] = {6, 'C', 'u', 's', 't', 'o', 'm'};
-
-typedef int (*rows_method)(u32 self, u32 type, u32 id, u32 index, u32 *out);
 
 static const struct rainbos_api *rb;
 /* Each band's gain in steps of STEP_DB, from -STEPS to STEPS. */
@@ -114,8 +61,6 @@ static u32 table[RECORDS][RECORD_WORDS];
 static u32 table_ready;
 static u32 library;
 static u16 preset[PRESET_BYTES / 2];
-static unsigned label_id, enter_id, choose_id, back_id;
-static u32 mode;
 static char row_text[BANDS][16];
 
 static u32 word(u32 address) { return *(volatile u32 *)address; }
@@ -226,34 +171,6 @@ static void apply(void)
         apple_eq_preset_choose(library, NAME, 0);
 }
 
-static u32 global(u32 id)
-{
-    u32 slot = NIL;
-    apple_find_global(SCOPE, RAINBOS_TAG_ID(id), &slot);
-    return slot;
-}
-
-/* The C object of a native global. The lookup adds a reference, which this releases; the global keeps the object. */
-static u32 native(u32 id)
-{
-    u32 slot = global(id), object;
-    if (slot == NIL)
-        return 0;
-    object = word(slot + NATIVE_OBJECT) & ~1u;
-    apple_store_ref(&slot, NIL);
-    return object;
-}
-
-static void call(u32 id, u32 nargs, u32 *argv)
-{
-    u32 slot = global(id), result = NIL;
-    if (slot == NIL)
-        return;
-    apple_call(SCOPE, word(slot + FUNCTION_CODE), nargs, argv, &result);
-    apple_store_ref(&result, NIL);
-    apple_store_ref(&slot, NIL);
-}
-
 /* "60 Hz  +6 dB". */
 static void format_row(u32 band)
 {
@@ -278,87 +195,32 @@ static void format_row(u32 band)
     *q = 0;
 }
 
-/* Tells the list that the browse object's row count has changed, so that it asks again. */
-static void count_changed(u32 browse)
+static const char *band_text(unsigned band)
 {
-    u32 vtable = word(browse);
-    ((void (*)(u32, u32, u32))(vtable + word(vtable + BROWSE_CHANGED)))(browse, TYPE_VMAX, COUNT_ID);
-}
-
-/* The browse object's row text method, in place of Apple's: the bands while the list is open. */
-static int rows(u32 self, u32 type, u32 id, u32 index, u32 *out)
-{
-    if (mode && type == TYPE_STR && id == ROW_TEXT) {
-        *out = (u32)(index < BANDS ? row_text[index] : "");
-        return 1;
-    }
-    return ((rows_method)(BROWSE_VTABLE + BROWSE_ROWS_STOCK))(self, type, id, index, out);
-}
-
-/* The Settings item: open the band list on Apple's list screen, as Artists opens. */
-static int open_list(u32 receiver, u32 nargs, u32 *argv, u32 *result)
-{
-    u32 controller = native(G_CONTROLLER), browse = native(G_BROWSE);
-    (void)receiver, (void)nargs, (void)argv, (void)result;
-    if (!controller || !browse)
-        return 1;
-    for (u32 b = 0; b < BANDS; b++)
-        format_row(b);
-    mode = 1;
-    apple_title_save(controller, TITLE_ELEMENT);
-    apple_title(controller, TITLE_ELEMENT, label_id, TITLE_PROVIDER);
-    apple_clear_key(controller, GROUP_3, KEY_3_10);
-    *(volatile u32 *)(browse + BROWSE_COUNT) = BANDS;
-    count_changed(browse);
-    apple_on_enter(controller, RAINBOS_TAG_ID(enter_id));
-    apple_on_return(controller, RAINBOS_TAG_ID(F_DEFAULT_KEYS));
-    return 1;
-}
-
-static int enter_list(u32 receiver, u32 nargs, u32 *argv, u32 *result)
-{
-    u32 controller = native(G_CONTROLLER), list = native(G_LIST), screen = TAG_INT(LIST_SCREEN);
-    (void)receiver, (void)nargs, (void)argv, (void)result;
-    if (!controller || !list)
-        return 1;
-    apple_on_key(controller, GROUP_3, KEY_MENU, RAINBOS_TAG_ID(back_id));
-    apple_on_key(controller, GROUP_3, KEY_CLICK, RAINBOS_TAG_ID(choose_id));
-    apple_list_header(list, HEADER_VIEW);
-    call(F_PUSH, 1, &screen);
-    return 1;
+    return row_text[band];
 }
 
 /* Select on a band: the next gain up, from +12 dB round to -12 dB. */
-static int choose_band(u32 receiver, u32 nargs, u32 *argv, u32 *result)
+static void choose_band(unsigned band)
 {
-    u32 list = native(G_LIST), band, view;
-    (void)receiver, (void)nargs, (void)argv, (void)result;
-    if (!list || (band = apple_list_row(list)) >= BANDS)
-        return 1;
     gain[band] = gain[band] == STEPS ? -STEPS : gain[band] + 1;
     format_row(band);
-    /* Highlighting the row again redraws it with its new text. */
-    if ((view = apple_view_find(word(list + LIST_SCREEN_VIEW), LIST_VIEW_KIND)))
-        apple_list_select(view, band);
+    rb->redraw_row(band);
     apply();
     if (!save())
         rb->log("custom-eq: a band changed, not saved");
-    return 1;
 }
 
-static int leave_list(u32 receiver, u32 nargs, u32 *argv, u32 *result)
-{
-    (void)receiver, (void)result;
-    mode = 0;
-    call(F_BACK, nargs, argv);
-    return 1;
-}
+static struct rainbos_list band_list = {0, BANDS, band_text, choose_band, 0};
 
-/* An Artists list is opening, so the band list has gone, by Menu or any other way out. */
-void on_artists_recount(u32 *r)
+/* The Settings item: open the band list. */
+static int open_list(u32 receiver, u32 nargs, u32 *argv, u32 *result)
 {
-    (void)r;
-    mode = 0;
+    (void)receiver, (void)nargs, (void)argv, (void)result;
+    for (u32 b = 0; b < BANDS; b++)
+        format_row(b);
+    rb->open_list(&band_list);
+    return 1;
 }
 
 static unsigned no_value(void)
@@ -373,17 +235,12 @@ void rainbos_init(const struct rainbos_api *api)
     load();
     install_table();
     open_id = api->register_function(open_list);
-    enter_id = api->register_function(enter_list);
-    choose_id = api->register_function(choose_band);
-    back_id = api->register_function(leave_list);
-    label_id = api->register_string(LABEL);
+    band_list.title = api->register_string(LABEL);
     value_id = api->register_value(no_value);
-    if (!open_id || !enter_id || !choose_id || !back_id || !label_id || !value_id) {
+    if (!open_id || !band_list.title || !value_id) {
         api->log("custom-eq: the core's tables are full");
         return;
     }
-    if (api->patch_word(BROWSE_ROWS_WORD, BROWSE_ROWS_STOCK, (u32)rows - BROWSE_VTABLE))
-        return;
-    if (!api->add_setting(RAINBOS_SETTING_EQ, RAINBOS_TAG_ID(open_id), label_id, value_id))
+    if (!api->add_setting(RAINBOS_SETTING_EQ, RAINBOS_TAG_ID(open_id), band_list.title, value_id))
         api->log("custom-eq: Custom EQ after EQ");
 }

@@ -36,12 +36,12 @@ Choices, and why:
   values are the bands' filter numbers. Apple applies Custom exactly as its own presets: by name, from the node, at
   each track start. Changing a band updates the node and, when Custom is the chosen preset, chooses it again
   through `0xc5cf0`, as Settings > EQ does.
-- **The band list is Apple's Artists screen, `0x2610`,** opened as Album Artists opens it, with the list's row
-  text answered by the extension: the browse object's row text word, `0x262fc`, points at the extension through the
-  core's `patch_word`, and answers Apple's way while the list is closed. After a Select, highlighting the same row
-  again through `0xc60ac` redraws it with its new text and keeps the highlight where it is. The list leaves its
-  mode on Menu, and at `site_artists_recount` (`0xe049c`) whenever an Artists list opens, in case the list was
-  left another way, for example by Hold Menu. Rows show Apple's arrow, which the screen draws for every row.
+- **The band list is one of the core's lists** ([API 1.3](../../core/README.md#lists)), on Apple's Artists screen
+  `0x2610`. The core answers the rows from the extension's text, calls the extension on Select, and closes the list
+  on Menu or whenever an Artists list opens. After a Select, `redraw_row` highlights the same row again, which
+  redraws it with its new text and keeps the highlight where it is. Rows show Apple's arrow, which the screen draws
+  for every row. The list was the extension's own until ticket 0075 moved it into the core, so that other
+  extensions' lists can share the screen.
 - **The gains live in `RainbOS\customeq.set`,** 12 bytes: `RCE1`, the five gains packed four bits each, and their
   complement. A missing, short or damaged file reads as every band at 0 dB. Every Select saves, as the other
   extensions' settings do, and nothing is written on FireWire or USB power, as in the core.
