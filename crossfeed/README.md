@@ -31,7 +31,10 @@ overflow, and nothing clamps. The price is level: a hard-panned sound plays 4.06
 up. A centred sound below the cut-off plays at its own level.
 
 **Arithmetic.** Integer only, for the ARM7TDMI: gains in Q15, the low-pass step in Q16 and its state with 14
-fractional bits, four `smull` and two `mla` a frame. Rounded to nearest at the end.
+fractional bits, four `smull` and two `mla` a frame. Rounded to nearest at the end. The frame loop, `cf_run` in
+`crossfeed.c`, is ARM assembly: 35 instructions a frame where clang's C took 44, with the constants and the state in
+registers and a constant as each multiply's Rs, which the ARM7TDMI finishes in two multiplier steps. It computes
+exactly what the C did.
 
 ## Where it runs
 
@@ -54,16 +57,20 @@ At boot it logs `crossfeed: Crossfeed after Sound Check, On` or `Off` to `RainbO
 ## What it costs
 
 Measured in rainbow-emu at 80 MHz, one instruction a cycle, 5 s from 2 s into ticket 0048's test music, with
-`research/0085-crossfeed/measure.sh`:
+`research/0085-crossfeed/measure.sh`, for the first version, whose loop was C:
 
 | Playing | CPU, Crossfeed off | CPU, Crossfeed on | Added |
 |---|---|---|---|
 | MP3 320 kb/s | 6.54 M instructions/s, 8.2% | 8.47 M, 10.6% | 1.93 M/s, 2.4% |
 | AAC 256 kb/s | 10.55 M, 13.2% | 12.47 M, 15.6% | 1.92 M/s, 2.4% |
 
-About 44 instructions a frame. The COP is unchanged, and the I2S output played all 220,500 frames in each window.
-On the player the code runs from SDRAM in the heap, so expect it to cost more than this; ticket 0048 guesses 1.5 to
-3 times for its figures.
+About 44 instructions a frame. The assembly loop (ticket 0069's amendment of 2026-12-06) adds 1.54 M instructions a
+second, 34.9 a frame, measured by the test on a 12 s stereo tone. By the ARM7TDMI's timings
+(`research/0069-eq-speed/cycles.py`) the loop takes 61 cycles a frame, 2.69 M a second, where the C took 74, 3.26 M,
+counting the code and the ring as cache hits and leaving out the wait on the slot's one uncached read and write a
+frame, which both make. The COP is unchanged. The code and its 64 bytes of state stay in the extension's heap block
+in SDRAM: fast RAM is small and shared, the loop is 140 bytes that the CPU's cache holds while it runs, and the core
+offers extensions no fast RAM.
 
 ## Test
 
@@ -73,7 +80,7 @@ python3 extensions/crossfeed/test_crossfeed.py
 
 Needs what `core/test_e2e.py` needs; the MP3 and AAC part also needs `ffmpeg`, `lame`, `afconvert` and ticket 0048's
 probe built (`cd research/0048-audio-path/probe && cargo build --release`), and is skipped without them. It boots
-nine runs in rainbow-emu, up to four at a time, about a minute in all, and records the I2S output with `record`:
+eleven runs in rainbow-emu and two probe runs, about a minute and a half in all, and records the I2S output with `record`:
 
 - Songs that are a sine in the left channel only (`testlib --tone <hz> --left-only`). With Crossfeed turned on, the
   right channel starts exactly 13 frames after the left, the left plays at -4.06 dB, and the right is
@@ -82,5 +89,10 @@ nine runs in rainbow-emu, up to four at a time, about a minute in all, and recor
   of each song, which stock loses and the core's WAV fix plays, and the right channel silent.
 - Settings with Crossfeed Off and On: only the value on its row changes. A restart on the disk the first run left
   shows On again and plays with the crossfeed.
+- The first song of the 100 Hz library and of a 1 kHz library in both channels, with Crossfeed on and off: what
+  plays with it on is, sample for sample, the design's arithmetic, worked in Python, applied to what plays with it
+  off.
+- With ticket 0048's audio-probe: CPU instructions over 5 s of a 12 s stereo tone, Crossfeed on against off, add
+  less than 36 a frame, and every frame plays. Skipped without the probe.
 - MP3 at 320 kb/s and AAC at 256 kb/s with Crossfeed on and off: every 5 s window holds exactly 220,500 frames, so
   the output never ran dry, and the two differ.

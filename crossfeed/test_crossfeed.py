@@ -13,6 +13,10 @@ and records what the I2S output plays:
   crossfeed still applied.
 - off, stock: the 100 Hz library played with Crossfeed left off, and on Apple's firmware. The two must be the same
   sample for sample.
+- both-on, both-off: a 1 kHz sine in both channels, with Crossfeed on and off. With off and on-100 they check that
+  the first song plays the design's arithmetic, worked here in Python, sample for sample.
+- cost-on, cost-off: ticket 0048's audio-probe counts CPU instructions over 5 s of a 12 s stereo tone; Crossfeed may
+  add at most 36 a frame.
 - mp3-320-on, mp3-320-off, aac-256-on, aac-256-off: ticket 0048's test music at the highest bit rates it measured,
   recorded for 5 s from 2 s into the song. The output must play every frame of the window with Crossfeed on.
 
@@ -118,6 +122,26 @@ def one_pole_db(hz):
     return 20 * math.log10(a / abs(1 - (1 - a) * complex(math.cos(w), -math.sin(w))))
 
 
+def crossfeed_model(frames):
+    """README.md's arithmetic, frame by frame from silence: gains in Q15, the low-pass step in Q16 and its state
+    with 14 fractional bits, each product to 64 bits, kept to 32, as C on the ARM keeps it."""
+    def s32(x):
+        return (x + (1 << 31)) % (1 << 32) - (1 << 31)
+
+    direct, lowpass = 20536, 6221
+    cross = 32768 - direct
+    ring, lp_l, lp_r, out = [(0, 0)] * DELAY_FRAMES, 0, 0, []
+    for i, (left, right) in enumerate(frames):
+        then_l, then_r = ring[i % DELAY_FRAMES]
+        ring[i % DELAY_FRAMES] = (left, right)
+        lp_l = s32(lp_l + s32(((then_l << 14) - lp_l) * lowpass >> 16))
+        lp_r = s32(lp_r + s32(((then_r << 14) - lp_r) * lowpass >> 16))
+        mix_l = s32(left * direct + s32(lp_r * cross >> 14) + (1 << 14)) >> 15
+        mix_r = s32(right * direct + s32(lp_l * cross >> 14) + (1 << 14)) >> 15
+        out.append((s32(mix_l << 16) >> 16, s32(mix_r << 16) >> 16))
+    return out
+
+
 def build_area():
     """Builds the core and Crossfeed, and a firmware area with the core, once for both test classes."""
     area = WORK / "area.bin"
@@ -174,12 +198,16 @@ class CrossfeedInEmulator(unittest.TestCase):
         for hz in (100, 2205):
             run(TESTLIB, "--tracks", 10, "--tone", hz, "--left-only",
                 "--add", f"RainbOS/ext/crossfeed.rbx={WORK / 'crossfeed.rbx'}", "--out", WORK / f"left{hz}.img")
+        run(TESTLIB, "--tracks", 10, "--tone", 1000, "--add", f"RainbOS/ext/crossfeed.rbx={WORK / 'crossfeed.rbx'}",
+            "--out", WORK / "both1000.img")
 
         cls.logs, cls.loads = emulate(cls.area, {
             "on-100": ("left100.img",
                        BOOT + TO_SETTING + "screenshot off.png\n" + TOGGLE + "screenshot on.png\n" + PLAY),
             "on-2205": ("left2205.img", BOOT + TO_SETTING + TOGGLE + PLAY),
             "off": ("left100.img", BOOT + PLAY_FROM_BOOT),
+            "both-on": ("both1000.img", BOOT + TO_SETTING + TOGGLE + PLAY),
+            "both-off": ("both1000.img", BOOT + PLAY_FROM_BOOT),
             "stock": ("left100.img", BOOT + PLAY_FROM_BOOT)})
         logs, loads = emulate(cls.area, {"again": ("on-100.img", BOOT + TO_SETTING + "screenshot again.png\n" + PLAY)})
         cls.logs.update(logs)
@@ -202,6 +230,14 @@ class CrossfeedInEmulator(unittest.TestCase):
         self.assertAlmostEqual(level_db(frames, 1, start, count) - level_db(frames, 0, start, count),
                                CROSS_DB + one_pole_db(100), delta=0.05)
 
+
+    def test_each_song_plays_the_designed_arithmetic_sample_for_sample(self):
+        # The first song from silence: with Crossfeed off the core plays the song's samples, so the model of what
+        # Crossfeed does to them is what it must play with Crossfeed on, through the 13 frames it delays.
+        for on, off in (("on-100", "off"), ("both-on", "both-off")):
+            dry, wet = segments(self.song(off))[0], segments(self.song(on))[0]
+            self.assertGreater(len(dry), RATE // 2, on)
+            self.assertTrue(wet[:len(dry)] == crossfeed_model(dry), f"{on} differs from the model")
 
     def test_the_crossfeed_is_low_passed(self):
         frames = self.song("on-2205")
@@ -292,6 +328,50 @@ class CrossfeedOnMp3AndAac(unittest.TestCase):
                 self.assertEqual(len(off), RECORD_S * RATE)
                 self.assertNotEqual(on, off)
                 self.assertTrue(any(f != (0, 0) for f in on))
+
+
+# research/0085-crossfeed/measure.sh's walk for the probe: Crossfeed on in Settings or left off, then the first song,
+# counted for 5 s from 2 s in.
+MEASURE = ("wait:10000 press:select turn:14 press:select turn:40 {toggle}press:menu turn:-40 press:select turn:-40 "
+           "turn:19 press:select press:select wait:2000 measure:5000:play")
+# The most Crossfeed may add, in CPU instructions a second at 44.1 kHz: 36 a frame. The C loop took 44.
+MAX_COST = 36 * RATE
+
+
+class CrossfeedCost(unittest.TestCase):
+    """What Crossfeed adds to the CPU's instructions, counted by ticket 0048's probe on a 12 s stereo tone."""
+
+    @classmethod
+    def setUpClass(cls):
+        if not PROBE.exists():
+            raise unittest.SkipTest("needs ticket 0048's audio-probe (cd research/0048-audio-path/probe && "
+                                    "cargo build --release)")
+        area = build_area()
+        disk = WORK / "long1000.img"
+        run(TESTLIB, "--tracks", 3, "--tone", 1000, "--seconds", 12,
+            "--add", f"RainbOS/ext/crossfeed.rbx={WORK / 'crossfeed.rbx'}", "--out", disk)
+        procs = {}
+        for mode, toggle in (("on", "press:select "), ("off", "")):
+            out = WORK / f"cost-{mode}"
+            shutil.rmtree(out, ignore_errors=True)
+            steps = [a for step in MEASURE.format(toggle=toggle).split() for a in ("--do", step)]
+            procs[mode] = subprocess.Popen([str(PROBE), "run", "--firmware", str(area), "--disk", str(disk),
+                                            "--out", str(out), *steps], stdout=subprocess.DEVNULL,
+                                           stderr=subprocess.DEVNULL)
+        cls.cpu, cls.frames = {}, {}
+        for mode, p in procs.items():
+            p.wait()
+            text = (WORK / f"cost-{mode}" / "play.busy.txt").read_text()
+            cls.cpu[mode] = int(text.split("Cpu instructions ")[1].split()[0]) / 5
+            cls.frames[mode] = int(text.split("i2s_frames ")[1].split()[0])
+        print(f"crossfeed adds {(cls.cpu['on'] - cls.cpu['off']) / 1e6:.2f} M instructions/s, "
+              f"{(cls.cpu['on'] - cls.cpu['off']) / RATE:.1f} a frame", file=sys.stderr)
+
+    def test_the_output_plays_every_frame(self):
+        self.assertEqual(self.frames, {"on": 5 * RATE, "off": 5 * RATE})
+
+    def test_crossfeed_costs_at_most_36_instructions_a_frame(self):
+        self.assertLess(self.cpu["on"] - self.cpu["off"], MAX_COST)
 
 
 if __name__ == "__main__":

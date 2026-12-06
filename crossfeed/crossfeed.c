@@ -18,7 +18,6 @@
 
 typedef unsigned int u32;
 typedef int s32;
-typedef long long s64;
 
 extern void *apple_current_volume(void);
 extern int apple_open(void *vol, const char *path, int mode);
@@ -48,20 +47,79 @@ static const char PATH[] = "RainbOS\\crossfeed.set";
 static volatile u32 on;
 static volatile u32 restart;
 
-/* The last DELAY frames as the slot held them, and each channel's low-pass state. */
-static u32 ring[DELAY];
-static u32 at;
-static s32 lp_left, lp_right;
+/* The state: the ring's next position as a byte offset, counting down, each channel's low-pass, and the last
+ * DELAY frames as the slot held them. cf_run reads and writes it in this order. */
+static struct {
+    u32 at;
+    s32 lp_left, lp_right;
+    u32 ring[DELAY];
+} state;
 
-static s32 step(s32 lp, s32 sample)
-{
-    return lp + (s32)(((s64)(sample * (1 << LP_BITS) - lp) * LOWPASS) >> 16);
-}
-
-static s32 mix(s32 direct, s32 lp)
-{
-    return (direct * DIRECT + (s32)(((s64)lp * CROSS) >> LP_BITS) + (1 << 14)) >> 15;
-}
+/* void cf_run(u32 *frame, u32 frames, void *state), frames at least 1: the loop, in ARM assembly. 35 instructions a
+ * frame where clang's C took 44: the constants and the state stay in registers, and each multiply's Rs is one of
+ * the constants, which the ARM7TDMI's multiplier finishes in two steps. Per frame, as above, with the low-pass
+ * state holding LP_BITS fractional bits and each product kept to 64 bits, then 32:
+ *
+ *     lp_left += ((then_left << LP_BITS) - lp_left) * LOWPASS >> 16, and lp_right the same
+ *     left     = (now_left * DIRECT + (lp_right * CROSS >> LP_BITS) + 2^14) >> 15, and right with lp_left
+ *
+ * r0 the frame, r1 the frames left, r2 the ring, r3 the ring offset, r4 lp_left, r5 lp_right, r6 LOWPASS, r7 CROSS,
+ * r8 DIRECT, r9 the frame now, r10 the frame DELAY frames ago, r11, r12 and lr scratch. */
+extern void cf_run(u32 *frame, u32 frames, void *state);
+__asm__(
+    "    .section .text.cf_run, \"ax\"\n"
+    "    .global cf_run\n"
+    "cf_run:\n"
+    "    stmfd   sp!, {r4-r11, lr}\n"
+    "    stmfd   sp!, {r2}\n"
+    "    ldmia   r2!, {r3-r5}\n"
+    "    mov     r6, #0x1800\n"
+    "    orr     r6, r6, #0x4d\n"
+    "    mov     r7, #0x2f00\n"
+    "    orr     r7, r7, #0xc8\n"
+    "    mov     r8, #0x5000\n"
+    "    orr     r8, r8, #0x38\n"
+    "1:  ldr     r9, [r0]\n"
+    "    ldr     r10, [r2, r3]\n"
+    "    str     r9, [r2, r3]\n"
+    "    subs    r3, r3, #4\n"
+    "    movmi   r3, #48\n"
+    "    mov     r11, r10, lsl #16\n"
+    "    rsb     r11, r4, r11, asr #2\n"
+    "    smull   r12, lr, r11, r6\n"
+    "    add     r4, r4, r12, lsr #16\n"
+    "    add     r4, r4, lr, lsl #16\n"
+    "    mov     r11, r10, asr #16\n"
+    "    rsb     r11, r5, r11, lsl #14\n"
+    "    smull   r12, lr, r11, r6\n"
+    "    add     r5, r5, r12, lsr #16\n"
+    "    add     r5, r5, lr, lsl #16\n"
+    "    smull   r12, lr, r5, r7\n"
+    "    mov     r12, r12, lsr #14\n"
+    "    orr     r12, r12, lr, lsl #18\n"
+    "    mov     r11, r9, lsl #16\n"
+    "    mov     r11, r11, asr #16\n"
+    "    mla     r12, r11, r8, r12\n"
+    "    add     r12, r12, #0x4000\n"
+    "    smull   r10, lr, r4, r7\n"
+    "    mov     r10, r10, lsr #14\n"
+    "    orr     r10, r10, lr, lsl #18\n"
+    "    mov     r11, r9, asr #16\n"
+    "    mla     r10, r11, r8, r10\n"
+    "    add     r10, r10, #0x4000\n"
+    "    mov     r12, r12, lsl #1\n"
+    "    mov     r12, r12, lsr #16\n"
+    "    mov     r10, r10, lsr #15\n"
+    "    orr     r9, r12, r10, lsl #16\n"
+    "    str     r9, [r0], #4\n"
+    "    subs    r1, r1, #1\n"
+    "    bne     1b\n"
+    "    ldmfd   sp!, {r11}\n"
+    "    stmia   r11, {r3-r5}\n"
+    "    ldmfd   sp!, {r4-r11, pc}\n"
+    "    .text\n");
+_Static_assert(DELAY == 13 && LOWPASS == 0x184d && CROSS == 0x2fc8 && DIRECT == 0x5038 && LP_BITS == 14,
+               "cf_run's constants");
 
 void on_dsp_out(rainbos_u32 *r)
 {
@@ -71,26 +129,13 @@ void on_dsp_out(rainbos_u32 *r)
         return;
     if (restart) {
         restart = 0;
+        state.at = 4 * (DELAY - 1);
+        state.lp_left = state.lp_right = 0;
         for (u32 i = 0; i < DELAY; i++)
-            ring[i] = 0;
-        at = 0;
-        lp_left = lp_right = 0;
+            state.ring[i] = 0;
     }
-    /* Locals, so that the stores to the slot don't make the compiler reload the state each frame. */
-    u32 i = at;
-    s32 lp_l = lp_left, lp_r = lp_right;
-    for (; frames; frames--, frame++) {
-        u32 now = *frame, then = ring[i];
-        ring[i] = now;
-        if (++i == DELAY)
-            i = 0;
-        lp_l = step(lp_l, (short)then);
-        lp_r = step(lp_r, (s32)then >> 16);
-        *frame = (u32)(mix((short)now, lp_r) & 0xffff) | ((u32)mix((s32)now >> 16, lp_l) << 16);
-    }
-    at = i;
-    lp_left = lp_l;
-    lp_right = lp_r;
+    if (frames)
+        cf_run(frame, frames, &state);
 }
 
 static unsigned value(void)
