@@ -8,7 +8,7 @@ with Up Next, with Up Next and Custom EQ, and with no extension. Then it boots t
 battery:
 
 - queue: plays Elwyn from Songs, then holds Select on Kelor Elvelven and chooses Play Next, on Lumros Mornes and
-  chooses Play Later, and on Ñois Faor and chooses Play Next. It opens Up Next, then Now Playing, and presses Next
+  chooses Play Last, and on Ñois Faor and chooses Play Next. It opens Up Next, then Now Playing, and presses Next
   three times.
 - references: plays Fanesis Morlo, Kelor Elvelven and Ñois Faor from Songs, for their Now Playing screens.
 - song-end: plays Elwyn, chooses Play Next for Kelor Elvelven, and lets Elwyn play to its end.
@@ -22,6 +22,8 @@ battery:
 - hold-in-up-next: plays Elwyn, holds Select on Up Next's first row and opens On-The-Go.
 - artist and artist-stock: plays a song from Artists, holds Select on the artist and opens On-The-Go, with Up Next
   and on Apple's firmware.
+- long: a disk of 600 songs of 1 s. Plays the first song from Songs and pauses it, scrolls Songs and Up Next to
+  their ends.
 - removed and stock: the disk without the extension, on the core and on Apple's firmware: plays Elwyn, holds Select
   on Kelor Elvelven and opens On-The-Go.
 
@@ -47,6 +49,8 @@ WORK = Path(os.environ.get("UP_NEXT_WORK", REPO / "build/up-next-test"))
 # refills it. 20 songs of 70 s at 128 kb/s, 22.4 MB, all fit, and the first song plays on through every add.
 TRACKS = 20
 SECONDS = 70
+# More songs to come than the 500 rows Up Next once stopped at.
+LONG_TRACKS = 600
 SCREEN = range(128)
 # Below the title bar, whose battery icon moves while it charges.
 BODY = range(20, 128)
@@ -71,7 +75,7 @@ SETTLE = "wait 10s\n"
 DEAD = "turn 4\nwait 300ms\n"
 # Options' rows. Each closes Options.
 PLAY_NEXT = OPEN + DEAD
-PLAY_LATER = "turn 5\nwait 300ms\n" + OPEN + DEAD
+PLAY_LAST = "turn 5\nwait 300ms\n" + OPEN + DEAD
 ADD_TO_OTG = "turn 10\nwait 300ms\n" + OPEN + DEAD
 LAST = "turn 200\nwait 1s\n"
 
@@ -102,7 +106,7 @@ PROBES = f"probe-at {PLAYING_STORE:#x} heap\n"
 
 QUEUE = (PROBES + BOOT + PLAY_ELWYN + "log adds\n"
          + down(KELOR) + HOLD + "screenshot options.png\n" + PLAY_NEXT + "screenshot closed.png\n"
-         + down(LUMROS - KELOR) + HOLD + PLAY_LATER
+         + down(LUMROS - KELOR) + HOLD + PLAY_LAST
          + down(NOIS - LUMROS) + HOLD + PLAY_NEXT
          + UP_NEXT + "screenshot up-next.png\n" + LAST + "screenshot up-next-end.png\n"
          + NOW_PLAYING + "screenshot np-after.png\nlog next\n"
@@ -136,6 +140,10 @@ BOTH = (BOOT + down(SETTINGS) + OPEN + down(CUSTOM_EQ) + OPEN + "screenshot eq.p
 # Plays the first song of the artist from Artists, then holds Select on the artist, and opens On-The-Go.
 ARTIST = (BOOT + OPEN + down(1) + OPEN + down(1) + OPEN + OPEN + OPEN + SETTLE + BACK + BACK + BACK + HOLD
           + "screenshot held.png\n" + BACK + TOP + OPEN + LAST + OPEN + "screenshot otg.png\n")
+# Plays the first song of 600 from Songs and pauses it, then the ends of Songs and of Up Next.
+TO_END = "turn 3100\nwait 5s\n"
+LONG = (BOOT + OPEN + down(SONGS) + OPEN + OPEN + "press play\n" + SETTLE + BACK + TO_END + "screenshot songs-end.png\n"
+        + UP_NEXT + TO_END + "screenshot up-next-end.png\n")
 WITHOUT = (BOOT + PLAY_ELWYN + down(KELOR) + "screenshot before.png\n" + HOLD + "screenshot held.png\n" + BACK + TOP
            + OPEN + LAST + OPEN + "screenshot otg.png\n" + BACK + NOW_PLAYING + "screenshot np-after.png\n")
 
@@ -144,7 +152,7 @@ WITHOUT = (BOOT + PLAY_ELWYN + down(KELOR) + "screenshot before.png\n" + HOLD + 
 # Play Next on Müño Elsa, from Fanesis Morlo; On-The-Go with Kelor Elvelven and Lumros Mornes; Custom EQ's bands at
 # 0 dB, and with 60 Hz at +3 dB; Up Next after Play Next on Kelor Elvelven with Custom EQ loaded; On-The-Go empty,
 # with Apple's hint; and On-The-Go on Apple's firmware after a hold on Kelor Elvelven.
-OPTIONS_SCREEN = "fbf7cab10e9481473c86e6eacead23f4226cf455dd7f27f8fc0607923d6786af"
+OPTIONS_SCREEN = "06eba5591f0c43c845930ceb9d31207185697218b38c591ae114d8626fb5b46d"
 UP_NEXT_SCREEN = "0fed14a476fcca420bf8f06b89f5923bbd050e5cc9aaedf101d5809e986fe770"
 UP_NEXT_END_SCREEN = "1ead2ee35073d5899aae6af2e8f92a2b71ebb786f08477361a35b0f170c3fc6b"
 ALBUM_UP_NEXT_SCREEN = "b535fb4541306975fae551964792e4d8800097b295f7832c9800043f0e25266c"
@@ -187,6 +195,8 @@ class UpNextInEmulator(unittest.TestCase):
             run(TESTLIB, "--tracks", TRACKS, "--audio", "--seconds", SECONDS,
                 *(a for n in names for a in ("--add", f"RainbOS/ext/{n}.rbx={WORK / n}.rbx")),
                 "--out", WORK / f"disk-{disk}.img")
+        run(TESTLIB, "--tracks", LONG_TRACKS, "--audio", "--add", f"RainbOS/ext/up-next.rbx={WORK / 'up-next'}.rbx",
+            "--out", WORK / "disk-long.img")
 
         def start(name, script, disk, firmware):
             (WORK / f"{name}.txt").write_text(script)
@@ -202,7 +212,8 @@ class UpNextInEmulator(unittest.TestCase):
                 "references": (REFERENCES, "up-next", area), "album": (ALBUM, "up-next", area),
                 "otg": (OTG, "up-next", area), "shuffle": (SHUFFLE, "up-next", area), "both": (BOTH, "both", area),
                 "removed": (WITHOUT, "none", area), "stock": (WITHOUT, "none", STOCK),
-                "hold-in-up-next": (HOLD_IN_UP_NEXT, "up-next", area), "artist": (ARTIST, "up-next", area), "artist-stock": (ARTIST, "none", STOCK)}
+                "hold-in-up-next": (HOLD_IN_UP_NEXT, "up-next", area), "artist": (ARTIST, "up-next", area), "artist-stock": (ARTIST, "none", STOCK),
+                "long": (LONG, "long", area)}
         procs = {name: start(name, *args) for name, args in runs.items()}
         cls.logs = {}
         for name, p in procs.items():
@@ -228,7 +239,7 @@ class UpNextInEmulator(unittest.TestCase):
     def test_holding_select_on_a_song_opens_options(self):
         self.assertEqual(self.screen("queue", "options.png"), OPTIONS_SCREEN)
 
-    def test_play_next_and_play_later_play_in_that_order(self):
+    def test_play_next_and_play_last_play_in_that_order(self):
         # Ñois Faor, the last Play Next, then Kelor Elvelven, then the song after Elwyn in Songs.
         for i, ref in ((1, NOIS), (2, KELOR), (3, FANESIS)):
             with self.subTest(next=i):
@@ -249,9 +260,16 @@ class UpNextInEmulator(unittest.TestCase):
         self.assertNotEqual(self.screen("queue", "np-after.png", NOW_PLAYING_POSITION),
                             self.screen("queue", "np-start.png", NOW_PLAYING_POSITION))
 
-    def test_up_next_lists_the_songs_to_come_with_play_later_last(self):
+    def test_up_next_lists_the_songs_to_come_with_play_last_last(self):
         self.assertEqual(self.screen("queue", "up-next.png"), UP_NEXT_SCREEN)
         self.assertEqual(self.screen("queue", "up-next-end.png"), UP_NEXT_END_SCREEN)
+
+    def test_up_next_lists_every_song_to_come_past_500(self):
+        # Songs' last rows are the queue's last songs, in play order.
+        songs, up_next = self.shot("long", "songs-end.png"), self.shot("long", "up-next-end.png")
+        for n in range(6):
+            with self.subTest(row=n):
+                self.assertEqual(list_row(up_next, n), list_row(songs, n))
 
     def test_play_next_on_an_album_puts_its_songs_next_in_order(self):
         album, up_next = self.shot("album", "album.png"), self.shot("album", "up-next.png")

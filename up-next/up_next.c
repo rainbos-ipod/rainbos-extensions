@@ -1,4 +1,4 @@
-/* Up Next: holding Select on a song or an album opens Options, whose Play Next and Play Later put its songs in the
+/* Up Next: holding Select on a song or an album opens Options, whose Play Next and Play Last put its songs in the
  * playing queue, after the playing song or at the end, while the song plays on; Add to On-The-Go is Apple's own
  * hold. Ticket 0075 in the installer repository; the findings are docs/research/up-next-queue.md (ticket 0067),
  * and the design is in README.md.
@@ -55,6 +55,7 @@ extern void apple_release_pools(u32 db);
 #define ROOT_TRACKS 0x2e
 #define ENTRY_LIST 0
 #define ENTRY_NEXT 8
+#define ENTRY_PREVIOUS 0xc
 #define ENTRY_TRACK 0x20
 /* A track's title: an index into the database's title pool. */
 #define TRACK_TITLE 0x24
@@ -63,18 +64,19 @@ extern void apple_release_pools(u32 db);
 /* The queue counts its songs in a halfword, and Apple's copy never checks it. Stay well below the wrap. */
 #define QUEUE_CAP 60000
 
-/* Up Next shows at most this many songs. */
-#define UP_NEXT_ROWS 500
+/* Up Next finds a row's entry by walking the queue's links from the nearest of the last row asked for and up to
+ * MARKS rows remembered while counting, one every 1 << mark_shift rows. */
+#define MARKS 32u
 #define TEXT_UNITS 256
 
 /* The Music menu, and the action of its last item, Audiobooks, after which Up Next goes. */
 #define MUSIC_MENU 0x25ee
 #define AUDIOBOOKS_ACTION RAINBOS_TAG_ID(0x812)
 
-enum choice { PLAY_NEXT, PLAY_LATER, ADD_TO_OTG, CHOICES };
+enum choice { PLAY_NEXT, PLAY_LAST, ADD_TO_OTG, CHOICES };
 
 static const struct rainbos_api *rb;
-static const char *const CHOICE_TEXT[CHOICES] = {"Play Next", "Play Later", "Add to On-The-Go"};
+static const char *const CHOICE_TEXT[CHOICES] = {"Play Next", "Play Last", "Add to On-The-Go"};
 /* The row whose add failed, which reads Unavailable until Options closes, or CHOICES. */
 static u32 failed = CHOICES;
 
@@ -90,9 +92,12 @@ static u32 next_queue;
 static u32 position[2];
 static u32 next_first;
 
-/* What Up Next shows: the entries after the playing one when it opened, and the database they name. */
-static u32 up_next[UP_NEXT_ROWS];
+/* What Up Next shows: the entries after the playing one when it opened, and the database they name. Row 0 is
+ * marks[0]; marks[i] is row i << mark_shift; the last row asked for was last_row, at last_entry. */
 static u32 up_next_db;
+static u32 marks[MARKS];
+static u32 mark_shift;
+static u32 last_row, last_entry;
 static char text[3 * (TEXT_UNITS - 1) + 1];
 
 /* A zeroed stand-in for the manager: 0xb1cd4 finds no On-The-Go list in it and returns at once. */
@@ -222,14 +227,35 @@ void on_hold_add(u32 *r)
     r[0] = (u32)no_manager;
 }
 
+/* Up Next's entry for a row, walked from the nearer of the mark before it and the last row asked for. Apple asks
+ * for the rows on screen in turn, so a step is mostly one link. */
+static u32 up_next_entry(u32 row)
+{
+    u32 at = row >> mark_shift << mark_shift, e = marks[row >> mark_shift];
+    if (last_entry && (last_row > row ? last_row - row : row - last_row) < row - at) {
+        at = last_row;
+        e = last_entry;
+    }
+    for (; e && at < row; at++)
+        e = word(e + ENTRY_NEXT);
+    for (; e && at > row; at--)
+        e = word(e + ENTRY_PREVIOUS);
+    last_row = row;
+    last_entry = e;
+    return e;
+}
+
 /* A track's title as UTF-8, from its UTF-16 in the title pool. */
 static const char *up_next_text(unsigned row)
 {
     u16 units[TEXT_UNITS];
     char *q = text;
+    u32 e = up_next_entry(row);
     units[0] = 0;
+    if (!e)
+        return "";
     apple_hold_pools(up_next_db);
-    apple_pool_text(up_next_db + DB_TITLE_POOL, word(word(up_next[row] + ENTRY_TRACK) + TRACK_TITLE), units);
+    apple_pool_text(up_next_db + DB_TITLE_POOL, word(word(e + ENTRY_TRACK) + TRACK_TITLE), units);
     apple_release_pools(up_next_db);
     for (u32 i = 1; i <= units[0] && i < TEXT_UNITS; i++) {
         u32 c = units[i];
@@ -257,11 +283,20 @@ static int open_up_next(u32 receiver, u32 nargs, u32 *argv, u32 *result)
 {
     u32 n = 0, browse = native(G_BROWSE), manager = browse ? word(browse + BROWSE_MANAGER) : 0;
     (void)receiver, (void)nargs, (void)argv, (void)result;
+    mark_shift = 0;
+    last_entry = 0;
     if (manager && playing_queue(manager)) {
         u32 e = word(word(word(manager) + PREFS_AUDIO) + AUDIO_PLAYING);
         up_next_db = word(manager + MANAGER_DB);
-        while (n < UP_NEXT_ROWS && (e = word(e + ENTRY_NEXT)))
-            up_next[n++] = e;
+        for (; (e = word(e + ENTRY_NEXT)); n++) {
+            if (n == MARKS << mark_shift) {
+                for (u32 i = 1; i < MARKS / 2; i++)
+                    marks[i] = marks[2 * i];
+                mark_shift++;
+            }
+            if (!(n & ((1u << mark_shift) - 1)))
+                marks[n >> mark_shift] = e;
+        }
     }
     up_next_list.rows = n;
     rb->open_list(&up_next_list);
