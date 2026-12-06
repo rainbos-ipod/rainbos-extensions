@@ -175,8 +175,8 @@ Inflate has to keep the last stretch of what it wrote, up to 32 KiB: a match can
 stream's header declares the window its encoder used, and zlib, which most programs use, declares 32 KiB for any
 image larger than that, so skipping PNGs whose window does not fit a small static buffer would skip nearly all of
 them. Undoing the filters also needs the row above, up to 49,152 bytes for 6,144 RGBA pixels at 16 bits. So
-`png.c` borrows both from Apple's heap with Apple's allocator, `0xd97b8`, when a PNG starts and gives them back,
-`0xd9a50`, when it ends, is refused or Menu stops the run: the window the header declares, or less when the whole
+`png.c` borrows both from Apple's heap through the core's `alloc` (API 1.4), which counts them against Album Art in
+the core's report, when a PNG starts and gives them back with `free` when it ends, is refused or Menu stops the run: the window the header declares, or less when the whole
 image data is smaller, and one row. A 300-pixel RGB cover borrows 33,668 bytes for about a second; the heap at the
 menus has about 2 MB free. A PNG the heap cannot lend that much to is skipped and counted. Its code tables, 2,304
 bytes, use the memory of the JPEG decoder's Huffman and quantisation tables, a union in `album_art.h`, since only
@@ -213,6 +213,13 @@ Album Art, and the `.bss` 14,580 bytes: the decoders' 48 x 48 sums, 4,608 bytes,
 decoders' tables, 4,128, JPEG's Huffman and quantisation tables or PNG's codes, palette greys and literal table; the
 list of albums, 3,072; the file window, 1,024; the picture, 576; and the rest, of which the PNG decoder's state is
 92. The loader's block for it is 44,712 bytes.
+
+The core's report ([ticket 0100](../../../rainbow-ipod-installer/issues/features/0100-each-extension-s-memory-in-the-core-s-report.md))
+shows these figures on every boot. Calling the core's `alloc` instead of Apple's allocator made the image 29,940
+bytes and the block 44,728. `heap.txt` gives the image, `.bss`, trampolines and block, and each sample
+`ext.album-art=` the heap it holds now and the most it has held. In the update test's run the samples read 0/0 until
+Update Album Art is chosen, 33,668/33,668 at 20 s while the 300-pixel RGB PNG decodes, and 0/34,816 from then on:
+the 256-pixel RGBA PNG's 32 KiB window and 2,048-byte row were the most it borrowed.
 
 | | Image | `.bss` | Loader block | Free heap at the main menu |
 |---|---:|---:|---:|---:|
@@ -271,6 +278,7 @@ progressive JPEG and the interlaced PNG, logged with why; that every PNG is deco
 average and 24 at most of the installer's picture of the same file; that Menu keeps the two finished albums and
 nothing after; that the next run does not look at the album without art again; that a run with nothing new writes
 nothing; and that the free heap at the main menu after the run is within 256 bytes, less than any PNG borrows, of
-what it is after the run with nothing to do. It prints the time per album for the PNGs and the 300- and
+what it is after the run with nothing to do; and, from the core's report, that the heap Album Art holds changes
+while the run borrows, is 0 after it, and at most was a PNG's 32 KiB window and widest row. It prints the time per album for the PNGs and the 300- and
 1,400-pixel JPEGs. In the emulator, once a song of this library has
 played and paused, every open the extension tried failed, so these runs play only after the update.

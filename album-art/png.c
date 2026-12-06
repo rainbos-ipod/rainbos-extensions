@@ -7,13 +7,11 @@
  * converter ignores it. Fewer bits a sample, and interlaced files, are refused so the caller can count them.
  *
  * Inflate needs the last 32 KiB it wrote, or what the stream's header declares, and undoing the filters needs the
- * row above. Those are borrowed from Apple's heap while a PNG decodes and given back after; everything else is
- * static, the code tables in the memory jpeg.c's tables use when a JPEG decodes. */
+ * row above. Those are borrowed from Apple's heap through the core's alloc, which counts them against the
+ * extension in the core's report, while a PNG decodes and given back after; everything else is static, the code
+ * tables in the memory jpeg.c's tables use when a JPEG decodes. */
 
 #include "album_art.h"
-
-extern void *apple_alloc(u32 bytes, int how);
-extern void apple_free(void *block);
 
 #define T decoder_tables.png
 #define IDAT 0x49444154u
@@ -277,7 +275,7 @@ static int inflate_byte(void)
 void png_stop(void)
 {
     if (S.memory)
-        apple_free(S.memory);
+        rb->free(S.memory);
     S.memory = 0;
 }
 
@@ -356,7 +354,7 @@ int png_start(u32 offset, u32 end)
     u32 window_bytes = 256u << (cmf >> 4), total = height * (S.rowbytes + 1);
     while (window_bytes > 256 && window_bytes / 2 >= total)
         window_bytes /= 2;
-    S.memory = apple_alloc(window_bytes + S.rowbytes, 2);
+    S.memory = rb->alloc(window_bytes + S.rowbytes);
     if (!S.memory)
         return PNG_NO_MEMORY;
     S.ring = S.memory;

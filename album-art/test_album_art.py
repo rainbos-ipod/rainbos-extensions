@@ -31,7 +31,9 @@ Cover 1's song with the placeholder; update, Update Album Art from Settings with
 result, then Late Cover 1's song with its new art, made from a PNG; nothing, the same on a disk with nothing to make;
 stop, Menu while the 1,400-pixel cover decodes; again, the next boot of the update run's disk. It compares the new
 pictures with what the installer makes of the same files, within a
-tolerance, and prints the time per album.
+tolerance, and prints the time per album. From the core's report it checks that the heap the extension holds and the
+most it held change while the update runs, that it holds none after, and that the most shows a PNG's borrowed window
+and row (ticket 0100).
 
 Needs what core/test_e2e.py needs, found the same way by core/paths.py, and a release build of rainbow-installer
 with the covers command. Everything it writes goes under build/album-art.
@@ -49,7 +51,7 @@ HERE = Path(__file__).resolve().parent
 CORE = HERE.parent.parent / "core"
 sys.path.insert(0, str(CORE))
 from paths import EMU, INSTALLER, REPO, STOCK, TESTLIB  # noqa: E402
-from test_e2e import AREA_BYTES, png_pixels, run  # noqa: E402
+from test_e2e import AREA_BYTES, png_pixels, run, samples  # noqa: E402
 
 WORK = REPO / "build/album-art"
 SONGS = 27
@@ -374,6 +376,14 @@ UPDATE_SCRIPT = (
     + "wait 4s\nscreenshot result.png\npress menu\nwait 1s\npress menu\nwait 1s\nprobe heap\n"
     + "turn -40\nwait 300ms\n" + PLAY_FIRST + "screenshot after-1.png\n"
     + "wait 10s\n")
+# When Update Album Art is chosen and when its result shows, in ms after reset, from the waits before them.
+UPDATE_CHOSEN_MS = sum(
+    int(w[:-2]) if w.endswith("ms") else int(w[:-1]) * 1000
+    for w in re.findall(r"wait (\w+)", UPDATE_SCRIPT[:UPDATE_SCRIPT.index("press select\nwait 500ms")]))
+UPDATE_RESULT_MS = UPDATE_CHOSEN_MS + PROGRESS_SHOTS * 500
+# A PNG borrows inflate's window, 32 KiB for every PNG here bigger than that, and a row; the widest row here is
+# the 256-pixel RGBA cover's at 16 bits, 2,048 bytes.
+PNG_WINDOW, WIDEST_ROW = 32768, 256 * 8
 # Menu while the second cover, 1,400 pixels, decodes.
 STOP_SCRIPT = (ENGLISH + TO_ITEM + "press select\nwait 700ms\npress menu\nwait 1s\n"
                + "screenshot stopped.png\nwait 10s\n")
@@ -461,7 +471,7 @@ class UpdateAlbumArtInEmulator(unittest.TestCase):
                  str(UPDATE / f"{name}.img")],
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
-        cls.logs, cls.loads = {}, {}
+        cls.logs, cls.loads, cls.heaps = {}, {}, {}
 
         def finish(runs):
             for name, p in runs.items():
@@ -469,6 +479,7 @@ class UpdateAlbumArtInEmulator(unittest.TestCase):
                 log = UPDATE / name / "run.log"
                 cls.logs[name] = output + (log.read_text() if log.exists() else "")
                 cls.loads[name] = cls.cat(name, "RainbOS/load.txt").decode(errors="replace")
+                cls.heaps[name] = cls.cat(name, "RainbOS/heap.txt").decode(errors="replace")
 
         finish({"before": start("before", UPDATE / "disk-late.img", BEFORE_SCRIPT),
                 "update": start("update", UPDATE / "disk-late.img", UPDATE_SCRIPT),
@@ -605,6 +616,27 @@ class UpdateAlbumArtInEmulator(unittest.TestCase):
         self.assertIn("album-art: Update Album Art: 0 added, 0 without art, 0 skipped, of 0 new albums;",
                       self.loads["nothing"])
         self.assertEqual(self.cat("nothing", "RainbOS/art/covers.new"), b"")
+
+    def test_the_report_s_heap_for_the_extension_changes_while_the_run_borrows_and_returns_after(self):
+        def heap(x):
+            now, most = x["ext.album-art"].split("/")
+            return int(now), int(most)
+        report = self.heaps["update"]
+        self.assertRegex(report, r"(?im)^ext album-art\.rbx: id=album-art image=\d+ bss=\d+ trampolines=\d+ block=\d+ ")
+        s = [x for x in samples(report) if "ext.album-art" in x]
+        before = [x for x in s if int(x["ms"]) < UPDATE_CHOSEN_MS]
+        during = [x for x in s if UPDATE_CHOSEN_MS < int(x["ms"]) < UPDATE_RESULT_MS]
+        after = [x for x in s if int(x["ms"]) > UPDATE_RESULT_MS]
+        self.assertTrue(before and during and after, report)
+        print("album-art heap now/most: " + ", ".join(f"{x['ms']} ms {x['ext.album-art']}" for x in s))
+        for x in before:
+            self.assertEqual(heap(x), (0, 0))
+        self.assertTrue(any(heap(x) != (0, 0) for x in during), "the figures change while the run borrows")
+        now, most = heap(after[-1])
+        self.assertEqual(now, 0, "every borrowed block is given back")
+        self.assertEqual(most, max(heap(x)[1] for x in s))
+        self.assertGreaterEqual(most, PNG_WINDOW + WIDEST_ROW, "the most held is a PNG's window and row")
+        self.assertLess(most, 2 * PNG_WINDOW, "one PNG at a time")
 
     def test_free_heap_at_the_menus_is_unchanged_by_the_run(self):
         def menus(name):

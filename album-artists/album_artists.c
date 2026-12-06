@@ -33,8 +33,6 @@ extern u32 apple_browse_list(u32 manager);
 extern u32 apple_browse_node(u32 list, u32 order, u32 zero, u32 i);
 extern int apple_browse_keep(u32 manager, u32 node);
 extern void apple_record_artist(u32 record, u32 *text, u32 *units);
-extern void *apple_alloc(u32 bytes, int how);
-extern void apple_free(void *block);
 
 #define NIL 0x80000001u
 #define SCOPE (*(volatile u32 *)0x1041bab4)
@@ -177,13 +175,13 @@ static struct entry *entry_for(u32 record)
         return e;
     if (map_len == map_cap) {
         u32 cap = map_cap ? map_cap * 2 : FIRST_CAPACITY;
-        struct entry *grown = apple_alloc(cap * sizeof *grown, 2);
+        struct entry *grown = rb->alloc(cap * sizeof *grown);
         if (!grown)
             return 0;
         for (u32 i = 0; i < map_len; i++)
             grown[i] = map[i];
         if (map)
-            apple_free(map);
+            rb->free(map);
         map = grown;
         map_cap = cap;
     }
@@ -202,9 +200,9 @@ static struct entry *entry_for(u32 record)
 static void forget_library(void)
 {
     if (map)
-        apple_free(map);
+        rb->free(map);
     if (table)
-        apple_free(table);
+        rb->free(table);
     map = 0;
     map_len = map_cap = 0;
     table = 0;
@@ -336,7 +334,7 @@ static enum build build_table(u32 manager)
         return NO_LIST;
     info = word(list + LIST_INFO);
     nodes = *(volatile u16 *)(info + INFO_NODES) + *(volatile u16 *)(info + INFO_MORE_NODES);
-    pairs = apple_alloc((nodes ? nodes : 1) * 8, 2);
+    pairs = rb->alloc((nodes ? nodes : 1) * 8);
     if (!pairs)
         return NO_MEMORY;
 
@@ -373,9 +371,9 @@ static enum build build_table(u32 manager)
         distinct++;
     }
 
-    keys = apple_alloc((distinct ? distinct : 1) * KEY_UNITS * sizeof *keys, 2);
-    order = apple_alloc((distinct ? distinct : 1) * 4, 2);
-    built = apple_alloc((distinct ? distinct : 1) * 4, 2);
+    keys = rb->alloc((distinct ? distinct : 1) * KEY_UNITS * sizeof *keys);
+    order = rb->alloc((distinct ? distinct : 1) * 4);
+    built = rb->alloc((distinct ? distinct : 1) * 4);
     if (keys && order && built) {
         for (u32 i = 0; i < distinct; i++) {
             u32 sort = pairs[2 * i + 1], from = 1, k = 0;
@@ -399,18 +397,18 @@ static enum build build_table(u32 manager)
     }
     apple_release_pools(db);
 
-    apple_free(pairs);
+    rb->free(pairs);
     if (keys)
-        apple_free(keys);
+        rb->free(keys);
     if (order)
-        apple_free(order);
+        rb->free(order);
     if (!keys || !order || !built) {
         if (built)
-            apple_free(built);
+            rb->free(built);
         return NO_MEMORY;
     }
     if (table)
-        apple_free(table);
+        rb->free(table);
     table = built;
     table_len = distinct;
     table_manager = manager;
