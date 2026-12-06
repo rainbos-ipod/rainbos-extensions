@@ -1,0 +1,5 @@
+{
+  "name": "album-mix",
+  "sources": ["album_mix.c"],
+  "hooks": [{"site": "shuffle_albums", "handler": "on_shuffle_albums"}]
+}
