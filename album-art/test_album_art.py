@@ -65,14 +65,18 @@ OUTSIDE = [*range(0, 39), *range(87, 128)]
 # The free heap Album Art must leave, as the findings of ticket 0050 set it.
 MARGIN, FLOOR = 8 * 1024, 64 * 1024
 APPLE_ALLOC, APPLE_FREE = 0xd97b8, 0xd9a50
+# Where the audio object stores a new playing entry, once each time another song starts.
+PLAYING_STORE = 0xA9210
 
 OPEN = "press select\nwait 1s\n"
 # Choose English, then Music, Playlists, Rainbow Test, and its first song; pause it at once, since each song lasts a
-# second.
+# second. Each Next waits for the song to change before its screenshot: at some timings, on Apple's firmware alone
+# too, the player never opens the first song's decoder and then takes up to a second for each Next (ticket 0095).
 SCRIPT = ("wait 12s\n" + OPEN * 4 + "press select\nwait 300ms\npress play\nwait 1s\n"
           + f"probe-at {APPLE_ALLOC:#x} heap\nprobe-at {APPLE_FREE:#x} heap\n"
           + "screenshot np-01.png\n"
-          + "".join(f"press next\nwait 800ms\nscreenshot np-{i:02}.png\n" for i in range(2, SONGS + 1)))
+          + "".join(f"press next\nrun-until {PLAYING_STORE:#x}\nwait 800ms\nscreenshot np-{i:02}.png\n"
+                    for i in range(2, SONGS + 1)))
 
 
 # ---- The library, read independently of the extension -------------------------------------------------------------
