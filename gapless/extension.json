@@ -1,0 +1,21 @@
+{
+  "name": "gapless",
+  "sources": ["gapless.c"],
+  "hooks": [
+    {"site": "gl_request", "handler": "on_request"},
+    {"site": "gl_tick", "handler": "on_tick"},
+    {"site": "gl_prefs_save", "handler": "on_prefs_save"},
+    {"site": "gl_eof_drain", "handler": "on_eof_drain"},
+    {"site": "gl_tx_mode", "handler": "on_tx_mode"},
+    {"site": "gl_command", "handler": "on_command"},
+    {"site": "gl_play_stop", "handler": "on_play_stop"},
+    {"site": "gl_output_mode", "handler": "on_output_mode"},
+    {"site": "gl_ring_setup", "handler": "on_ring_setup"},
+    {"site": "gl_track_start", "handler": "on_track_start"},
+    {"site": "gl_track_started", "handler": "on_track_started"},
+    {"site": "gl_other_decoder", "handler": "on_other_decoder"},
+    {"site": "gl_wav_short", "handler": "on_wav_short"},
+    {"site": "gl_worker_dsp", "handler": "on_worker_dsp"},
+    {"site": "gl_worker_bytes", "handler": "on_worker_bytes"}
+  ]
+}
