@@ -16,6 +16,9 @@
     {"site": "gl_other_decoder", "handler": "on_other_decoder"},
     {"site": "gl_wav_short", "handler": "on_wav_short"},
     {"site": "gl_worker_dsp", "handler": "on_worker_dsp"},
-    {"site": "gl_worker_bytes", "handler": "on_worker_bytes"}
+    {"site": "gl_worker_bytes", "handler": "on_worker_bytes"},
+    {"site": "gl_mp3_open", "handler": "on_mp3_open"},
+    {"site": "gl_aac_open", "handler": "on_aac_open"},
+    {"site": "gl_import", "handler": "on_import"}
   ]
 }

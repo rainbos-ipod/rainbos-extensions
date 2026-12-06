@@ -20,9 +20,14 @@
  *   WAV:    on_wav_short, on_worker_dsp, on_worker_bytes: the WAV decoder's last, short slot goes through the DSP
  *           and out with only its real frames, not the zeros the decoder pads it with. (The core's WAV fix makes
  *           the decoder read that slot at all.)
+ *   trim:   on_import, on_mp3_open, on_aac_open: each MP3 or AAC track's delay and count, from the database's mhit
+ *           if it has them, else from the LAME tag or iTunSMPB, read when the decoder opens the file; an MP3's
+ *           Info frame is skipped. on_track_started hands them to on_worker_dsp, which keeps only each track's
+ *           audible frames, before the DSP.
  *
- * With Gapless off, on_request, on_eof_drain and on_wav_short do nothing, so nothing arms, nothing is noted and the
- * tick keeps Apple's period: the joins are stock's. Turning it off during a handoff lets the handoff finish.
+ * With Gapless off, on_request, on_eof_drain, on_wav_short and the opens do nothing, so nothing arms, nothing is
+ * noted or trimmed and the tick keeps Apple's period: the joins are stock's. Turning it off during a handoff lets the
+ * handoff finish.
  *
  * The switch is an item in Settings after Repeat, kept in RainbOS\gapless.set. */
 
@@ -50,8 +55,10 @@ extern int apple_request_position(u32 request, u32 *ms);
 #define NEAR_MS 2000u
 
 /* The slots of the outgoing track still to play when the next one is asked for: the interface's tick (20 ms) and the
- * next track's set-up (1 to 7 ms in the emulator) must fit in their 52 ms. */
+ * next track's set-up (1 to 7 ms in the emulator) must fit in their 52 ms. A trimmed track's last slot is short, and
+ * part of it waits for the next track, so it asks one slot earlier. */
 #define LEAD_SLOTS 2u
+#define TRIMMED_LEAD_SLOTS 3u
 
 /* Engine fields. */
 #define ENGINE_QUEUE 0x2e80
@@ -93,6 +100,42 @@ static const char PATH[] = "RainbOS\\gapless.set";
 /* r[0] to r[12], then lr; the site's sp is &r[14]. */
 #define SP(r) (&(r)[14])
 
+/* Trimming. Apple's MP3 decoder plays its synthesis latency before the music; its AAC decoder starts at the second
+ * packet, so one packet of the encoder's delay never plays. */
+#define MP3_LATENCY 529u
+#define AAC_SKIPPED 1024u
+/* At most this many frames of a track's end wait in the output worker to start the next track's first slot, when
+ * the next track's lead fills that slot. */
+#define CARRY_MAX 512u
+/* The database's timing is kept for this many tracks; the others are read from their files. */
+#define TIMINGS 1024u
+/* A decoder's engine is at + 4, and the engine's + 0x2994 is 4 when a track starts within itself, not at its start. */
+#define DECODER_ENGINE 4
+#define ENGINE_START_MODE 0x2994
+#define START_WITHIN 4
+/* The MP3 decoder's open, from the decoder + 0x3000: the audio offset it seeks to after its probe. */
+#define MP3_AUDIO_OFFSET 0xbc4
+/* The AAC decoder's + 0x18 holds the engine's file reader, and the reader's methods are at these offsets of its
+ * vtable, relative to it. */
+#define DECODER_READER 0x18
+#define READ 8
+#define SEEK 0x18
+/* A word holding the preferences object, whose + 4 is the audio object; its + 0x2a8 is the playing entry, whose + 8 is
+ * the next entry and + 0x20 the track record. */
+#define PREFS 0x103c99a8u
+#define PREFS_AUDIO 4
+#define AUDIO_PLAYING 0x2a8
+#define ENTRY_NEXT 8
+#define ENTRY_RECORD 0x20
+/* The importer's copy of an mhit header, at its sp + 0x424, in the CPU's byte order. */
+#define IMPORT_MHIT 0x424
+#define MHIT_PREGAP 0xb8
+#define MHIT_SAMPLES 0xbc
+#define MHIT_SAMPLES_HIGH 0xc0
+#define MHIT_POSTGAP 0xc8
+
+#define FOURCC(a, b, c, d) ((u32)(a) << 24 | (u32)(b) << 16 | (u32)(c) << 8 | (u32)(d))
+
 /* Both cores read and write this, so it is reached through SDRAM's uncached window. */
 struct state {
     u32 on;
@@ -104,10 +147,32 @@ struct state {
     u32 note_slot;  /* the slot the WAV decoder's last, short read went to */
     u32 note_bytes; /* and its real bytes */
     u32 saved[6];   /* the engine's decoder-output counters, kept across a handoff */
+    u32 open_lead;  /* the track a decoder has just opened: decoded frames before its first audible one, */
+    u32 open_count; /* and its audible frames, 0 when it is not trimmed */
+    u32 pending;    /* a track has started; the output worker's next slot is its first */
+    u32 pending_lead, pending_count;
+    u32 untrim;     /* a command may have moved the decoder: stop trimming the track the worker is in */
+    u32 trimmed;    /* the track the decoder is in is trimmed */
 };
 
 static struct state state;
 #define S (*(volatile struct state *)((u32)&state | 0x10000000u))
+
+/* The database's timing words for the tracks that have them, by record, in import order. The importer on the CPU
+ * writes them, the decoders' opens on the COP read them. */
+struct timing {
+    u32 record, delay, count;
+};
+static struct timing timings[TIMINGS];
+static u32 timings_n;
+#define T ((volatile struct timing *)((u32)timings | 0x10000000u))
+#define TN (*(volatile u32 *)((u32)&timings_n | 0x10000000u))
+
+/* The output worker's own, on the CPU: the track it is in, the frames of it decoded before this slot, and frames held
+ * back for the next slot. */
+static u32 cur_lead, cur_count, cur_pos;
+static u32 carry[CARRY_MAX], carry_n;
+static u32 out_slot, out_bytes;
 
 static inline u32 word(u32 a) { return *(volatile u32 *)a; }
 static inline volatile unsigned char *byte(u32 a) { return (volatile unsigned char *)a; }
@@ -154,15 +219,16 @@ void on_prefs_save(rainbos_u32 *r)
 }
 
 /* The end-of-file drain, r4 the engine, tests the ring after each wait step: with the output running, stop waiting
- * and arm once the ring holds LEAD_SLOTS or fewer. Until then the drain waits as on stock, so the interface keeps
- * showing the outgoing track, and Next, Play or a held Next pressed then act on it as on stock. */
+ * and arm once the ring holds LEAD_SLOTS or fewer, TRIMMED_LEAD_SLOTS for a trimmed track. Until then the drain waits
+ * as on stock, so the interface keeps showing the outgoing track, and Next, Play or a held Next pressed then act on
+ * it as on stock. */
 void on_eof_drain(rainbos_u32 *r)
 {
     u32 queued = 0;
     if (!S.on || !word(r[4] + ENGINE_RUNNING))
         return;
     apple_ring_count(word(word(r[4] + ENGINE_QUEUE) + QUEUE_RING), &queued);
-    if (queued > LEAD_SLOTS)
+    if (queued > (S.trimmed ? TRIMMED_LEAD_SLOTS : LEAD_SLOTS))
         return;
     S.armed = 1;
     S.hold = HOLD_TICKS;
@@ -179,9 +245,11 @@ void on_tx_mode(rainbos_u32 *r)
 /* The engine's command: r6 the engine, r4 the engine + 0x1000. */
 void on_command(rainbos_u32 *r)
 {
+    volatile unsigned char *cmd = byte(r[4] + CMD);
+    if (*cmd != CMD_PLAY && *cmd != CMD_EQ_PRESET && *cmd != CMD_EQ_FLAGS && *cmd != CMD_NOTHING)
+        S.untrim = 1;
     if (!S.armed)
         return;
-    volatile unsigned char *cmd = byte(r[4] + CMD);
     u32 queue = word(r[6] + ENGINE_QUEUE);
     if (*cmd == CMD_PLAY)
         return;
@@ -239,10 +307,17 @@ void on_track_start(rainbos_u32 *r)
             S.saved[k] = word(r[5] + ENGINE_COUNTERS + counter(k));
 }
 
-/* The track set-up marks the output stopped (r0 = 0 into r8 + 0x940, the engine's + 0x1940): put the counters back
- * and keep the flag as it is. The handoff ends. */
+/* The track set-up marks the output stopped (r0 = 0 into r8 + 0x940, the engine's + 0x1940). The output worker's
+ * next slot is the track's first: hand it the trim its decoder's open found. While armed, put the counters back and
+ * keep the flag as it is; the handoff ends. */
 void on_track_started(rainbos_u32 *r)
 {
+    /* A track that starts the output plays its lead: the output's first slot must be whole. */
+    S.pending_lead = S.armed ? S.open_lead : 0;
+    S.pending_count = S.open_count + (S.armed || !S.open_count ? 0 : S.open_lead);
+    S.trimmed = S.open_count != 0;
+    S.open_count = 0;
+    S.pending = 1;
     if (!S.armed)
         return;
     for (u32 k = 0; k < 6; k++)
@@ -269,20 +344,311 @@ void on_wav_short(rainbos_u32 *r)
     S.note_slot = r[8];
 }
 
-/* Before the output worker's DSP: r2 the slot, r3 its bytes. The DSP and EQ see only a short slot's real bytes. */
-void on_worker_dsp(rainbos_u32 *r)
+/* Frames of [pos, pos + n) before x. */
+static u32 before(u32 x, u32 pos, u32 n)
 {
-    if (S.note_slot && S.note_slot == r[2])
-        r[3] = S.note_bytes;
+    return x <= pos ? 0 : x - pos < n ? x - pos : n;
 }
 
-/* After the DSP: r0 the bytes to submit, r4 the output queue. A short slot goes out with its real bytes. */
+/* Whether the playing track has a track after it in the playing queue. */
+static int next_track(void)
+{
+    u32 prefs = word(PREFS), audio = prefs ? word(prefs + PREFS_AUDIO) : 0;
+    u32 entry = audio ? word(audio + AUDIO_PLAYING) : 0;
+    return entry && word(entry + ENTRY_NEXT);
+}
+
+/* Before the output worker's DSP: r2 the slot, r3 its bytes, 16-bit stereo. A WAV track's short last slot keeps only
+ * its real bytes. A trimmed track's slot keeps only its audible frames, moved to the slot's start after any frames
+ * held back from the slot before, and the DSP and the output see only those. The slot has room for twice its frames.
+ * Every slot plays at least one frame: the slot that holds a track's last audible frame holds back up to CARRY_MAX
+ * of them when another track follows, for that track's first slot, which its lead may fill. */
+void on_worker_dsp(rainbos_u32 *r)
+{
+    volatile u32 *s = (volatile u32 *)r[2];
+    u32 n, a = 0, b, end = 0, total, emit, k;
+    if (S.note_slot && S.note_slot == r[2])
+        r[3] = S.note_bytes;
+    if (S.pending) {
+        cur_lead = S.pending_lead;
+        cur_count = S.pending_count;
+        cur_pos = 0;
+        S.pending = 0;
+    }
+    if (S.untrim) {
+        S.untrim = 0;
+        cur_count = 0;
+    }
+    n = b = r[3] >> 2;
+    if (cur_count) {
+        u32 stop = cur_lead + cur_count;
+        a = before(cur_lead, cur_pos, n);
+        b = before(stop, cur_pos, n);
+        end = cur_pos < stop && cur_pos + n >= stop;
+        cur_pos += n;
+    }
+    total = carry_n + b - a;
+    if (!total || (!carry_n && !a && b == n && !end))
+        return;
+    if (carry_n > a)
+        for (k = b - a; k--;)
+            s[carry_n + k] = s[a + k];
+    else
+        for (k = 0; k < b - a; k++)
+            s[carry_n + k] = s[a + k];
+    for (k = 0; k < carry_n; k++)
+        s[k] = carry[k];
+    if (a == b)
+        emit = total - total / 2;
+    else if (end && next_track())
+        emit = total - (total / 2 < CARRY_MAX ? total / 2 : CARRY_MAX);
+    else
+        emit = total;
+    for (carry_n = 0; emit + carry_n < total; carry_n++)
+        carry[carry_n] = s[emit + carry_n];
+    r[3] = emit << 2;
+    out_slot = r[2];
+    out_bytes = r[3];
+}
+
+/* After the DSP: r0 the bytes to submit, r4 the output queue. A short or trimmed slot goes out with its bytes. */
 void on_worker_bytes(rainbos_u32 *r)
 {
-    if (S.note_slot && S.note_slot == word(r[4] + QUEUE_SLOT)) {
+    u32 slot = word(r[4] + QUEUE_SLOT);
+    if (S.note_slot && S.note_slot == slot) {
         r[0] = S.note_bytes;
         S.note_slot = 0;
     }
+    if (out_slot && out_slot == slot) {
+        r[0] = out_bytes;
+        out_slot = 0;
+    }
+}
+
+static u32 be32(const volatile unsigned char *p)
+{
+    return (u32)p[0] << 24 | (u32)p[1] << 16 | (u32)p[2] << 8 | p[3];
+}
+
+/* The playing track's timing words from the database, if the importer kept them. */
+static int database_timing(u32 *delay, u32 *count)
+{
+    u32 prefs = word(PREFS), audio = prefs ? word(prefs + PREFS_AUDIO) : 0;
+    u32 entry = audio ? word(audio + AUDIO_PLAYING) : 0, record = entry ? word(entry + ENTRY_RECORD) : 0;
+    for (u32 k = 0; record && k < TN; k++)
+        if (T[k].record == record) {
+            *delay = T[k].delay;
+            *count = T[k].count;
+            return 1;
+        }
+    return 0;
+}
+
+/* The importer has made track record r0 from the mhit header at its sp + 0x424. Records come in ascending order, so
+ * one at or below the last kept starts a new import. */
+void on_import(rainbos_u32 *r)
+{
+    u32 mhit = (u32)SP(r) + IMPORT_MHIT, delay = word(mhit + MHIT_PREGAP), count = word(mhit + MHIT_SAMPLES);
+    u32 n = TN;
+    if (!r[0])
+        return;
+    if (n && r[0] <= T[n - 1].record)
+        n = 0;
+    if (count && !word(mhit + MHIT_SAMPLES_HIGH) && (delay || word(mhit + MHIT_POSTGAP)) && n < TIMINGS) {
+        T[n].record = r[0];
+        T[n].delay = delay;
+        T[n].count = count;
+        n++;
+    }
+    TN = n;
+}
+
+static int starts_within(u32 decoder)
+{
+    return *byte(word(decoder + DECODER_ENGINE) + ENGINE_START_MODE) == START_WITHIN;
+}
+
+static u32 divide(u32 n, u32 d)
+{
+    u32 q = 0, bit = 1;
+    while (d < n && !(d & 0x80000000u)) {
+        d <<= 1;
+        bit <<= 1;
+    }
+    for (; bit; d >>= 1, bit >>= 1)
+        if (n >= d) {
+            n -= d;
+            q |= bit;
+        }
+    return q;
+}
+
+/* LAME's CRC-16 of its tag. */
+static u32 crc16(const volatile unsigned char *p, u32 n)
+{
+    u32 c = 0;
+    while (n--) {
+        c ^= *p++;
+        for (u32 k = 0; k < 8; k++)
+            c = c & 1 ? (c >> 1) ^ 0xa001 : c >> 1;
+    }
+    return c;
+}
+
+static const unsigned short MP3_KBPS[2][16] = {
+    {0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160, 0},
+    {0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0},
+};
+static const unsigned short MP3_RATES[4][3] = {
+    {11025, 12000, 8000}, {0, 0, 0}, {22050, 24000, 16000}, {44100, 48000, 32000}};
+
+/* The MP3 decoder's open has read the first bytes at the audio offset, r8 the buffer and r0 their count; r5 the
+ * decoder and r4 the decoder + 0x3000. A leading Xing or Info frame holds no audio: move the audio offset past it,
+ * so the decoder starts at the music's first frame. Its delay and count come from the database if it has them, else
+ * from LAME's tag in that frame, checked by the tag's CRC. */
+void on_mp3_open(rainbos_u32 *r)
+{
+    const volatile unsigned char *f = (const volatile unsigned char *)r[8];
+    u32 h, version, mpeg1, side, x, tag, delay, count, flags, at, spf, rate;
+    S.open_count = 0;
+    if (!S.on || (int)r[0] < 192 || starts_within(r[5]))
+        return;
+    h = be32(f);
+    version = h >> 19 & 3;
+    mpeg1 = version == 3;
+    rate = MP3_RATES[version][h >> 10 & 3];
+    if (h >> 21 != 0x7ff || (h >> 17 & 3) != 1 || !rate || !MP3_KBPS[mpeg1][h >> 12 & 15])
+        return;
+    side = (h >> 6 & 3) == 3 ? (mpeg1 ? 17 : 9) : (mpeg1 ? 32 : 17);
+    x = 4 + side + (h >> 16 & 1 ? 0 : 2);
+    tag = be32(f + x);
+    if (tag != FOURCC('X', 'i', 'n', 'g') && tag != FOURCC('I', 'n', 'f', 'o')) {
+        if (database_timing(&delay, &count)) {
+            S.open_lead = delay + MP3_LATENCY;
+            S.open_count = count;
+        }
+        return;
+    }
+    if (!database_timing(&delay, &count)) {
+        spf = mpeg1 ? 1152 : 576;
+        flags = be32(f + x + 4);
+        at = x + 8 + (flags & 1 ? 4 : 0) + (flags & 2 ? 4 : 0) + (flags & 4 ? 100 : 0) + (flags & 8 ? 4 : 0);
+        if (!(flags & 1) || at + 36 > r[0] || crc16(f, at + 34) != (u32)(f[at + 34] << 8 | f[at + 35]))
+            return;
+        delay = f[at + 21] << 4 | f[at + 22] >> 4;
+        count = be32(f + x + 8) * spf;
+        if (count <= delay + ((f[at + 22] & 15) << 8 | f[at + 23]))
+            return;
+        count -= delay + ((f[at + 22] & 15) << 8 | f[at + 23]);
+    }
+    *(volatile u32 *)(r[4] + MP3_AUDIO_OFFSET) +=
+        divide((mpeg1 ? 144000 : 72000) * MP3_KBPS[mpeg1][h >> 12 & 15], rate) + (h >> 9 & 1);
+    S.open_lead = delay + MP3_LATENCY;
+    S.open_count = count;
+}
+
+/* The engine's file reader, as Apple's decoders call it. */
+static int reader(u32 obj, u32 method, u32 a, u32 b)
+{
+    u32 vt = word(obj);
+    return ((int (*)(u32, u32, u32))(vt + word(vt + method)))(obj, a, b);
+}
+
+static int read_at(u32 obj, u32 at, unsigned char *buf, u32 n)
+{
+    return reader(obj, SEEK, at, 0) >= 0 && reader(obj, READ, (u32)buf, n) == (int)n;
+}
+
+/* Buffers for reading an AAC file's atoms, kept off the COP's small stack. */
+static unsigned char h[16], b[64];
+
+/* Finds the next atom of `type` from *at to *end and narrows them to its body. */
+static int atom(u32 obj, u32 type, u32 *at, u32 *end)
+{
+    u32 size, head;
+    for (u32 n = 0; *at + 8 <= *end && n < 64; n++, *at += size) {
+        if (!read_at(obj, *at, h, 8))
+            return 0;
+        size = be32(h);
+        head = 8;
+        if (size == 1) {
+            if (!read_at(obj, *at + 8, h + 8, 8) || be32(h + 8))
+                return 0;
+            size = be32(h + 12);
+            head = 16;
+        } else if (!size) {
+            size = *end - *at;
+        }
+        if (size < head || size > *end - *at)
+            return 0;
+        if (be32(h + 4) == type) {
+            *end = *at + size;
+            *at += head;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* The next field of iTunSMPB's text: hexadecimal, at most 32 bits. */
+static int hex(const unsigned char *s, u32 n, u32 *i, u32 *out)
+{
+    u32 v = 0, d = 0, c;
+    while (*i < n && s[*i] == ' ')
+        (*i)++;
+    for (; *i < n && s[*i] != ' ' && s[*i]; (*i)++, d++) {
+        c = s[*i];
+        c = c >= '0' && c <= '9' ? c - '0' : (c | 0x20) >= 'a' && (c | 0x20) <= 'f' ? (c | 0x20) - 'a' + 10 : 16;
+        if (c > 15 || v >> 28)
+            return 0;
+        v = v << 4 | c;
+    }
+    *out = v;
+    return d > 0;
+}
+
+/* iTunSMPB, in moov/udta/meta/ilst/----: its text's second, third and fourth fields are the delay, the padding and
+ * the count. Reads through the engine's file reader, just opened, and seeks it back to the start. */
+static int itunsmpb(u32 obj, u32 *delay, u32 *count)
+{
+    u32 at = 0, end = 0xffffffffu, ok = 0, i = 0, skip, pad, len;
+    if (atom(obj, FOURCC('m', 'o', 'o', 'v'), &at, &end) && atom(obj, FOURCC('u', 'd', 't', 'a'), &at, &end) &&
+        atom(obj, FOURCC('m', 'e', 't', 'a'), &at, &end) && (at += 4) &&
+        atom(obj, FOURCC('i', 'l', 's', 't'), &at, &end)) {
+        for (u32 n = 0; n < 32 && !ok; n++) {
+            u32 item = at, item_end = end, name = 0, name_end, data, data_end;
+            if (!atom(obj, FOURCC('-', '-', '-', '-'), &item, &item_end))
+                break;
+            at = item_end;
+            name = item, name_end = item_end, data = item, data_end = item_end;
+            if (!atom(obj, FOURCC('n', 'a', 'm', 'e'), &name, &name_end) || name_end - name != 12 ||
+                !read_at(obj, name, b, 12) || be32(b + 4) != FOURCC('i', 'T', 'u', 'n') ||
+                be32(b + 8) != FOURCC('S', 'M', 'P', 'B') || !atom(obj, FOURCC('d', 'a', 't', 'a'), &data, &data_end) ||
+                data_end - data <= 8)
+                continue;
+            len = data_end - data - 8 < sizeof b ? data_end - data - 8 : sizeof b;
+            ok = read_at(obj, data + 8, b, len) && hex(b, len, &i, &skip) && hex(b, len, &i, delay) &&
+                 hex(b, len, &i, &pad) && hex(b, len, &i, count);
+        }
+    }
+    reader(obj, SEEK, 0, 0);
+    return ok && *count;
+}
+
+/* The AAC decoder's open has opened the engine's file reader: r5 the decoder. Its delay and count come from the
+ * database if it has them, else from iTunSMPB. */
+void on_aac_open(rainbos_u32 *r)
+{
+    u32 delay, count;
+    S.open_count = 0;
+    if (!S.on || starts_within(r[5]))
+        return;
+    if (!database_timing(&delay, &count) && !itunsmpb(word(r[5] + DECODER_READER), &delay, &count))
+        return;
+    if (delay < AAC_SKIPPED)
+        return;
+    S.open_lead = delay - AAC_SKIPPED;
+    S.open_count = count;
 }
 
 static unsigned value(void)

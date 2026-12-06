@@ -19,12 +19,18 @@ than its index, as 32 bits across the two channels, so a recording shows exactly
 - next, seek, pause: Next and Play pressed in stock's end-of-file drain, the last 200 ms of the first track, and a
   held Next let go there, with Gapless on and on the core with no extension. Each plays the same source frames in
   the same order as the core does.
+- mp3-on, mp3-db, aac-on: a two-tone signal split the same way, as MP3 with LAME tags, MP3 without them but with the
+  timing in the database, and AAC with iTunSMPB, with Gapless on. Each plays the signal frame for frame within the
+  codec's own error, with nothing between the tracks.
+- mp3-off, mp3-core, aac-off, aac-core: the same MP3 and AAC albums with Gapless off play what the core plays.
 
 Needs what core/test_e2e.py needs, found the same way by core/paths.py, and ticket 0049's probe, which builds the
-album: `cd research/0049-gapless/probe && cargo build --release`, or name it with RAINBOW_GAPLESS_PROBE.
+albums: `cd research/0049-gapless/probe && cargo build --release`, or name it with RAINBOW_GAPLESS_PROBE; and `lame`
+and macOS's `afconvert` for the lossy albums.
 Everything it writes goes under build/gapless.
 """
 
+import math
 import os
 import shutil
 import struct
@@ -48,6 +54,15 @@ TRACKS = (44417, 30011, 52000, 40000)
 TOTAL = sum(TRACKS)
 STARTS = [sum(TRACKS[:k]) for k in range(len(TRACKS))]
 WAV_SLOT = 1152
+# The lossy albums split the same lengths, encoded at high rates so that the codecs reconstruct the signal closely:
+# MP3 at 320 kb/s, AAC at 256 kb/s. Their recordings are compared with the signal frame for frame in windows of 1,024
+# frames, as an RMS difference. The codecs' own error is largest where a track starts: up to about 210 in the first
+# window of the second AAC track, decoded by ffmpeg as by Apple's decoder, and under 60 elsewhere. A single frame
+# missing or played twice leaves a difference of about 890 in every window after it (sqrt(sum(2 a^2 sin^2(pi f /
+# 44,100))) for the two tones), and a gap or a fade far more, so the tolerance sits between the two.
+LOSSY_TOTAL = TOTAL
+LOSSY_WINDOW = 1024
+LOSSY_TOLERANCE = 300
 SCREEN = range(128)
 # Settings' fifth row, where Gapless shows highlighted after Repeat, and the part of it that holds the value.
 ROW = range(96, 112)
@@ -90,10 +105,68 @@ PAUSE = play("wait 900ms\npress play\nwait 1s\npress play\nwait 7s\n")
 
 
 def split_wav(frames):
-    data = b"".join(struct.pack("<HH", (n + 1) >> 16, (n + 1) & 0xFFFF) for n in frames)
+    return wav(b"".join(struct.pack("<HH", (n + 1) >> 16, (n + 1) & 0xFFFF) for n in frames))
+
+
+def wav(data):
     fmt = struct.pack("<HHIIHH", 1, 2, RATE, RATE * 4, 4, 16)
     body = b"WAVE" + b"fmt " + struct.pack("<I", 16) + fmt + b"data" + struct.pack("<I", len(data)) + data
     return b"RIFF" + struct.pack("<I", len(body)) + body
+
+
+# The lossy albums: two tones, 440 Hz and 1,013 Hz, at a quarter of full scale each, the same in both channels. Frame
+# k of the album is tone(k), so a recording shows how late each frame plays. The two tones together repeat only every
+# 44,100 frames, so a slip of any length short of a second changes the signal.
+TONES = ((440, 8000), (1013, 8000))
+
+
+def tone(k):
+    return round(sum(a * math.sin(2 * math.pi * f * k / RATE) for f, a in TONES))
+
+
+def tone_wav(frames):
+    return wav(b"".join(struct.pack("<hh", tone(k), tone(k)) for k in frames))
+
+
+def lame_timing(mp3):
+    """The encoder delay, padding and MPEG frame count from an MP3's LAME tag, read here independently of Gapless."""
+    data = mp3.read_bytes()
+    at = data.index(b"Info")
+    flags = struct.unpack(">I", data[at + 4:at + 8])[0]
+    frames = struct.unpack(">I", data[at + 8:at + 12])[0]
+    lame = at + 8 + 4 * bool(flags & 1) + 4 * bool(flags & 2) + 100 * bool(flags & 4) + 4 * bool(flags & 8)
+    b = data[lame + 21:lame + 24]
+    return b[0] << 4 | b[1] >> 4, (b[1] & 15) << 8 | b[2], frames
+
+
+def left(path):
+    data = path.read_bytes()
+    at = data.index(b"data") + 8
+    return [s for s, _ in struct.iter_unpack("<hh", data[at:at + (len(data) - at) // 4 * 4])]
+
+
+def lag(played):
+    """Where frame 0 of the album plays in a recording of the lossy album: the best fit of the first track."""
+    first = next(i for i, s in enumerate(played) if abs(s) > 1000)
+    window = range(4096, 8192, 3)
+    return min(range(max(0, first - 2400), first + 64),
+               key=lambda L: sum((played[L + k] - tone(k)) ** 2 for k in window))
+
+
+def slips(played, start):
+    """The album's audio from `start`, window by window: each window's RMS difference from the signal frame for
+    frame. A window with a gap, a fade, or frames missing or played twice before it differs by far more than the
+    codec's own error."""
+    out = []
+    for w in [*range(0, LOSSY_TOTAL - LOSSY_WINDOW, LOSSY_WINDOW), LOSSY_TOTAL - LOSSY_WINDOW]:
+        e = sum((played[start + k] - tone(k)) ** 2 for k in range(w, w + LOSSY_WINDOW))
+        out.append(round(math.sqrt(e / LOSSY_WINDOW)))
+    return out
+
+
+def sounds(played):
+    """A recording without its silence: every frame that is not exactly zero, in order."""
+    return [s for s in played if s]
 
 
 def recording(path):
@@ -177,6 +250,30 @@ def build_albums():
     run(PROBE, "mkimg", "--kind", "wav", "--files", whole, "--out", WORK / "whole.img")
 
 
+def build_lossy_albums():
+    """The two-tone album as MP3 with LAME tags, as MP3 without them but with the timing in the database, and as AAC
+    from Apple's encoder with iTunSMPB, each with Gapless on its volume and the tagged ones also without."""
+    media = WORK / "media"
+    ext = f"RainbOS/ext/gapless.rbx={WORK / 'gapless.rbx'}"
+    mp3, bare, m4a, timing = [], [], [], []
+    for k, (start, n) in enumerate(zip(STARTS, TRACKS), 1):
+        w = media / f"tone{k}.wav"
+        w.write_bytes(tone_wav(range(start, start + n)))
+        for args, out, files in (([], f"tone{k}.mp3", mp3), (["-t"], f"bare{k}.mp3", bare)):
+            run("lame", "--quiet", "-b", "320", *args, w, media / out)
+            files.append(str(media / out))
+        run("afconvert", "-f", "m4af", "-d", "aac", "-b", "256000", w, media / f"tone{k}.m4a")
+        m4a.append(str(media / f"tone{k}.m4a"))
+        delay, padding, _ = lame_timing(media / f"tone{k}.mp3")
+        timing.append(f"{delay}:{n}:{padding}")
+    frames = ",".join(map(str, TRACKS))
+    for kind, files, name, extra in (("mp3", mp3, "mp3", ["--add", ext]), ("mp3", mp3, "mp3-plain", []),
+                                     ("mp3", bare, "mp3-db", ["--add", ext, "--timing", ",".join(timing)]),
+                                     ("m4a", m4a, "m4a", ["--add", ext]), ("m4a", m4a, "m4a-plain", [])):
+        run(PROBE, "mkimg", "--kind", kind, "--files", ",".join(files), "--frames", frames, *extra,
+            "--out", WORK / f"album-{name}.img")
+
+
 def emulate(area, runs):
     """Boots each run at once, name: (firmware, disk, script), firmware "area" or "stock". Returns each run's log
     and the load.txt it left."""
@@ -207,6 +304,9 @@ class GaplessInEmulator(unittest.TestCase):
     def setUpClass(cls):
         cls.area = build_area()
         build_albums()
+        build_lossy_albums()
+        on = BOOT + TO_SETTING + TOGGLE + TO_SONGS + play()
+        off = BOOT + TO_SONGS_FROM_BOOT + play()
         cls.logs, cls.loads = emulate(cls.area, {
             "on": ("area", "album.img", BOOT + TO_SETTING + "screenshot off.png\n" + TOGGLE + "screenshot on.png\n"
                    + TO_SONGS + play()),
@@ -215,6 +315,13 @@ class GaplessInEmulator(unittest.TestCase):
             "stock": ("stock", "plain.img", BOOT + TO_SONGS_FROM_BOOT + play()),
             "eq-on": ("area", "album.img", BOOT + TO_EQ_WITH_GAPLESS + "screenshot eq.png\n" + TO_SONGS + play()),
             "eq-whole": ("area", "whole.img", BOOT + TO_EQ + "screenshot eq.png\n" + TO_SONGS + play()),
+            "mp3-on": ("area", "album-mp3.img", on),
+            "mp3-db": ("area", "album-mp3-db.img", on),
+            "aac-on": ("area", "album-m4a.img", on),
+            "mp3-off": ("area", "album-mp3.img", off),
+            "mp3-core": ("area", "album-mp3-plain.img", off),
+            "aac-off": ("area", "album-m4a.img", off),
+            "aac-core": ("area", "album-m4a-plain.img", off),
         })
         # The on run leaves Gapless On on its disk, so these runs open Songs as the core's runs do, at the same time.
         logs, loads = emulate(cls.area, {
@@ -277,6 +384,20 @@ class GaplessInEmulator(unittest.TestCase):
             gaps = [s[1] for s in spans(self.played(name)) if s[0] == "gap"]
             self.assertEqual(len(gaps), len(TRACKS) - 1, name)
             self.assertTrue(all(g > 0 for g in gaps), (name, gaps))
+
+    def test_with_gapless_on_mp3_and_aac_play_every_frame_once_in_order_with_nothing_between_the_tracks(self):
+        # MP3 from LAME's tag, MP3 from the database's timing words, AAC from iTunSMPB.
+        for name in ("mp3-on", "mp3-db", "aac-on"):
+            with self.subTest(name):
+                played = left(WORK / name / "album.wav")
+                errors = slips(played, lag(played))
+                self.assertLessEqual(max(errors), LOSSY_TOLERANCE, errors)
+
+    def test_with_gapless_off_mp3_and_aac_play_as_the_core(self):
+        for codec in ("mp3", "aac"):
+            with self.subTest(codec):
+                self.assertEqual(sounds(left(WORK / f"{codec}-off" / "album.wav")),
+                                 sounds(left(WORK / f"{codec}-core" / "album.wav")))
 
     def test_next_a_held_next_and_pause_near_a_join_play_what_they_play_without_gapless(self):
         for action in ("next", "seek", "pause"):
