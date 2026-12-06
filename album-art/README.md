@@ -114,21 +114,42 @@ Three hooks, sites in `sdk/apple.ld`:
 
 ## Update Album Art
 
-A Settings item after Contrast. Choosing it opens a list titled Album Art whose first row shows the progress,
-"Album 3 of 6", and then the end, "Done", and whose other rows count the albums added ("Added 9"), found without
-art ("No art 1") and skipped because their picture could not be read ("Could not read 2"). Nothing runs at any
-other time. Menu stops it and keeps the albums it finished. The work is in [`update.c`](update.c), the decoders in
+A Settings item after Contrast. Choosing it opens a screen titled Album Art that shows the progress, "Album 3 of 6",
+and then says what happened in sentences, each starting a line: "Found 12 new albums. Added art for 9. 1 has no art.
+Could not read 2.", naming only the counts that are not 0, or, when every album already has an entry, "Every album is
+already checked. 16 have art. 12 have none." from covers.bin's header (ticket 0111). Nothing on it is a row: nothing
+is highlighted, and Select and the wheel do nothing. Nothing runs at any other time. Menu stops it and keeps the albums it finished. The work is in [`update.c`](update.c), the decoders in
 [`jpeg.c`](jpeg.c) and [`png.c`](png.c).
 
 **In slices.** The work runs from the interface task's event loop, hooked at `site_event`, `0x7cdf0`, the
 instruction after the core's own event hook. At the menus the loop gets an event about four times a second. Each
-event gets a slice of about 100 ms, then the rows it changed are redrawn, so the screen moves on and Menu is
+event gets a slice of about 100 ms, then the text is drawn again if it changed, so the screen moves on and Menu is
 honoured within a slice. Every step keeps its state in static variables and picks up where the last slice stopped;
 the JPEG decoder stops between MCUs, the PNG decoder between rows. In the emulator the slices take about 55 % of the time while a large cover decodes.
 
+**The screen.** It is a copy of Apple's About screen, which is a title over a scroll view of text lines with no rows
+to choose. Apple builds every screen at boot from the `View` resources under the screen container, View `0x250d`,
+and pushes one by its ID, so `update_init` adds Views through the core's `replace_resource` (API 1.5): `0x6101`,
+About's screen `0x2630` with its scroll view `0x2632` swapped for `0x6102`; `0x6102`, that scroll view with its
+content `-0xe4` swapped for `0x6103`; `0x6103`, the first part of `-0xe4` alone, About's text `0x2633`, swapped for
+`0x6100`; and `0x6100`, six lines of text the width of the screen, each made as About's first line, the iPod's name,
+is made (element class `0x1580`, string from commander `0x3300`), but left-aligned (style `0x2576`) as its labels
+are. The container gets one more entry, a copy of About's naming `0x6101`. Choosing the item does what About's
+action, bytecode `0x76e`, does: it sets the title (`0x1ba10`, `0x1b848`) and an on-enter handler, which pushes the
+screen (`0x74a`) and calls the list's member `0x98` (`0x1b9d0`) with the text's View, as About's `0x76f` does with
+`0x2633`. It saves Play/Pause, Menu and Select on Settings with `0x1b9e0`, as the core's lists do, binds Menu to a
+function that stops the run and goes back (`0x744`), and binds Select to one that does nothing, so Settings' handler
+does not run under it. Each line's string is a registered string ID whose text is a buffer the extension rewrites;
+the browse object does not know the ID and Apple's resource lookup answers with the line, and telling the browse
+object the string changed, its vtable word `+0x48` with `'Str '`, draws the line again. Lines wrap at spaces by an
+estimate of each character's width in Apple's font, as measured on the screen, since Apple ends a line that does
+not fit with an ellipsis. The screen shows About's scroll bar, drawn as About's is; with the text fitting the screen
+the wheel moves nothing. A way out other than Menu, Play/Pause's Now Playing for one, leaves the run going until it
+ends. If any of Apple's Views is not as stock, the item is not added and `load.txt` says so.
+
 **Looking.** It reads `iPod_Control\iTunes\iTunesDB` through Apple's file layer and keeps each album and artist pair
-whose key covers.bin lacks, with the first three of its tracks, up to 128 albums a run; past that it says "Done; run
-again". Tracks with no album are left out, as the installer leaves them.
+whose key covers.bin lacks, with the first three of its tracks, up to 128 albums a run; past that it says "Run
+again for more." Tracks with no album are left out, as the installer leaves them.
 
 **Making.** For each album it opens a track and finds its picture: in an ID3v2.2 to 2.4 tag the front cover, else
 the first picture, from `APIC` or `PIC`; in an MP4 file `moov/udta/meta/ilst/covr/data`. A track without a picture
@@ -225,6 +246,10 @@ the 256-pixel RGBA PNG's 32 KiB window and 2,048-byte row were the most it borro
 |---|---:|---:|---:|---:|
 | JPEG only (ticket 0089) | 24,420 | 14,476 | 39,104 | 2,067,280 |
 | JPEG and PNG (ticket 0090) | 29,924 | 14,580 | 44,712 | 2,061,684 |
+| The screen of text (ticket 0111) | 33,752 | 22,776 | 56,788 | 2,046,628 |
+
+The screen of text (ticket 0111) adds 8,196 bytes of `.bss`, 6,800 of them the copy of Apple's screen container,
+and Apple builds the extra screen at boot.
 
 The free heap is on the update test's library with its eleven late albums, after choosing English; without the
 extension it is 1,844,824, so Apple's read-ahead cache still gives up the same one block and the extra 5,600 bytes
@@ -272,7 +297,10 @@ before they arrived. Before: Late Cover 1's song shows the placeholder. Update: 
 Art with screenshots every 500 ms, then plays Late Cover 1's song, which shows the art made from its PNG pixel for
 pixel. Nothing: the same on a disk whose `covers.bin` the installer made with the late
 albums. Stop: presses Menu 700 ms in, while the 1,400-pixel cover decodes. Again: the next boot of the update run's
-disk runs it once more. The test checks the progress rows move on and the result stays; that `covers.bin` is whole,
+disk runs it once more. The test checks the progress moves on and the result stays; that the result says in
+sentences what was added, what has no art and what could not be read, or, with nothing new, that every album is
+already checked with covers.bin's counts, as `load.txt` logs what the screen says; that no line of the result is a
+black highlight bar and Select and a turn of the wheel leave the screen as it was; that `covers.bin` is whole,
 sorted, keeps every old entry and picture, adds nine pictures and the late album's "no art", and skips the
 progressive JPEG and the interlaced PNG, logged with why; that every PNG is decoded at its scale; that each new picture's 8 x 8 block means are within 8 greys on
 average and 24 at most of the installer's picture of the same file; that Menu keeps the two finished albums and

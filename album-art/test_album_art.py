@@ -28,7 +28,7 @@ eleven late albums whose songs carry covers made by testlib: PNGs of every colou
 filter and every kind of deflate block, one wider than 768 pixels; a 300- and a 1,400-pixel baseline JPEG and a
 500-pixel one in MP4 songs; and a progressive JPEG and an interlaced PNG, which it skips. Five runs: before, Late
 Cover 1's song with the placeholder; update, Update Album Art from Settings with screenshots of its progress and
-result, then Late Cover 1's song with its new art, made from a PNG; nothing, the same on a disk with nothing to make;
+result, of the result after Select and a turn of the wheel, which leave it as it is (ticket 0111), then Late Cover 1's song with its new art, made from a PNG; nothing, the same on a disk with nothing to make;
 stop, Menu while the 1,400-pixel cover decodes; again, the next boot of the update run's disk. It compares the new
 pictures with what the installer makes of the same files, within a
 tolerance, and prints the time per album. From the core's report it checks that the heap the extension holds and the
@@ -357,8 +357,10 @@ ART, SKIPPED_COVERS = (1, 2, 3, 5, 6, 7, 8, 9, 10), (4, 11)
 # How close the player's picture must be to the installer's for the same file: they dither the same luminance at
 # different scales, so they are compared as the means of 8 x 8 blocks of greys, 0 to 255.
 BLOCK, MEAN_TOLERANCE, MAX_TOLERANCE = 8, 8, 24
-# The list's rows: 18 pixels each from y 20, the text left of the arrow.
+# The screen's lines: 18 pixels each from y 20, the text left of the arrow a list row has.
 LIST_ROW_TOP, LIST_ROW_HEIGHT, LIST_TEXT = 20, 18, range(0, 140)
+# A list's highlight is a black bar the width of the screen; text never darkens this much of a line of pixels.
+HIGHLIGHT_PIXELS = 120
 
 # Music, Playlists, Rainbow Test and its first song, Late Cover 1's, paused at once.
 PLAY_FIRST = "press select\nwait 1s\n" * 3 + "press select\nwait 300ms\npress play\nwait 1s\n"
@@ -377,7 +379,8 @@ BEFORE_SCRIPT = ENGLISH + PLAY_FIRST + "screenshot before-1.png\n"
 UPDATE_SCRIPT = (
     ENGLISH + "probe heap\n" + TO_ITEM + "press select\n"
     + "".join(f"wait 500ms\nscreenshot progress-{i:02}.png\n" for i in range(1, PROGRESS_SHOTS + 1))
-    + "wait 4s\nscreenshot result.png\npress menu\nwait 1s\npress menu\nwait 1s\nprobe heap\n"
+    + "wait 4s\nscreenshot result.png\npress select\nwait 1s\nscreenshot result-select.png\nturn 3\nwait 500ms\n"
+    + "screenshot result-turn.png\npress menu\nwait 1s\npress menu\nwait 1s\nprobe heap\n"
     + "turn -40\nwait 300ms\n" + PLAY_FIRST + "screenshot after-1.png\n"
     + "wait 10s\n")
 # When Update Album Art is chosen and when its result shows, in ms after reset, from the waits before them.
@@ -460,7 +463,8 @@ class UpdateAlbumArtInEmulator(unittest.TestCase):
         run(TESTLIB, "export", UPDATE / "late-library.img", late_volume)
         run(INSTALLER, "covers", "--volume", late_volume)
         installer_bin = late_volume / "RainbOS/art/covers.bin"
-        cls.installer = covers(installer_bin.read_bytes())
+        cls.installer_bin = installer_bin.read_bytes()
+        cls.installer = covers(cls.installer_bin)
         run(TESTLIB, *late, *ext, "--add", f"RainbOS/art/covers.bin={installer_bin}", "--out",
             UPDATE / "disk-nothing.img")
 
@@ -591,9 +595,34 @@ class UpdateAlbumArtInEmulator(unittest.TestCase):
         running = {st for st in statuses if st != tuple(self.list_row(result, 0))}
         self.assertGreaterEqual(len(running), 2, "at least two albums' progress")
         self.assertEqual(progress[-1], result)
-        self.assertNotEqual(self.list_row(result, 0), self.list_row(nothing, 0), "Done, not No new albums")
-        for r in (1, 2, 3):
-            self.assertNotEqual(self.list_row(result, r), self.list_row(nothing, r))
+        self.assertNotEqual(result, nothing)
+
+    def shows(self, name):
+        """The sentences the run's screen showed at the end, as the extension logs them."""
+        m = re.findall(r"(?m)^album-art: the screen says: (.*)$", self.loads[name])
+        self.assertTrue(m, name)
+        return m[-1]
+
+    def test_the_result_says_in_sentences_what_was_added_what_has_no_art_and_what_could_not_be_read(self):
+        self.assertEqual(self.shows("update"),
+                         "Found 12 new albums. Added art for 9. 1 has no art. Could not read 2.")
+        self.assertEqual(self.shows("again"), "Found 2 new albums. Could not read 2.")
+
+    def test_with_every_album_checked_the_result_says_so_and_counts_the_art(self):
+        entries, pictures = u32(self.installer_bin, 12), u32(self.installer_bin, 20)
+        self.assertTrue(pictures and entries - pictures)
+        self.assertEqual(self.shows("nothing"),
+                         f"Every album is already checked. {pictures} have art. {entries - pictures} have none.")
+
+    def test_no_line_of_the_result_is_highlighted_or_moves_with_select_or_the_wheel(self):
+        for name in ("update", "nothing"):
+            with self.subTest(run=name):
+                result = self.shot(name, "result.png")
+                for y in range(LIST_ROW_TOP, len(result)):
+                    self.assertLess(sum(1 for g in result[y] if g < 128), HIGHLIGHT_PIXELS, f"a bar at y {y}")
+                self.assertTrue(any(g < 128 for row in result[LIST_ROW_TOP:] for g in row), "text shows")
+                self.assertEqual(self.shot(name, "result-select.png"), result, "Select")
+                self.assertEqual(self.shot(name, "result-turn.png"), result, "the wheel")
 
     def test_menu_stops_the_run_and_keeps_the_finished_albums(self):
         load = self.loads["stop"]
@@ -611,10 +640,7 @@ class UpdateAlbumArtInEmulator(unittest.TestCase):
         load = self.loads["again"]
         self.assertNotIn(LATE_ALBUM, load)
         self.assertIn("album-art: Update Album Art: 0 added, 0 without art, 2 skipped, of 2 new albums;", load)
-        again, nothing = self.shot("again", "again.png"), self.shot("nothing", "result.png")
-        self.assertEqual(self.list_row(again, 1), self.list_row(nothing, 1), "Added 0")
-        self.assertEqual(self.list_row(again, 2), self.list_row(nothing, 2), "No art 0")
-        self.assertNotEqual(self.list_row(again, 3), self.list_row(nothing, 3), "Skipped 2")
+        self.assertNotEqual(self.shot("again", "again.png"), self.shot("nothing", "result.png"))
 
     def test_with_nothing_new_the_run_writes_nothing(self):
         self.assertIn("album-art: Update Album Art: 0 added, 0 without art, 0 skipped, of 0 new albums;",

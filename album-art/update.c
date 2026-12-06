@@ -1,7 +1,8 @@
 /* Update Album Art: a Settings item that makes the art for albums synced since covers.bin was written, on the
  * player, while the person waits on its screen. Ticket 0089.
  *
- * Choosing it opens a list that shows the progress and then the result. Nothing runs at any other time. The work
+ * Choosing it opens a screen of text that shows the progress and then the result in sentences (ticket 0111). Nothing
+ * runs at any other time. The work
  * runs in slices of about SLICE_US from the interface task's event loop, so the screen keeps updating and Menu is
  * honoured between them:
  *
@@ -72,10 +73,9 @@ static const char *skip_reason;
 static u32 added, without_art, skipped;
 static u32 run_start, album_start, album_work, slice_mark;
 
-static unsigned rows_dirty;
+static unsigned text_dirty;
 /* A slice is running; Menu during one, from a wait inside Apple's file layer, asks it to stop. */
 static int busy, stop_asked;
-static char rows[4][28];
 static char album_name[44];
 static char line[160];
 
@@ -127,20 +127,90 @@ COLD static void say(const char *f, ...)
     rb->log(line);
 }
 
-COLD static void row(u32 r, const char *f, ...)
+/* What the screen says: sentences, each starting a line, wrapped at spaces to fit LINE_PIXELS; Apple ends a line
+ * that does not fit, from 7 pixels in, with an ellipsis at about 134 pixels. LINES of them fill the screen under the
+ * title. */
+#define LINES 6
+#define LINE_PIXELS 132
+#define LINE_BYTES 32
+static char text[160];
+static u32 text_used;
+static char lines[LINES][LINE_BYTES];
+
+/* How far a character moves the pen in Apple's bold list font, as measured on the screen, or a little more. */
+static u32 char_pixels(char c)
+{
+    switch (c) {
+    case ' ': case '.': case ',': case '\'': case '!': case ':': case ';': case 'i': case 'l': case '|':
+        return 4;
+    case 'm': case 'w': case 'M': case 'W':
+        return 12;
+    default:
+        return 8;
+    }
+}
+
+/* Starts what the screen says again, with one sentence. */
+COLD static void status(const char *f, ...)
 {
     va_list ap;
     va_start(ap, f);
-    vformat(rows[r], sizeof rows[r], f, ap);
+    vformat(text, sizeof text, f, ap);
     va_end(ap);
-    rows_dirty |= 1u << r;
+    text_used = 0;
+    while (text[text_used])
+        text_used++;
+    text_dirty = 1;
 }
 
-COLD static void show_counts(void)
+/* Adds a sentence to what the screen says. */
+COLD static void also(const char *f, ...)
 {
-    row(1, "Added %u", added);
-    row(2, "No art %u", without_art);
-    row(3, "Could not read %u", skipped);
+    va_list ap;
+    if (text_used + 2 >= sizeof text)
+        return;
+    text[text_used++] = ' ';
+    va_start(ap, f);
+    vformat(text + text_used, sizeof text - text_used, f, ap);
+    va_end(ap);
+    while (text[text_used])
+        text_used++;
+    text_dirty = 1;
+}
+
+/* Lays the text out in lines: a sentence starts a line, and a word that does not fit starts the next. */
+COLD static void wrap(void)
+{
+    u32 n = 0, len = 0, pixels = 0;
+    const char *t = text;
+    for (u32 i = 0; i < LINES; i++)
+        lines[i][0] = 0;
+    while (*t && n < LINES) {
+        u32 word = 0, wide = 0;
+        while (t[word] && t[word] != ' ')
+            wide += char_pixels(t[word++]);
+        int sentence_ends = word && t[word - 1] == '.';
+        if (len && pixels + char_pixels(' ') + wide > LINE_PIXELS) {
+            if (++n == LINES)
+                break;
+            len = pixels = 0;
+        }
+        if (len) {
+            lines[n][len++] = ' ';
+            pixels += char_pixels(' ');
+        }
+        for (u32 k = 0; k < word && len + 1 < LINE_BYTES; k++)
+            lines[n][len++] = t[k];
+        lines[n][len] = 0;
+        pixels += wide;
+        t += word;
+        while (*t == ' ')
+            t++;
+        if (sentence_ends && *t) {
+            n++;
+            len = pixels = 0;
+        }
+    }
 }
 
 /* UTF-16LE units to UTF-8, cut to fit. */
@@ -533,7 +603,6 @@ COLD static void album_done(u32 result)
         skipped++;
         say("album-art: %s: skipped, %s", album_name, skip_reason ? skip_reason : "a picture it cannot read");
     }
-    show_counts();
     current++;
     tried = 0;
     album_begun = 0;
@@ -555,7 +624,7 @@ COLD static void start_album(void)
     album_begun = 1;
     album_start = slice_mark = NOW_US();
     album_work = 0;
-    row(0, "Album %u of %u", current + 1, nalbums);
+    status("Album %u of %u", current + 1, nalbums);
 }
 
 static void finish(void);
@@ -619,7 +688,7 @@ COLD static void look_some(u32 until)
         if (db_fd < 0 || find_tracks()) {
             say("album-art: could not read the iTunesDB, error %u", db_fd < 0 ? (u32)-db_fd : 0);
             finish();
-            row(0, "No music database");
+            status("Could not read the music database.");
             return;
         }
     }
@@ -639,13 +708,13 @@ COLD static void look_some(u32 until)
     if (scratch_fd < 0) {
         rb->log("album-art: could not write RainbOS\\art\\update.tmp");
         finish();
-        row(0, "Cannot write the art");
+        status("Could not write the art.");
         return;
     }
     state = MAKING;
     current = tried = 0;
     album_begun = 0;
-    row(0, "Album 1 of %u", nalbums);
+    status("Album 1 of %u", nalbums);
 }
 
 /* ---- writing covers.bin --------------------------------------------------------------------------------------- */
@@ -806,20 +875,241 @@ COLD static void finish(void)
         added, without_art, skipped, nalbums, more_left ? " and more" : "", udiv(now - run_start, 1000),
         wrote ? ", covers.bin written in " : failed ? ", covers.bin NOT written" : "", wrote ? udiv(now - start, 1000) : 0,
         wrote ? " ms" : "");
-    if (failed)
-        row(0, "Could not write the art");
-    else if (!nalbums)
-        row(0, "No new albums");
-    else
-        row(0, more_left ? "Done; run again" : "Done");
-    show_counts();
+    if (failed) {
+        status("Could not write the art.");
+    } else if (!nalbums) {
+        /* Every album has an entry, with art or without; covers.bin's header counts them. */
+        u32 none = covers_entries - covers_pictures;
+        status("Every album is already checked.");
+        also(covers_pictures == 1 ? "1 has art." : "%u have art.", covers_pictures);
+        also(none == 1 ? "1 has none." : "%u have none.", none);
+    } else {
+        status(nalbums == 1 ? "Found 1 new album." : "Found %u new albums.", nalbums);
+        if (added)
+            also("Added art for %u.", added);
+        if (without_art)
+            also(without_art == 1 ? "1 has no art." : "%u have no art.", without_art);
+        if (skipped)
+            also("Could not read %u.", skipped);
+        if (more_left)
+            also("Run again for more.");
+    }
+    say("album-art: the screen says: %s", text);
 }
 
-/* ---- the list and the event loop ------------------------------------------------------------------------------ */
+/* ---- the screen and the event loop ---------------------------------------------------------------------------- */
 
-static const char *row_text(unsigned row)
+/* The screen is a copy of Apple's About screen, a title over a scroll view of text with no rows to choose, with text
+ * of its own. Apple builds every screen at boot from the View resources under the screen container, View 0x250d,
+ * and pushes one by its ID, so update_init adds four Views through the core's replace_resource:
+ *
+ * - SCREEN_VIEW, About's screen 0x2630 with its scroll view 0x2632 swapped for MODEL_VIEW;
+ * - MODEL_VIEW, 0x2632 with its content -0xe4 swapped for CONTENT_VIEW;
+ * - CONTENT_VIEW, -0xe4's first part, About's text 0x2633, alone and swapped for TEXT_VIEW, LINES lines high;
+ * - TEXT_VIEW, LINES lines of text the width of the screen, each made as About's first line, the iPod's name, is
+ *   made, but left-aligned as its labels are;
+ *
+ * and gives the container one more screen, SCREEN_VIEW, made as About's entry. Choosing the item does what About's
+ * action, bytecode 0x76e, does: it sets the title and an on-enter handler, which pushes the screen, as About's
+ * 0x76f does. Each line asks the browse object, commander 0x3300, for its string, a registered string ID; the browse
+ * object does not know it and Apple's resource lookup answers with the line. Telling the browse object the string
+ * changed, its vtable word +0x48, draws the line again. */
+extern int apple_find_global(u32 scope, u32 tagged_id, u32 *slot);
+extern int apple_call(u32 scope, u32 function, u32 nargs, u32 *argv, u32 *result);
+extern void apple_store_ref(u32 *slot, u32 value);
+extern void apple_title_save(u32 controller, u32 element);
+extern void apple_title(u32 controller, u32 element, u32 string_id, u32 provider);
+extern void apple_on_enter(u32 controller, u32 handler);
+extern void apple_on_key(u32 controller, u32 group, u32 code, u32 handler);
+extern void apple_on_return(u32 controller, u32 handler);
+extern void apple_clear_key(u32 controller, u32 group, u32 code);
+extern void apple_list_header(u32 list, u32 view);
+extern u32 apple_resource(u32 type, int id);
+
+#define SCOPE (*(volatile u32 *)0x1041bab4)
+#define NIL 0x80000001u
+#define NATIVE_OBJECT 0x2c
+#define FUNCTION_CODE 0x34
+#define TAG_INT(n) ((((u32)(n)) << 1) | 1)
+#define G_CONTROLLER 0x99d
+#define G_LIST 0x99e
+#define G_BROWSE 0x9ad
+#define F_PUSH 0x74a
+#define F_BACK 0x744
+#define F_DEFAULT_KEYS 0x79e
+#define TITLE_ELEMENT 0x261f
+#define TITLE_PROVIDER 0x80
+#define HEADER_VIEW 0x261d
+#define BROWSE_ID 0x3300
+#define BROWSE_CHANGED 0x48
+#define TYPE_STR 0x53747220u  /* 'Str ' */
+#define TYPE_VIEW 0x56696577u /* 'View' */
+
+/* Apple's Views, and the kinds of the elements that name the parts swapped. */
+#define CONTAINER 0x250d
+#define ABOUT_SCREEN 0x2630
+#define ABOUT_MODEL 0x2632
+#define ABOUT_CONTENT (-0xe4)
+#define ABOUT_TEXT 0x2633
+#define KIND_REFERENCE 0x1100
+#define KIND_SCROLL_HOLDER 0x1180
+#define KIND_SCROLL 0x3b80
+/* IDs no resource has; Long Names adds 0x6000 to 0x6006. */
+#define TEXT_VIEW 0x6100
+#define SCREEN_VIEW 0x6101
+#define MODEL_VIEW 0x6102
+#define CONTENT_VIEW 0x6103
+#define LINE_HEIGHT 18
+
+/* A View is its count of elements, then each element and a word after it. An element starts with its size in
+ * bytes, its kind and a type, and the ID it names; then come its frame and the rest. */
+#define EL_SIZE 0
+#define EL_KIND 1
+#define EL_ID 3
+/* A reference's frame: its height as an anchor and a value. */
+#define EL_HEIGHT 15
+
+/* A text element, class 0x1580, as About's first line in View 0x2633: its string from a commander, its frame as
+ * four constraints of an anchor and a value (the top, at the parent's or under the line above; 6 from the parent's
+ * left; 18 high; 7 from its right), then a static string and the style, 0x2576 for left-aligned, as About's labels
+ * have. The word after it is 4, as after About's name and labels. */
+#define ELEMENT_WORDS 21
+static u32 text_view[1 + LINES * (ELEMENT_WORDS + 1)];
+/* Apple's container is 6,552 bytes, About's screen 184, its scroll view 88 and -0xe4 164; the copies have room for
+ * more. */
+static u32 container[1700], screen_view[64], model_view[32], content_view[48];
+static unsigned line_ids[LINES];
+static unsigned title_id, back_id, ignore_id, enter_id;
+
+COLD static void make_text_view(void)
 {
-    return rows[row];
+    u32 *w = text_view;
+    *w++ = LINES;
+    for (u32 i = 0; i < LINES; i++) {
+        static const u32 element[ELEMENT_WORDS] = {
+            ELEMENT_WORDS * 4, 0x1580, TYPE_STR, 0, BROWSE_ID, 0, 0x01000a00,
+            0, 0, 0, 0, 0x80000002, 6, 0, 0x80000008, LINE_HEIGHT, 0, 0x80000002, (u32)-7, 0x25760000, 0};
+        for (u32 k = 0; k < ELEMENT_WORDS; k++)
+            w[k] = element[k];
+        w[3] = line_ids[i];
+        /* The first line's top is the parent's; each after it goes under the one before, as About's do. */
+        w[8] = i ? 0x300 : 0x80000002;
+        w += ELEMENT_WORDS;
+        *w++ = 4;
+    }
+}
+
+/* A View's size in words, or 0 when it does not fit in `most`. */
+COLD static u32 view_words(const u32 *v, u32 most)
+{
+    u32 at = 1;
+    for (u32 n = v[0]; n && at < most; n--)
+        at += (v[at] >> 2) + 1;
+    return at <= most ? at : 0;
+}
+
+/* The word index of the element of a kind that names an ID, or 0. */
+COLD static u32 find(const u32 *v, u32 words, u32 kind, int id)
+{
+    for (u32 n = v[0], at = 1; n && at < words; n--, at += (v[at] >> 2) + 1)
+        if (v[at + EL_KIND] == kind && (i16)v[at + EL_ID] == id)
+            return at;
+    return 0;
+}
+
+/* Copies Apple's View `id` into `out` and makes the element of `kind` that names `old` name `new`. Returns its
+ * index, or 0 when the View is not as stock. */
+COLD static u32 copy_view(u32 *out, u32 most, int id, u32 kind, int old, u32 new)
+{
+    const u32 *v = (const u32 *)apple_resource(TYPE_VIEW, id);
+    u32 words = v ? view_words(v, most) : 0, at;
+    if (!words || !(at = find(v, words, kind, old)))
+        return 0;
+    for (u32 k = 0; k < words; k++)
+        out[k] = v[k];
+    out[at + EL_ID] = new;
+    return at;
+}
+
+/* Makes the Views; 0, or -1 when Apple's are not as stock. */
+COLD static int make_views(const struct rainbos_api *api)
+{
+    const u32 *stock = (const u32 *)apple_resource(TYPE_VIEW, CONTAINER);
+    u32 words, at, size;
+    make_text_view();
+    if (!copy_view(screen_view, sizeof screen_view / 4, ABOUT_SCREEN, KIND_SCROLL_HOLDER, ABOUT_MODEL, MODEL_VIEW)
+        || !copy_view(model_view, sizeof model_view / 4, ABOUT_MODEL, KIND_SCROLL, ABOUT_CONTENT, CONTENT_VIEW)
+        || !(at = copy_view(content_view, sizeof content_view / 4, ABOUT_CONTENT, KIND_REFERENCE, ABOUT_TEXT,
+                            TEXT_VIEW)))
+        return -1;
+    /* -0xe4 holds About's text and a second part under it; the copy keeps the first, as high as the lines. */
+    size = content_view[at + EL_SIZE] >> 2;
+    if (at != 1 || size + 2 > sizeof content_view / 4)
+        return -1;
+    content_view[0] = 1;
+    content_view[at + EL_HEIGHT] = LINES * LINE_HEIGHT;
+    content_view[at + size] = 0;
+    /* The container with one more screen, an entry as About's. */
+    if (!stock || !(words = view_words(stock, sizeof container / 4))
+        || !(at = find(stock, words, KIND_REFERENCE, ABOUT_SCREEN)))
+        return -1;
+    size = (stock[at] >> 2) + 1;
+    if (words + size > sizeof container / 4)
+        return -1;
+    for (u32 k = 0; k < words; k++)
+        container[k] = stock[k];
+    for (u32 k = 0; k < size; k++)
+        container[words + k] = stock[at + k];
+    container[0]++;
+    container[words + EL_ID] = SCREEN_VIEW;
+    return api->replace_resource(TYPE_VIEW, TEXT_VIEW, 0, text_view)
+        || api->replace_resource(TYPE_VIEW, CONTENT_VIEW, 0, content_view)
+        || api->replace_resource(TYPE_VIEW, MODEL_VIEW, 0, model_view)
+        || api->replace_resource(TYPE_VIEW, SCREEN_VIEW, 0, screen_view)
+        || api->replace_resource(TYPE_VIEW, CONTAINER, stock, container) ? -1 : 0;
+}
+
+static u32 word(u32 address) { return *(volatile u32 *)address; }
+
+static u32 global(u32 id)
+{
+    u32 slot = NIL;
+    apple_find_global(SCOPE, RAINBOS_TAG_ID(id), &slot);
+    return slot;
+}
+
+/* The C object of a native global; the global keeps it, so the lookup's reference is released. */
+static u32 native(u32 id)
+{
+    u32 slot = global(id), object;
+    if (slot == NIL)
+        return 0;
+    object = word(slot + NATIVE_OBJECT) & ~1u;
+    apple_store_ref(&slot, NIL);
+    return object;
+}
+
+static void call(u32 id, u32 nargs, u32 *argv)
+{
+    u32 slot = global(id), result = NIL;
+    if (slot == NIL)
+        return;
+    apple_call(SCOPE, word(slot + FUNCTION_CODE), nargs, argv, &result);
+    apple_store_ref(&result, NIL);
+    apple_store_ref(&slot, NIL);
+}
+
+/* Lays the text out again and tells each line its string changed, so the screen draws it. */
+COLD static void redraw(void)
+{
+    u32 browse = native(G_BROWSE);
+    wrap();
+    text_dirty = 0;
+    if (!browse)
+        return;
+    u32 vtable = word(browse);
+    for (u32 i = 0; i < LINES; i++)
+        ((void (*)(u32, u32, u32))(vtable + word(vtable + BROWSE_CHANGED)))(browse, TYPE_STR, line_ids[i]);
 }
 
 /* Menu, or any other way out: stop and keep what is finished. */
@@ -829,28 +1119,66 @@ static void closed(void)
         stop_asked = 1;
     else if (state == LOOKING || state == MAKING)
         finish();
-    rows_dirty = 0;
+    text_dirty = 0;
 }
 
-static struct rainbos_list list = {0, 4, row_text, 0, closed};
+/* The screen's on-enter handler, as About's 0x76f, once the action has returned: push it and show the text. */
+static int enter(u32 receiver, u32 nargs, u32 *argv, u32 *result)
+{
+    u32 controller = native(G_CONTROLLER), list = native(G_LIST), screen = TAG_INT(SCREEN_VIEW);
+    (void)receiver, (void)nargs, (void)argv, (void)result;
+    if (!controller || !list)
+        return 1;
+    wrap();
+    apple_list_header(list, HEADER_VIEW);
+    call(F_PUSH, 1, &screen);
+    ((void (*)(u32, u32))0x1b9d0)(list, TEXT_VIEW);
+    apple_on_key(controller, RAINBOS_KEY_UP, RAINBOS_KEY_MENU, RAINBOS_TAG_ID(back_id));
+    /* Nothing on the screen is chosen; Select is bound so that Settings' handler does not run under it. */
+    apple_on_key(controller, RAINBOS_KEY_UP, RAINBOS_KEY_SELECT, RAINBOS_TAG_ID(ignore_id));
+    return 1;
+}
+
+static int back(u32 receiver, u32 nargs, u32 *argv, u32 *result)
+{
+    (void)receiver, (void)result;
+    closed();
+    call(F_BACK, nargs, argv);
+    return 1;
+}
+
+static int ignore(u32 receiver, u32 nargs, u32 *argv, u32 *result)
+{
+    (void)receiver, (void)nargs, (void)argv, (void)result;
+    return 1;
+}
 
 COLD static int start(u32 receiver, u32 nargs, u32 *argv, u32 *result)
 {
     (void)receiver, (void)nargs, (void)argv, (void)result;
+    u32 controller = native(G_CONTROLLER);
+    if (!controller)
+        return 1;
     nalbums = more_left = added = without_art = skipped = 0;
     have_last = 0;
     decoding = 0;
     stop_asked = 0;
     run_start = NOW_US();
-    row(0, "Looking for albums");
-    show_counts();
+    status("Looking for albums");
     state = LOOKING;
     open_tries = 0;
-    rb->open_list(&list);
+    apple_title_save(controller, TITLE_ELEMENT);
+    apple_title(controller, TITLE_ELEMENT, title_id, TITLE_PROVIDER);
+    /* Saved on Settings, as the core's lists save them: Menu back to it binds them as they were. */
+    apple_clear_key(controller, RAINBOS_KEY_UP, RAINBOS_KEY_PLAY);
+    apple_clear_key(controller, RAINBOS_KEY_UP, RAINBOS_KEY_MENU);
+    apple_clear_key(controller, RAINBOS_KEY_UP, RAINBOS_KEY_SELECT);
+    apple_on_enter(controller, RAINBOS_TAG_ID(enter_id));
+    apple_on_return(controller, RAINBOS_TAG_ID(F_DEFAULT_KEYS));
     return 1;
 }
 
-/* Every event the interface task receives, several times a second: a slice of the work, then the rows it changed. */
+/* Every event the interface task receives, several times a second: a slice of the work, then the text if it changed. */
 void on_event(u32 *r)
 {
     (void)r;
@@ -871,13 +1199,8 @@ void on_event(u32 *r)
         finish();
     if (state == MAKING)
         album_work += NOW_US() - slice_mark;
-    for (u32 row = 1; row < 4; row++)
-        if (rows_dirty & (1u << row))
-            rb->redraw_row(row);
-    /* Redrawing a row highlights it; the status row takes the highlight back. */
-    if (rows_dirty)
-        rb->redraw_row(0);
-    rows_dirty = 0;
+    if (text_dirty)
+        redraw();
     busy = 0;
 }
 
@@ -891,8 +1214,19 @@ void update_init(const struct rainbos_api *api)
     task_sp = stack_here();
     unsigned id = api->register_function(start), label = api->register_string(LABEL);
     unsigned value = api->register_value(no_value);
-    list.title = api->register_string(TITLE);
-    if (!id || !label || !list.title || !value || api->add_setting(RAINBOS_SETTING_CONTRAST, RAINBOS_TAG_ID(id), label, value))
+    int lines_ok = 1;
+    title_id = api->register_string(TITLE);
+    back_id = api->register_function(back);
+    ignore_id = api->register_function(ignore);
+    enter_id = api->register_function(enter);
+    /* The lines' text changes as the run goes; the lookup reads it each time a line draws. */
+    for (u32 i = 0; i < LINES; i++)
+        lines_ok &= (line_ids[i] = api->register_string(lines[i])) != 0;
+    if (!id || !label || !title_id || !value || !back_id || !ignore_id || !enter_id || !lines_ok)
+        api->log("album-art: no Update Album Art in Settings; the core's tables are full");
+    else if (make_views(api))
+        api->log("album-art: no Update Album Art in Settings; Apple's About screen is not as stock");
+    else if (api->add_setting(RAINBOS_SETTING_CONTRAST, RAINBOS_TAG_ID(id), label, value))
         api->log("album-art: no Update Album Art in Settings; the core's tables are full");
     else
         api->log("album-art: Update Album Art after Contrast in Settings");
