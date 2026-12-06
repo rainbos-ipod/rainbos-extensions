@@ -1,0 +1,86 @@
+# Up Next
+
+Play Next and Play Later from any song or album list, and an Up Next list of what plays next
+([ticket 0075](../../../rainbow-ipod-installer/issues/features/0075-up-next-queue-in-the-emulator.md)), as
+[ticket 0067's findings](../../../rainbow-ipod-installer/docs/research/up-next-queue.md) recommend.
+
+## What a person does
+
+1. **Hold Select on a song or an album** while a song plays: Options opens, with Play Next, Play Later and Add to
+   On-The-Go, Play Next highlighted. A song row is a row of any song list (Songs, an album's or an artist's songs, a
+   playlist, a genre's or a composer's), and an album row a row of Albums. The emulator test covers Songs and Albums;
+   the other lists end in the same hook ([0067](../../../rainbow-ipod-installer/docs/research/up-next-queue.md#3-which-key-and-how-a-choice-reaches-extension-code)).
+2. **Select** a row. Play Next puts the songs straight after the playing song, so the latest Play Next plays first;
+   Play Later puts them at the end; an album keeps its track order. Add to On-The-Go is what holding Select does on
+   stock. Options closes, and the list underneath is as it was, on the same row. The playing song plays on, and Now
+   Playing's count grows, "1 of 23".
+3. **Menu** closes Options and adds nothing.
+4. **If an add fails**, because the queue would pass 60,000 songs, memory ran out, or On-The-Go is full, the row
+   chosen reads Unavailable and Options stays open. Pixo Plus changes the title instead; setting the title again
+   while the screen was up did not redraw it in the emulator, so the row says it.
+5. **Up Next**, the last item in Music, lists the songs after the playing one by title, in the order they will play,
+   up to 500. It is empty when nothing plays. It is read-only: Select does nothing, and editing is for later.
+
+Holding Select stays Apple's own add to On-The-Go when:
+
+- nothing is playing, or the playing queue is On-The-Go itself;
+- Shuffle is on: Apple then plays the queue in its shuffle order, where a copy would go last
+  ([0067, open questions](../../../rainbow-ipod-installer/docs/research/up-next-queue.md#open-for-0075-to-settle)),
+  and renumbering the order as Pixo Plus does is left for later;
+- the queue plays in an order other than its list's, which the queues started from Songs and from an album in the
+  test do not;
+- the row is an artist in Artists or Album Artists. Options would open on the screen Artists is showing, so artists
+  wait on [ticket 0053](../../../rainbow-ipod-installer/issues/initial-research/0053-a-list-opened-from-a-list.md),
+  a second list screen.
+
+## How it works
+
+| Piece | Where | Does |
+| --- | --- | --- |
+| `on_hold_add` | `site_hold_add`, `0xb1cd4`, the first instruction of Apple's hold add | Remembers the manager and the row, opens Options through the core's [lists](../../core/README.md#lists), and cancels Apple's add by pointing `r0` at a zeroed stand-in, whose On-The-Go at `+0x48` is 0, so `0xb1cd4` returns at once |
+| `add` | Options' Play Next and Play Later | Checks the queue again and counts the songs (`0x4de7c` for an album), then calls Apple's own copy with the queue as the target instead of On-The-Go: `0x472f0` for a row, `0x48878` for the chosen album. They walk the browse list as Apple's add does, keep what it keeps, and hold the database around the copy |
+| `on_append` | `site_append`, `0x47ea4`, Apple's copy of one entry | During a Play Next only, gives each copy the position `{root, after}`: after the playing entry, then after the copy before it, so an album keeps its order. Otherwise it changes nothing |
+| Add to On-The-Go | Options' third row | Calls `0xb1cd4` itself, which the hook lets through |
+| `open_up_next` | the Up Next item, after Audiobooks in `Menu 0x25ee` | Walks the queue's next links from the playing entry and lists each track's title from the title pool, `[track + 0x24]` in the database's `+0xb0`, as UTF-8 |
+
+The queue counts its songs in a halfword and Apple's copy never checks it, so `add` refuses anything that would take
+the queue past 60,000 songs, below the wrap at 65,536 and above the largest library a 4G holds in practice. Each
+song added costs about 54 bytes of the queue's pool, and Apple rebuilds the queue's order caches, 12 bytes a song,
+at the next lookup ([0067, memory](../../../rainbow-ipod-installer/docs/research/up-next-queue.md#4-how-the-queues-memory-grows)).
+
+With the extension removed, holding Select adds to On-The-Go as on stock and Music has no Up Next: the core alone.
+
+## Test
+
+```sh
+python3 extensions/up-next/test_up_next.py
+```
+
+It needs what `core/test_e2e.py` needs, and `tools/testlib` with `--seconds`. It takes about two and a half minutes,
+12 runs of rainbow-emu at once on 20 silent songs of 70 s. It checks:
+
+- holding Select on a song opens Options;
+- Play Next on Kelor Elvelven, Play Later on Lumros Mornes and Play Next on Ñois Faor, while Elwyn plays: Next then
+  plays Ñois Faor, Kelor Elvelven and Fanesis Morlo, the song after Elwyn, each shown as Now Playing shows it when
+  played from Songs, and the playing entry changes three times;
+- Elwyn plays on through the adds: the playing entry never changes, Now Playing still shows Elwyn, and its count reads
+  "1 of 23";
+- Play Next on Kelor Elvelven, then Elwyn played to its end: Kelor Elvelven plays next;
+- Up Next shows Ñois Faor, Kelor Elvelven, Fanesis Morlo and the rest, with Lumros Mornes last;
+- Play Next on the album Müño Elsa: Up Next's first six rows are the album's six songs, in its order;
+- holding Select with nothing playing changes nothing on screen, and Add to On-The-Go adds as Apple's hold does;
+- with Shuffle set to Songs, and on an artist, holding Select does what it does without the extension;
+- holding Select on a row of Up Next changes nothing and adds nothing to On-The-Go;
+- with Custom EQ loaded too, both extensions' lists open and work in one run;
+- with the extension removed, the screens of a hold, of On-The-Go and of Now Playing are stock's.
+
+Screens are compared below the title bar, whose battery icon changes as the emulator charges. Where a screen has no
+reference in another run, the test holds the SHA-256 of one checked by eye.
+
+The runs are on USB power and the songs fit Apple's read-ahead cache, for two things rainbow-emu does that the
+player should not (see ticket 0075's resolution). On battery the core writes its reports, and runs on battery lost
+presses around those writes. And rainbow-emu never refills the read-ahead cache, so a song past what the cache
+read at play start stops after its cached part and the player skips on; the 20 songs of 70 s at 128 kb/s, 22.4 MB,
+all fit in its 24.9 MB.
+
+`UP_NEXT_WORK` moves the test's output from `build/up-next-test`.

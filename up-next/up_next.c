@@ -1,0 +1,284 @@
+/* Up Next: holding Select on a song or an album opens Options, whose Play Next and Play Later put its songs in the
+ * playing queue, after the playing song or at the end, while the song plays on; Add to On-The-Go is Apple's own
+ * hold. Ticket 0075 in the installer repository; the findings are docs/research/up-next-queue.md (ticket 0067),
+ * and the design is in README.md.
+ *
+ * Every hold-Select add in Apple's browse lists ends in 0xb1cd4(manager, row). The hook there opens Options and
+ * cancels Apple's add. A choice calls Apple's own copy, 0x472f0 for a row or 0x48878 for the chosen album, with the
+ * playing queue as the target instead of On-The-Go. They append; for Play Next, the hook on 0x47ea4 gives each copy
+ * the position after the playing entry, then after the copy before it, so an album keeps its order. */
+
+#include "rainbos.h"
+
+typedef rainbos_u32 u32;
+typedef unsigned short u16;
+
+extern int apple_hold_add(u32 manager, int row);
+extern void apple_add_row(u32 manager, u32 list, u32 order, u32 filter, int row, u32 target);
+extern void apple_add_all(u32 manager, u32 list, u32 order, u32 filter, u32 target);
+extern void apple_count_all(u32 manager, u32 list, u32 one, u32 *count, u32 zero, u32 zero2);
+extern u32 apple_play_order(u32 manager);
+extern u32 apple_browse_list(u32 manager);
+extern int apple_find_global(u32 scope, u32 tagged_id, u32 *slot);
+extern void apple_store_ref(u32 *slot, u32 value);
+extern u32 apple_view_find(u32 view, u32 kind);
+extern void apple_pool_text(u32 pool, u32 index, u16 *buf);
+extern void apple_hold_pools(u32 db);
+extern void apple_release_pools(u32 db);
+
+#define NIL 0x80000001u
+#define SCOPE (*(volatile u32 *)0x1041bab4)
+#define NATIVE_OBJECT 0x2c
+/* Apple's browse object, script global 0x9ad, and its manager; the list, 0x99e, its screen view, the list view in
+ * that, and the ID of the value the view counts by. */
+#define G_BROWSE 0x9ad
+#define BROWSE_MANAGER 0x1c
+#define G_LIST 0x99e
+#define LIST_SCREEN_VIEW 0x24
+#define LIST_VIEW_KIND 0x1700
+#define VIEW_COUNT_ID 0x1c
+#define ARTISTS_COUNT_ID 0x3304
+
+/* The manager's fields, the audio object's, a list's and an entry's; see apple.ld. */
+#define MANAGER_QUEUE 0x44
+#define MANAGER_OTG 0x48
+#define MANAGER_DB 0xa70
+#define MANAGER_FILTER 0xa78
+#define PREFS_AUDIO 4
+#define AUDIO_QUEUE 0x2a4
+#define AUDIO_PLAYING 0x2a8
+#define LIST_ROOT 0x24
+#define LIST_ORDER 0xa8
+#define LIST_FLAGS 0xe4
+#define LIST_SHUFFLED 1
+#define ORDER_LIST 1
+#define ROOT_TRACKS 0x2e
+#define ENTRY_LIST 0
+#define ENTRY_NEXT 8
+#define ENTRY_TRACK 0x20
+/* A track's title: an index into the database's title pool. */
+#define TRACK_TITLE 0x24
+#define DB_TITLE_POOL 0xb0
+
+/* The queue counts its songs in a halfword, and Apple's copy never checks it. Stay well below the wrap. */
+#define QUEUE_CAP 60000
+
+/* Up Next shows at most this many songs. */
+#define UP_NEXT_ROWS 500
+#define TEXT_UNITS 256
+
+/* The Music menu, and the action of its last item, Audiobooks, after which Up Next goes. */
+#define MUSIC_MENU 0x25ee
+#define AUDIOBOOKS_ACTION RAINBOS_TAG_ID(0x812)
+
+enum choice { PLAY_NEXT, PLAY_LATER, ADD_TO_OTG, CHOICES };
+
+static const struct rainbos_api *rb;
+static const char *const CHOICE_TEXT[CHOICES] = {"Play Next", "Play Later", "Add to On-The-Go"};
+/* The row whose add failed, which reads Unavailable until Options closes, or CHOICES. */
+static u32 failed = CHOICES;
+
+/* The hold Options was opened for. */
+static u32 held_manager;
+static int held_row;
+/* Set while this calls Apple's add itself, so the hook lets it through. */
+static u32 passing;
+
+/* While a Play Next copy runs: the queue, the position the next copy goes to, {root, after}, and whether no copy
+ * has gone yet. */
+static u32 next_queue;
+static u32 position[2];
+static u32 next_first;
+
+/* What Up Next shows: the entries after the playing one when it opened, and the database they name. */
+static u32 up_next[UP_NEXT_ROWS];
+static u32 up_next_db;
+static char text[3 * (TEXT_UNITS - 1) + 1];
+
+/* A zeroed stand-in for the manager: 0xb1cd4 finds no On-The-Go list in it and returns at once. */
+static u32 no_manager[MANAGER_OTG / 4 + 1];
+
+static u32 word(u32 address) { return *(volatile u32 *)address; }
+
+/* The C object of a native script global. The lookup adds a reference, which this releases. */
+static u32 native(u32 id)
+{
+    u32 slot = NIL, object;
+    apple_find_global(SCOPE, RAINBOS_TAG_ID(id), &slot);
+    if (slot == NIL)
+        return 0;
+    object = word(slot + NATIVE_OBJECT) & ~1u;
+    apple_store_ref(&slot, NIL);
+    return object;
+}
+
+/* Whether the list showing is an Artists list, on the screen the core's lists use, which can't open over itself. Its
+ * list view counts by the value 0x3304. */
+static int artists_showing(void)
+{
+    u32 list = native(G_LIST), view;
+    if (!list || !(view = apple_view_find(word(list + LIST_SCREEN_VIEW), LIST_VIEW_KIND)))
+        return 0;
+    return *(volatile u16 *)(view + VIEW_COUNT_ID) == ARTISTS_COUNT_ID;
+}
+
+/* The queue the player is playing from, if songs can go in it: not On-The-Go itself, not shuffled, played in its
+ * list's order, and holding the playing entry. Otherwise 0, and holding Select stays Apple's. */
+static u32 playing_queue(u32 manager)
+{
+    u32 queue = word(manager + MANAGER_QUEUE), prefs = word(manager), audio, playing;
+    if (!queue || queue == word(manager + MANAGER_OTG) || !word(queue + LIST_ROOT) || !prefs)
+        return 0;
+    audio = word(prefs + PREFS_AUDIO);
+    if (!audio || word(audio + AUDIO_QUEUE) != queue)
+        return 0;
+    playing = word(audio + AUDIO_PLAYING);
+    if (!playing || word(playing + ENTRY_LIST) != queue)
+        return 0;
+    if ((word(queue + LIST_FLAGS) & LIST_SHUFFLED) || word(queue + LIST_ORDER) != ORDER_LIST)
+        return 0;
+    return queue;
+}
+
+static u32 queue_tracks(u32 queue)
+{
+    return *(volatile u16 *)(word(queue + LIST_ROOT) + ROOT_TRACKS);
+}
+
+/* Puts the held row's songs in the queue. Returns 0 if they all went in. */
+static int add(u32 manager, int row, enum choice how)
+{
+    u32 queue = playing_queue(manager), list = apple_browse_list(manager), songs = 1, before, order, filter;
+    if (!queue || !list)
+        return -1;
+    if (row < 0)
+        apple_count_all(manager, list, 1, &songs, 0, 0);
+    before = queue_tracks(queue);
+    if (!songs || before + songs > QUEUE_CAP)
+        return -1;
+    order = apple_play_order(manager);
+    filter = *(volatile unsigned char *)(manager + MANAGER_FILTER);
+    if (how == PLAY_NEXT) {
+        position[0] = word(queue + LIST_ROOT);
+        position[1] = word(word(word(manager) + PREFS_AUDIO) + AUDIO_PLAYING);
+        next_first = 1;
+        next_queue = queue;
+    }
+    if (row < 0)
+        apple_add_all(manager, list, order, filter, queue);
+    else
+        apple_add_row(manager, list, order, filter, row, queue);
+    next_queue = 0;
+    return queue_tracks(queue) == before + songs ? 0 : -1;
+}
+
+/* Apple's copy is about to insert an entry at the end of the queue. During Play Next it goes after the playing
+ * entry instead, or after the copy before it, which went straight after the entry before that. */
+void on_append(u32 *r)
+{
+    if (!next_queue || r[1] != next_queue || r[2])
+        return;
+    if (!next_first)
+        position[1] = word(position[1] + ENTRY_NEXT);
+    next_first = 0;
+    r[2] = (u32)position;
+}
+
+static const char *choice_text(unsigned row)
+{
+    return row == failed ? "Unavailable" : CHOICE_TEXT[row];
+}
+
+static void choose(unsigned row)
+{
+    int result;
+    if (row == ADD_TO_OTG) {
+        passing = 1;
+        result = apple_hold_add(held_manager, held_row);
+        passing = 0;
+    } else {
+        result = add(held_manager, held_row, (enum choice)row);
+    }
+    if (!result) {
+        rb->close_list();
+        return;
+    }
+    failed = row;
+    rb->redraw_row(row);
+}
+
+static struct rainbos_list options = {0, CHOICES, choice_text, choose, 0};
+
+/* Holding Select on a row: Options, in place of Apple's add, while there is a queue to add to. */
+void on_hold_add(u32 *r)
+{
+    if (passing || !playing_queue(r[0]) || artists_showing())
+        return;
+    held_manager = r[0];
+    held_row = (int)r[1];
+    failed = CHOICES;
+    if (rb->open_list(&options))
+        return;
+    r[0] = (u32)no_manager;
+}
+
+/* A track's title as UTF-8, from its UTF-16 in the title pool. */
+static const char *up_next_text(unsigned row)
+{
+    u16 units[TEXT_UNITS];
+    char *q = text;
+    units[0] = 0;
+    apple_hold_pools(up_next_db);
+    apple_pool_text(up_next_db + DB_TITLE_POOL, word(word(up_next[row] + ENTRY_TRACK) + TRACK_TITLE), units);
+    apple_release_pools(up_next_db);
+    for (u32 i = 1; i <= units[0] && i < TEXT_UNITS; i++) {
+        u32 c = units[i];
+        if (c >= 0xd800 && c < 0xe000)
+            c = '?';
+        if (c < 0x80) {
+            *q++ = (char)c;
+        } else if (c < 0x800) {
+            *q++ = (char)(0xc0 | c >> 6);
+            *q++ = (char)(0x80 | (c & 0x3f));
+        } else {
+            *q++ = (char)(0xe0 | c >> 12);
+            *q++ = (char)(0x80 | (c >> 6 & 0x3f));
+            *q++ = (char)(0x80 | (c & 0x3f));
+        }
+    }
+    *q = 0;
+    return text;
+}
+
+static struct rainbos_list up_next_list = {0, 0, up_next_text, 0, 0};
+
+/* The Up Next item: the songs after the playing one, in the order they will play. */
+static int open_up_next(u32 receiver, u32 nargs, u32 *argv, u32 *result)
+{
+    u32 n = 0, browse = native(G_BROWSE), manager = browse ? word(browse + BROWSE_MANAGER) : 0;
+    (void)receiver, (void)nargs, (void)argv, (void)result;
+    if (manager && playing_queue(manager)) {
+        u32 e = word(word(word(manager) + PREFS_AUDIO) + AUDIO_PLAYING);
+        up_next_db = word(manager + MANAGER_DB);
+        while (n < UP_NEXT_ROWS && (e = word(e + ENTRY_NEXT)))
+            up_next[n++] = e;
+    }
+    up_next_list.rows = n;
+    rb->open_list(&up_next_list);
+    return 1;
+}
+
+void rainbos_init(const struct rainbos_api *api)
+{
+    unsigned open_id;
+    rb = api;
+    options.title = api->register_string("Options");
+    up_next_list.title = api->register_string("Up Next");
+    open_id = api->register_function(open_up_next);
+    if (!options.title || !up_next_list.title || !open_id) {
+        api->log("up-next: the core's tables are full");
+        return;
+    }
+    if (!api->add_menu_item(MUSIC_MENU, AUDIOBOOKS_ACTION, RAINBOS_TAG_ID(open_id), up_next_list.title))
+        api->log("up-next: Music ends with Up Next");
+}

@@ -1,0 +1,8 @@
+{
+  "name": "up-next",
+  "sources": ["up_next.c"],
+  "hooks": [
+    {"site": "hold_add", "handler": "on_hold_add"},
+    {"site": "append", "handler": "on_append"}
+  ]
+}
