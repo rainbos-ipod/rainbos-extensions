@@ -1,13 +1,12 @@
 {
   "name": "up-next",
-  "version": "1.0",
+  "version": "1.1",
   "display_name": "Up Next",
   "description": "Hold Select on a song, album or artist to play it next or last, and see what plays next.",
   "where": "Music › Up Next",
   "menu_item": {"menu": "Music", "after": "Audiobooks", "label": "Up Next"},
   "sources": ["up_next.c"],
   "hooks": [
-    {"site": "hold_add", "handler": "on_hold_add"},
     {"site": "append", "handler": "on_append"}
   ]
 }

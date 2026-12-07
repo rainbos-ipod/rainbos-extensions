@@ -3,11 +3,11 @@
  * Apple's own hold. Tickets 0075, 0091, 0092 and 0093 in the installer repository; the findings are
  * docs/research/up-next-queue.md (ticket 0067), and the design is in README.md.
  *
- * Every hold-Select add in Apple's browse lists ends in 0xb1cd4(manager, row). The hook there opens Options and
- * cancels Apple's add. A choice calls Apple's own copy, 0x472f0 for a row or 0x48878 for the chosen album or
- * artist, with the playing queue as the target instead of On-The-Go. They append; for Play Next, the hook on
- * 0x47ea4 gives each copy the position after the playing entry, then after the copy before it, so an album keeps
- * its order.
+ * Every hold-Select add in Apple's browse lists ends in 0xb1cd4(manager, row), where the core opens Options with
+ * the options extensions add (API 1.8); this adds Play Next, Play Last and Add to On-The-Go. A choice calls Apple's
+ * own copy, 0x472f0 for a row or 0x48878 for the chosen album or artist, with the playing queue as the target
+ * instead of On-The-Go. They append; for Play Next, the hook on 0x47ea4 gives each copy the position after the
+ * playing entry, then after the copy before it, so an album keeps its order.
  *
  * Up Next lists the entries after the playing one. Holding Select there opens Options with Clear Up Next, ticket
  * 0092, which removes them with Apple's own remove, 0x515e0. */
@@ -82,18 +82,9 @@ extern void apple_clear_key(u32 controller, u32 group, u32 code);
 #define MUSIC_MENU 0x25ee
 #define AUDIOBOOKS_ACTION RAINBOS_TAG_ID(0x812)
 
-enum choice { PLAY_NEXT, PLAY_LAST, ADD_TO_OTG, CHOICES };
+enum choice { PLAY_NEXT, PLAY_LAST };
 
 static const struct rainbos_api *rb;
-static const char *const CHOICE_TEXT[CHOICES] = {"Play Next", "Play Last", "Add to On-The-Go"};
-/* The row whose add failed, which reads Unavailable until Options closes, or CHOICES. */
-static u32 failed = CHOICES;
-
-/* The hold Options was opened for. */
-static u32 held_manager;
-static int held_row;
-/* Set while this calls Apple's add itself, so the hook lets it through. */
-static u32 passing;
 
 /* While a Play Next copy runs: the queue, the position the next copy goes to, {root, after}, and whether no copy
  * has gone yet. */
@@ -111,9 +102,6 @@ static u32 last_row, last_entry;
 /* Whether Up Next is open, and how many of its own lists, Options and the question, are open over it. */
 static u32 up_next_open, over_up_next;
 static char text[3 * (TEXT_UNITS - 1) + 1];
-
-/* A zeroed stand-in for the manager: 0xb1cd4 finds no On-The-Go list in it and returns at once. */
-static u32 no_manager[MANAGER_OTG / 4 + 1];
 
 static u32 word(u32 address) { return *(volatile u32 *)address; }
 
@@ -193,43 +181,53 @@ void on_append(u32 *r)
     r[2] = (u32)position;
 }
 
-static const char *choice_text(unsigned row)
+/* Options' rows, API 1.8: each applies while there is a queue to add to, and its choice closes Options. */
+static const char *play_next_text(u32 manager, int row)
 {
-    return row == failed ? "Unavailable" : CHOICE_TEXT[row];
+    (void)row;
+    return playing_queue(manager) ? "Play Next" : 0;
 }
 
-static void choose(unsigned row)
+static const char *play_last_text(u32 manager, int row)
 {
-    int result;
-    if (row == ADD_TO_OTG) {
-        passing = 1;
-        result = apple_hold_add(held_manager, held_row);
-        passing = 0;
-    } else {
-        result = add(held_manager, held_row, (enum choice)row);
-    }
-    if (!result) {
+    (void)row;
+    return playing_queue(manager) ? "Play Last" : 0;
+}
+
+static const char *otg_text(u32 manager, int row)
+{
+    (void)row;
+    return playing_queue(manager) ? "Add to On-The-Go" : 0;
+}
+
+static int done(int result)
+{
+    if (!result)
         rb->close_list();
-        return;
-    }
-    failed = row;
-    rb->redraw_row(row);
+    return result;
 }
 
-static struct rainbos_list options = {0, CHOICES, choice_text, choose, 0};
-
-/* Holding Select on a row: Options, in place of Apple's add, while there is a queue to add to. */
-void on_hold_add(u32 *r)
+static int play_next(u32 manager, int row)
 {
-    if (passing || !playing_queue(r[0]))
-        return;
-    held_manager = r[0];
-    held_row = (int)r[1];
-    failed = CHOICES;
-    if (rb->open_list(&options))
-        return;
-    r[0] = (u32)no_manager;
+    return done(add(manager, row, PLAY_NEXT));
 }
+
+static int play_last(u32 manager, int row)
+{
+    return done(add(manager, row, PLAY_LAST));
+}
+
+/* Apple's own hold, which the core lets through while an option's choice runs. */
+static int add_to_otg(u32 manager, int row)
+{
+    return done(apple_hold_add(manager, row));
+}
+
+static const struct rainbos_option choices[] = {
+    {play_next_text, play_next},
+    {play_last_text, play_last},
+    {otg_text, add_to_otg},
+};
 
 /* Up Next's entry for a row, walked from the nearer of the mark before it and the last row asked for. Apple asks
  * for the rows on screen in turn, so a step is mostly one link. */
@@ -401,16 +399,18 @@ void rainbos_init(const struct rainbos_api *api)
 {
     unsigned open_id;
     rb = api;
-    options.title = api->register_string("Options");
     up_next_list.title = api->register_string("Up Next");
-    edit_options.title = options.title;
+    edit_options.title = api->register_string("Options");
     question.title = api->register_string("Clear Up Next");
     open_id = api->register_function(open_up_next);
     hold_id = api->register_function(hold_up_next);
-    if (!options.title || !up_next_list.title || !question.title || !open_id || !hold_id) {
+    if (!edit_options.title || !up_next_list.title || !question.title || !open_id || !hold_id) {
         api->log("up-next: the core's tables are full");
         return;
     }
     if (!api->add_menu_item(MUSIC_MENU, AUDIOBOOKS_ACTION, RAINBOS_TAG_ID(open_id), up_next_list.title))
         api->log("up-next: Music ends with Up Next");
+    for (u32 i = 0; i < sizeof choices / sizeof choices[0]; i++)
+        if (api->add_option(RAINBOS_OPTION_UP_NEXT, &choices[i]))
+            api->log("up-next: the core's options are full");
 }
