@@ -1,0 +1,12 @@
+{
+  "name": "descriptions",
+  "version": "1.0",
+  "display_name": "Podcast Descriptions",
+  "description": "Frees the memory podcast descriptions take, which the player never shows.",
+  "where": "Music › Podcasts",
+  "sources": ["descriptions.c"],
+  "hooks": [
+    {"site": "import_tracks", "handler": "on_import_tracks"},
+    {"site": "import_kind", "handler": "on_import_kind"}
+  ]
+}
