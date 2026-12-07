@@ -1,6 +1,6 @@
 {
   "name": "album-art",
-  "version": "1.1",
+  "version": "1.2",
   "display_name": "Album Art",
   "description": "Shows each album's cover beside the song on Now Playing.",
   "where": "Now Playing",

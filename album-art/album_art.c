@@ -284,10 +284,7 @@ void on_view_draw(u32 *r)
     u32 view = r[0];
     if (!provider || !is_line(view))
         return;
-    if (closed_for_disk_mode) {
-        closed_for_disk_mode = 0;
-        covers_open();
-    }
+    covers_reopen();
     if (covers_fd < 0)
         return;
     update();
@@ -321,6 +318,16 @@ static void on_unmount(void)
     if (covers_fd >= 0) {
         covers_close();
         closed_for_disk_mode = 1;
+    }
+}
+
+/* Opens covers.bin again if the unmount closed it, before anything reads it: Now Playing's next draw, or Update Album
+ * Art's next run, which would otherwise find every album new. */
+void covers_reopen(void)
+{
+    if (closed_for_disk_mode) {
+        closed_for_disk_mode = 0;
+        covers_open();
     }
 }
 

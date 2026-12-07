@@ -29,7 +29,9 @@ filter and every kind of deflate block, one wider than 768 pixels; a 300- and a 
 500-pixel one in MP4 songs; and a progressive JPEG and an interlaced PNG, which it skips. Five runs: before, Late
 Cover 1's song with the placeholder; update, Update Album Art from Settings with screenshots of its progress and
 result, of the result after Select and a turn of the wheel, which leave it as it is (ticket 0111), then Late Cover 1's song with its new art, made from a PNG; nothing, the same on a disk with nothing to make;
-stop, Menu while the 1,400-pixel cover decodes; again, the next boot of the update run's disk. It compares the new
+stop, Menu while the 1,400-pixel cover decodes; again, the next boot of the update run's disk. Three more plug USB
+in during a run (ticket 0126): while it looks, on a library of 3,000 songs, while it makes art, and while its last
+slice writes covers.bin; each gets past disk mode's unmount, and after unplugging the last two run it again. It compares the new
 pictures with what the installer makes of the same files, within a
 tolerance, and prints the time per album. From the core's report it checks that the heap the extension holds and the
 most it held change while the update runs, that it holds none after, and that the most shows a PNG's borrowed window
@@ -67,6 +69,8 @@ MARGIN, FLOOR = 8 * 1024, 64 * 1024
 APPLE_ALLOC, APPLE_FREE = 0xd97b8, 0xd9a50
 # Where the audio object stores a new playing entry, once each time another song starts.
 PLAYING_STORE = 0xA9210
+# Disk mode: 0xd3c34 stops the music and calls 0xbb7fc, which has unmounted the data volume at 0xbb854.
+DISK_MODE, UNMOUNTED = 0xD3C34, 0xBB854
 
 OPEN = "press select\nwait 1s\n"
 # Choose English, then Music, Playlists, Rainbow Test, and its first song; pause it at once, since each song lasts a
@@ -397,6 +401,22 @@ STOP_SCRIPT = (ENGLISH + TO_ITEM + "press select\nwait 700ms\npress menu\nwait 1
 # The next boot of the disk the update run saved: Update Album Art once more. Apple had not saved its Preferences, so
 # the language is chosen again.
 AGAIN_SCRIPT = ENGLISH + TO_ITEM + "press select\nwait 4s\nscreenshot again.png\nwait 10s\n"
+# Ticket 0126: a computer takes the player over USB while Update Album Art runs. Disk mode unmounts the data volume
+# about a second after the plug, in the interface task, between two of the run's slices. Looking takes one slice on
+# this library, so that run uses a library of 3,000 songs and no covers.bin. Making: the second cover, 1,400 pixels,
+# decodes. Writing: the computer sets the configuration during the run's last slice, which writes covers.bin,
+# measured with probes at the extension's code; the unmount waits for the slice. After unplugging, back to Settings
+# and Update Album Art again: the wheel's first turn no longer loses positions. Each ends with 10 s for the core to
+# write load.txt.
+USB_PROBES = f"probe-at {UNMOUNTED:#x} heap\nprobe-at {DISK_MODE:#x} heap\n"
+USB_OUT = "wait 6s\nusb unplug\nwait 5s\nscreenshot unplugged.png\n"
+USB_AGAIN = ("turn -40\nwait 300ms\nturn 14\nwait 300ms\npress select\nwait 1s\nturn -80\nwait 500ms\nturn 49\n"
+             "wait 500ms\nscreenshot item-again.png\npress select\nwait 24s\n")
+USB_SCRIPTS = {
+    "usb-looking": USB_PROBES + ENGLISH + TO_ITEM + "press select\nwait 1ms\nusb plug\n" + USB_OUT + "wait 10s\n",
+    "usb-making": USB_PROBES + ENGLISH + TO_ITEM + "press select\nwait 2s\nusb plug\n" + USB_OUT + USB_AGAIN,
+    "usb-writing": USB_PROBES + ENGLISH + TO_ITEM + "press select\nwait 9250ms\nusb plug\n" + USB_OUT + USB_AGAIN,
+}
 
 
 def blocks(rows):
@@ -467,6 +487,10 @@ class UpdateAlbumArtInEmulator(unittest.TestCase):
         cls.installer = covers(cls.installer_bin)
         run(TESTLIB, *late, *ext, "--add", f"RainbOS/art/covers.bin={installer_bin}", "--out",
             UPDATE / "disk-nothing.img")
+        # 3,000 songs and RainbOS/art with no covers.bin, so that looking takes many slices.
+        (UPDATE / "art-folder.txt").write_text("RainbOS/art, without covers.bin\n")
+        run(TESTLIB, "--tracks", 3000, "--audio", "--covers", *ext, "--add",
+            f"RainbOS/art/folder.txt={UPDATE / 'art-folder.txt'}", "--out", UPDATE / "disk-big.img")
 
         def start(name, disk, script):
             (UPDATE / f"{name}.txt").write_text(script)
@@ -494,7 +518,9 @@ class UpdateAlbumArtInEmulator(unittest.TestCase):
                 "nothing": start("nothing", UPDATE / "disk-nothing.img", UPDATE_SCRIPT),
                 "stop": start("stop", UPDATE / "disk-late.img", STOP_SCRIPT)})
         shutil.copy(UPDATE / "update.img", UPDATE / "disk-again.img")
-        finish({"again": start("again", UPDATE / "disk-again.img", AGAIN_SCRIPT)})
+        finish({"again": start("again", UPDATE / "disk-again.img", AGAIN_SCRIPT),
+                **{name: start(name, UPDATE / ("disk-big.img" if name == "usb-looking" else "disk-late.img"), script)
+                   for name, script in USB_SCRIPTS.items()}})
 
     @classmethod
     def cat(cls, name, path):
@@ -607,6 +633,44 @@ class UpdateAlbumArtInEmulator(unittest.TestCase):
         self.assertEqual(self.shows("update"),
                          "Found 12 new albums. Added art for 9. 1 has no art. Could not read 2.")
         self.assertEqual(self.shows("again"), "Found 2 new albums. Could not read 2.")
+
+    def at(self, name, address):
+        """The virtual times, in s, at which the run reached an address it probes."""
+        return [float(m) for m in re.findall(rf"(?m)^\[ *\d+ steps +([\d.]+) s\] CPU at {address:#010x}:",
+                                             self.logs[name])]
+
+    def test_usb_during_update_album_art_gets_past_the_unmount(self):
+        for name in USB_SCRIPTS:
+            with self.subTest(name):
+                self.assertEqual(len(self.at(name, UNMOUNTED)), 1)
+
+    def test_usb_while_looking_or_making_stops_the_run_and_keeps_nothing(self):
+        for name, phase, albums in (("usb-looking", "looking", 128), ("usb-making", "making art", 12)):
+            with self.subTest(name):
+                self.assertIn(f"album-art: Update Album Art stopped for a USB connection while {phase}; kept none "
+                              f"of its {albums} albums", self.loads[name])
+        # The 3,000-song library had no covers.bin, and the stopped run made none.
+        self.assertEqual(self.cat("usb-looking", "RainbOS/art/covers.bin"), b"")
+        self.assertEqual(self.cat("usb-looking", "RainbOS/art/covers.new"), b"")
+        self.assertEqual(self.cat("usb-making", "RainbOS/art/covers.new"), b"")
+        self.assertEqual(self.cat("usb-making", "RainbOS/art/update.tmp"), b"")
+
+    def test_after_usb_mid_run_the_next_run_makes_the_albums_the_stopped_one_did_not(self):
+        self.assertEqual(self.shows("usb-making"),
+                         "Found 12 new albums. Added art for 9. 1 has no art. Could not read 2.")
+        self.assertTrue(header_whole(self.after("usb-making")))
+        self.assertEqual(self.after("usb-making"), self.after())
+
+    def test_usb_while_writing_lets_the_write_finish_first(self):
+        load = self.loads["usb-writing"]
+        self.assertNotIn("stopped for a USB connection", load)
+        # The computer set the configuration before disk mode began, while the last slice wrote covers.bin.
+        configured = float(re.search(r"(?m)^\[ *\d+ steps +([\d.]+) s\] usb: enumerated", self.logs["usb-writing"])[1])
+        self.assertLess(configured, self.at("usb-writing", DISK_MODE)[0])
+        self.assertIn("album-art: Update Album Art: 9 added, 1 without art, 2 skipped, of 12 new albums;", load)
+        self.assertEqual(self.after("usb-writing"), self.after())
+        # Run again after unplugging, it finds only the two it could not read, as the next boot's run does.
+        self.assertEqual(self.shows("usb-writing"), "Found 2 new albums. Could not read 2.")
 
     def test_with_every_album_checked_the_result_says_so_and_counts_the_art(self):
         entries, pictures = u32(self.installer_bin, 12), u32(self.installer_bin, 20)
