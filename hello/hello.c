@@ -29,7 +29,7 @@ void rainbos_init(const struct rainbos_api *api)
         api->log("hello: Music ends with Hello");
 }
 
-/* At site_about_version_counted the version, which the core has made "RainbOS 0.1 (3.1.1)", is a counted string
+/* At site_about_version_counted the version, which the core has made "RainbOS 0.1", is a counted string
  * at sp + 0x68: its length, then its characters. The next instructions convert it for the screen. */
 void on_about_version(rainbos_u32 *r)
 {
