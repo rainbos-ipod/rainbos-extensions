@@ -6,7 +6,12 @@
  * Two kinds of chapters: a database list (kind 17), which the importer keeps as an object at track + 0xa8 and whose
  * count, starts and names Apple's own calls give; and an AAC file's chapter track, a QuickTime text track whose
  * starts 3.1.1 reads for Now Playing and whose names it never reads. For those this reads the file: the chapter
- * track's sample times and where each sample, a title, lies, and then each title as its row draws. */
+ * track's sample times and where each sample, a title, lies, and then each title as its row draws.
+ *
+ * While an item with chapters plays, Now Playing's counter at the top left reads the chapter, "Ch 3 of 12", instead
+ * of the item's place in its queue (ticket 0141). Apple's own calls give the playing chapter and the count for both
+ * kinds. Apple asks for the counter's text only as Now Playing builds it, so at each elapsed-time lookup, about six a
+ * second, this redraws the counter when the chapter has changed, and Apple asks again. */
 
 #include "rainbos.h"
 
@@ -34,12 +39,30 @@ extern u32 apple_browse_nth(u32 list, u32 order, u32 filter, u32 i);
 extern int apple_find_global(u32 scope, u32 tagged_id, u32 *slot);
 extern void apple_store_ref(u32 *slot, u32 value);
 extern int apple_call(u32 scope, u32 function, u32 nargs, u32 *argv, u32 *result);
+extern int apple_audio_chapters(u32 audio, u32 *count);
+extern int apple_audio_chapter(u32 audio, u32 *index, u32 *start);
+extern void apple_view_invalidate(u32 view);
+extern int apple_view_shown(u32 view);
 
 #define NIL 0x80000001u
 #define SCOPE (*(volatile u32 *)0x1041bab4)
 #define FUNCTION_CODE 0x34
 /* The main menu's Now Playing item's action. */
 #define F_NOW_PLAYING 0x7dc
+
+/* A word holding the preferences object, whose + 4 is the audio object. */
+#define PREFS 0x103c99a8u
+/* Now Playing's counter: its string ID, the provider's buffer for it, and where, inside the provider, the view asking
+ * for it is. */
+#define STR_COUNTER 0x3326
+#define PROVIDER_COUNTER 0x1480
+#define SP_VIEW 0x428
+#define SDRAM 0x10000000u
+/* The audio object's flags: this bit is set while the playing track's chapters are a database list. */
+#define AUDIO_FLAGS 0x2ac
+#define AUDIO_DATABASE_CHAPTERS 0x20000000u
+#define VIEW_STRING 0x1c
+#define NONE (~0u)
 
 #define MANAGER_DB 0xa70
 #define MANAGER_FILTER 0xa78
@@ -526,6 +549,61 @@ static int option_choose(u32 manager, int row)
 }
 
 static const struct rainbos_option option = {option_text, option_choose};
+
+/* The counter view of the provider that last formatted it, and the chapter it shows, or NONE. */
+static u32 counter_view, counter_provider, counter_chapter = NONE;
+
+/* The playing chapter, from 0, and the count, when what plays has chapters. For a chapter track Apple's table
+ * holds one start more than the file has chapters, after the last, so its count is one more. */
+static int playing_chapter(u32 *index, u32 *n)
+{
+    u32 prefs = word(PREFS), audio = prefs ? word(prefs + PREFS_AUDIO) : 0, start;
+    if (!audio || apple_audio_chapters(audio, n))
+        return -1;
+    if (!(word(audio + AUDIO_FLAGS) & AUDIO_DATABASE_CHAPTERS) && *n)
+        --*n;
+    if (!*n || apple_audio_chapter(audio, index, &start) || *index >= *n)
+        return -1;
+    return 0;
+}
+
+/* Apple has formatted the counter at r5, which holds 64 bytes: "Ch 3 of 12" over it while a chaptered item plays. */
+void on_np_counter(u32 *r)
+{
+    u32 view = word(RAINBOS_SP(r) + SP_VIEW), index, n;
+    char *q = (char *)r[5];
+    if (view >> 25 != SDRAM >> 25 || *(volatile u16 *)(view + VIEW_STRING) != STR_COUNTER)
+        return;
+    counter_view = view;
+    counter_provider = r[5] - PROVIDER_COUNTER;
+    counter_chapter = NONE;
+    if (playing_chapter(&index, &n))
+        return;
+    counter_chapter = index;
+    *q++ = 'C';
+    *q++ = 'h';
+    *q++ = ' ';
+    q = put_number(q, index + 1, 1);
+    *q++ = ' ';
+    *q++ = 'o';
+    *q++ = 'f';
+    *q++ = ' ';
+    q = put_number(q, n, 1);
+    *q = 0;
+}
+
+/* Apple answers the elapsed time: redraws the counter, which asks for its text again, when the chapter differs from
+ * the one it shows. */
+void on_np_elapsed(u32 *r)
+{
+    u32 index, n;
+    if (!counter_view || r[5] != counter_provider || playing_chapter(&index, &n) || index == counter_chapter)
+        return;
+    if (*(volatile u16 *)(counter_view + VIEW_STRING) == STR_COUNTER && apple_view_shown(counter_view)) {
+        counter_chapter = index;
+        apple_view_invalidate(counter_view);
+    }
+}
 
 void rainbos_init(const struct rainbos_api *api)
 {

@@ -1,9 +1,12 @@
 {
   "name": "chapters",
-  "version": "1.0",
+  "version": "1.1",
   "display_name": "Chapters",
-  "description": "Hold Select on a podcast episode or audiobook to list its chapters by time and name, and play from one.",
-  "where": "Hold Select › Chapters",
+  "description": "Hold Select on a podcast episode or audiobook to list its chapters by time and name, and play from one. While one with chapters plays, Now Playing's counter shows the chapter, such as Ch 3 of 12.",
+  "where": "Hold Select › Chapters; Now Playing's counter",
   "sources": ["chapters.c"],
-  "hooks": []
+  "hooks": [
+    {"site": "np_counter", "handler": "on_np_counter"},
+    {"site": "np_elapsed", "handler": "on_np_elapsed"}
+  ]
 }
