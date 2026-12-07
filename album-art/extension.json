@@ -1,6 +1,6 @@
 {
   "name": "album-art",
-  "version": "1.0",
+  "version": "1.1",
   "display_name": "Album Art",
   "description": "Shows each album's cover beside the song on Now Playing.",
   "where": "Now Playing",
@@ -10,7 +10,6 @@
     {"site": "np_string", "handler": "on_np_string"},
     {"site": "view_draw", "handler": "on_view_draw"},
     {"site": "text_drawn", "handler": "on_text_drawn"},
-    {"site": "event", "handler": "on_event"},
-    {"site": "disk_mode_unmount", "handler": "on_disk_mode"}
+    {"site": "event", "handler": "on_event"}
   ]
 }

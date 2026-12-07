@@ -111,12 +111,14 @@ Now Playing's hooks, sites in `sdk/apple.ld`:
 - `text_drawn`, `0x5bac0`: a text view has drawn its text. After each line, the extension draws the picture or the
   placeholder with Apple's copybits, `0xd6f6c`, into the bitmap the line drew into, at its graphics context's origin, which pushes
   it to the LCD inside Apple's own draw pass.
-- `disk_mode_unmount`, `0xbb804`: a computer has set the player's configuration over USB, and 3.1.1 is about to
-  unmount the data volume for disk mode. `0xbb7fc` retries every millisecond while any file on the volume is open,
-  so the open `covers.bin` kept the player on "Do not disconnect." with its no-entry sign and the computer never saw
-  the disk (ticket [0117](../../../rainbow-ipod-installer/issues/features/0117-a-normal-usb-connection-mounts-in-the-emulator.md)).
-  The extension closes the file here, in the interface task, and opens it again at Now Playing's next draw, so a
-  `covers.bin` the computer replaced is the one read. `core/test_usb.py` plugs USB in with every extension loaded.
+The extension also gives the core's `on_unmount` (API 1.7, ticket 0125) a function. When a computer has set the
+player's configuration over USB, 3.1.1 is about to unmount the data volume for disk mode, and `0xbb7fc` retries every
+millisecond while any file on the volume is open, so the open `covers.bin` kept the player on "Do not disconnect."
+with its no-entry sign and the computer never saw the disk (ticket
+[0117](../../../rainbow-ipod-installer/issues/features/0117-a-normal-usb-connection-mounts-in-the-emulator.md)).
+The core calls the function there, in the interface task; it closes the file, and Now Playing opens it again at its
+next draw, so a `covers.bin` the computer replaced is the one read. `core/test_usb.py` plugs USB in with every
+extension loaded. Until 1.1 the extension hooked that moment, `0xbb804`, itself; the core holds it now.
 
 The `event` hook belongs to Update Album Art, below.
 
