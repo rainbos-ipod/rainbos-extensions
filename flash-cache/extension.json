@@ -1,9 +1,0 @@
-{
-  "name": "flash-cache",
-  "version": "1.0",
-  "display_name": "Flash Cache",
-  "description": "On a player with flash storage instead of a hard disk, reads songs ahead 8 MB at a time instead of 32, which leaves about 16 MB more memory for large libraries. A hard disk keeps Apple's cache.",
-  "where": "At startup",
-  "sources": ["flash_cache.c"],
-  "hooks": []
-}
