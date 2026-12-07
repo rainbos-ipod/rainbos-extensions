@@ -42,7 +42,9 @@ python3 extensions/chapters/test_chapters.py
 It needs what `core/test_e2e.py` needs. It takes about two minutes, five runs of rainbow-emu at once, on a testlib
 disk that [`chapter_disk.py`](chapter_disk.py) gives a podcast playlist: "Chapter track", an AAC book of an hour
 with six named chapters, one of them UTF-16 and one too long for a row; "Database chapters", a 600 s MP3 with a
-kind 17 list of five; "Many chapters", a book with 200; and "No chapters". A probe after Apple's seek logs each
+kind 17 list of five; "Many chapters", a book with 200; and "No chapters". Each episode is marked as iTunes marks
+one, with the podcast flag, a release date and a short description, so Now Playing is Apple's podcast Now Playing
+([ticket 0140](../../../rainbow-ipod-installer/issues/features/0140-testlib-podcasts-as-itunes-writes-them.md)). A probe after Apple's seek logs each
 position it moves to. It checks:
 
 - a hold on an item with chapters and nothing playing opens Options with Chapters alone;

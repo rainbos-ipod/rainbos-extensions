@@ -17,7 +17,9 @@ type 3, as iTunes 4.9 writes), with two shows:
   kind 17 chapter list (DB_CHAPTERS); "Many chapters", the second book (1 h, MANY equal chapters).
 - Second Show: "No chapters", the fourth song.
 
-The episodes carry iTunes' podcast flags on the track: skip when shuffling and remember position. The kind 17 list is
+The episodes carry what iTunes writes on an episode's track: the podcast flag (`+0xa7`, which makes 3.1.1 play it on
+its podcast Now Playing, with the chapter's title at the first Select and the show notes at the second), skip when
+shuffling, remember position, a release date and a short description (kind 14). The kind 17 list is
 a `sean` of `chap` atoms, each its start in ms and a `name` atom of UTF-16BE, then a `hedr` whose data is 0 and 1, as
 the development player's three lists are. Everything is generated; no Apple bytes go in.
 """
@@ -34,6 +36,8 @@ UTF16_TITLES = {3}
 DB_CHAPTERS = [(0, "Intro"), (120000, "Origin Story"), (240000, "Ünïcode Chapter"), (360000, "Research and Genre"),
                (480000, "Outro")]
 MANY = 200
+# Each episode's release date, 1 January 2026 in the database's seconds from 1904, as testlib writes for episodes.
+RELEASED = 3850070400
 CHAPTER_TRACK_PATH = "iPod_Control/Music/F40/CHAPTRK.m4b"
 MANY_PATH = "iPod_Control/Music/F41/MANYCHAP.m4b"
 # Episodes, in the order Apple's episode list shows them: (title, song index in the disk).
@@ -217,13 +221,16 @@ def rewrite_disk(img):
             struct.pack_into("<I", h, 0x28, HOUR_MS)
             struct.pack_into("<I", h, 0x3c, 22050 << 16)
             struct.pack_into("<I", h, 0x24, book_bytes)
+        struct.pack_into("<I", h, 0x8c, RELEASED)
         h[0xa5] = 1
         h[0xa6] = 1
+        h[0xa7] = 1
         struct.pack_into("<I", h, 0xd0, 4)
         kind = lambda k: u32(k[1], 12)
         for k, text in ((1, title), (2, path), (6, "AAC audio file" if book_bytes is not None else None)):
             if text is not None:
                 kids = [smhod(k, text) if kind(m) == k else m for m in kids]
+        kids.append(smhod(14, f"About {title}: a short description."))
         mhits[i] = (t[0], bytes(h), kids + list(extra))
 
     return D, (vol, fat0, fatsz, bps, nfat, cl, cpos, ent, chain), db, tracks_sd, pl_sd, ids, set_track
