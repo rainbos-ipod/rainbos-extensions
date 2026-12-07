@@ -1,9 +1,9 @@
 {
   "name": "descriptions",
-  "version": "1.0",
+  "version": "2.0",
   "display_name": "Podcast Descriptions",
-  "description": "Frees the memory podcast descriptions take, which the player never shows.",
-  "where": "Music › Podcasts",
+  "description": "Hold Select on a podcast episode to read its description, and free the memory descriptions take.",
+  "where": "Hold Select on an episode › Description",
   "sources": ["descriptions.c"],
   "hooks": [
     {"site": "import_tracks", "handler": "on_import_tracks"},
