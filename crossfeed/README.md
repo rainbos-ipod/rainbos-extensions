@@ -38,12 +38,14 @@ exactly what the C did.
 
 ## Where it runs
 
-The extension hooks `site_dsp_out`, `0x115c1c`, in the output worker's DSP chain `0x115b68` on the CPU: the
-instruction after the call at `0x115c18`, where every MP3, AAC and WAV slot is final 16-bit interleaved stereo at
-the output rate, after the EQ. `r6` is the slot and `r0` its length in bytes, 1,152 frames (1,024 for AAC). It works
-on the slot in place and keeps its state, the last 13 frames and each channel's low-pass, from slot to slot. Turning
-Crossfeed on clears the state. With Crossfeed off the handler returns before reading the slot, so the output is
-stock's sample for sample.
+Crossfeed is a stage in the core's audio chain, `add_audio` at `RAINBOS_AUDIO_CROSSFEED` (API 1.6, ticket 0107;
+see the core's [Audio stages](../../core/README.md#audio-stages)), which runs at `0x115c1c` in the output worker's
+DSP chain `0x115b68` on the CPU: the instruction after the call at `0x115c18`, where every MP3, AAC and WAV slot is
+final 16-bit interleaved stereo at the output rate, after the EQ. Version 1.0 hooked that site itself. A slot is
+1,152 frames (1,024 for AAC). It works on the slot in place and keeps its state, the last 13 frames and each
+channel's low-pass, from slot to slot. Turning Crossfeed on clears the state, and so does a slot that passes it by
+with no frames, because Mono Audio, earlier in the chain, is on and ended it. With Crossfeed off the stage returns
+before reading the slot, so the output is stock's sample for sample.
 
 ## The setting
 

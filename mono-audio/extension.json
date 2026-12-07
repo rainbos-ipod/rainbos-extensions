@@ -1,0 +1,9 @@
+{
+  "name": "mono-audio",
+  "version": "1.0",
+  "display_name": "Mono Audio",
+  "description": "Plays both channels mixed together in each ear, for hearing in one ear or sharing a pair of earbuds.",
+  "where": "Settings › Mono Audio",
+  "menu_item": {"menu": "Settings", "after": "Sound Check", "label": "Mono Audio"},
+  "sources": ["mono_audio.c"]
+}

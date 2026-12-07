@@ -1,8 +1,8 @@
 /* Crossfeed: mixes some of each channel into the other for headphone listening (ticket 0085, on the findings of
  * ticket 0048).
  *
- * Each output slot passes the DSP chain's site 0x115c1c as final 16-bit interleaved stereo, after the EQ, on the
- * CPU, for every format. With Crossfeed on, each frame becomes
+ * A stage in the core's audio chain (API 1.6), at RAINBOS_AUDIO_CROSSFEED: each output slot reaches it as final
+ * 16-bit interleaved stereo, after the EQ, on the CPU, for every format. With Crossfeed on, each frame becomes
  *
  *     left  = DIRECT x left  + CROSS x lowpass(right, 13 frames ago)
  *     right = DIRECT x right + CROSS x lowpass(left, 13 frames ago)
@@ -121,12 +121,14 @@ __asm__(
 _Static_assert(DELAY == 13 && LOWPASS == 0x184d && CROSS == 0x2fc8 && DIRECT == 0x5038 && LP_BITS == 14,
                "cf_run's constants");
 
-void on_dsp_out(rainbos_u32 *r)
+/* An earlier stage, Mono Audio, may end the chain: the slot then passes with no frames, and the history no longer
+ * follows the music. */
+static int stage(rainbos_u32 *frame, rainbos_u32 frames)
 {
-    u32 *frame = (u32 *)r[6];
-    u32 frames = r[0] / 4;
-    if (!on)
-        return;
+    if (!frames)
+        restart = 1;
+    if (!on || !frames)
+        return 0;
     if (restart) {
         restart = 0;
         state.at = 4 * (DELAY - 1);
@@ -134,8 +136,8 @@ void on_dsp_out(rainbos_u32 *r)
         for (u32 i = 0; i < DELAY; i++)
             state.ring[i] = 0;
     }
-    if (frames)
-        cf_run(frame, frames, &state);
+    cf_run(frame, frames, &state);
+    return 0;
 }
 
 static unsigned value(void)
@@ -183,8 +185,9 @@ void rainbos_init(const struct rainbos_api *api)
     fn = api->register_function(choose);
     label = api->register_string("Crossfeed");
     id = api->register_value(value);
-    if (!fn || !label || !id || api->add_setting(RAINBOS_SETTING_SOUND_CHECK, RAINBOS_TAG_ID(fn), label, id)) {
-        api->log("crossfeed: no room for the Settings item; Crossfeed left off");
+    if (!fn || !label || !id || api->add_setting(RAINBOS_SETTING_SOUND_CHECK, RAINBOS_TAG_ID(fn), label, id) ||
+        api->add_audio(RAINBOS_AUDIO_CROSSFEED, stage)) {
+        api->log("crossfeed: no room for the Settings item or the audio stage; Crossfeed left off");
         on = 0;
         return;
     }
