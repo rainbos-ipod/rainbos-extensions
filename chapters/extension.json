@@ -1,0 +1,9 @@
+{
+  "name": "chapters",
+  "version": "1.0",
+  "display_name": "Chapters",
+  "description": "Hold Select on a podcast episode or audiobook to list its chapters by time and name, and play from one.",
+  "where": "Hold Select › Chapters",
+  "sources": ["chapters.c"],
+  "hooks": []
+}
