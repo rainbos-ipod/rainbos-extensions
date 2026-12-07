@@ -30,11 +30,10 @@ extern u32 apple_chapter_start(u32 object, u32 n);
 extern int apple_chapter_name(u32 object, u32 ms, u32 tag, u32 zero, u32 bytes, u16 *buf);
 extern void apple_play_row(u32 manager, int row);
 extern void apple_play_seek(u32 audio, u32 ms);
+extern u32 apple_browse_nth(u32 list, u32 order, u32 filter, u32 i);
 extern int apple_find_global(u32 scope, u32 tagged_id, u32 *slot);
 extern void apple_store_ref(u32 *slot, u32 value);
 extern int apple_call(u32 scope, u32 function, u32 nargs, u32 *argv, u32 *result);
-/* (list, order, filter, i) -> the list's i-th node in that order, as Apple's add of a row walks it. */
-#define apple_browse_nth ((u32 (*)(u32, u32, u32, u32))0x6e400)
 
 #define NIL 0x80000001u
 #define SCOPE (*(volatile u32 *)0x1041bab4)
