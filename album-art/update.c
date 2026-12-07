@@ -18,6 +18,9 @@
  *    album_art.c copy that over covers.bin. covers.bin is untouched until then, so a run cut short leaves it whole,
  *    and a copy cut short is finished at the next boot.
  *
+ * A computer taking the player over USB stops a run as it is (ticket 0126): disk mode waits for every file on the
+ * volume to close, so the core's on_unmount closes them all and keeps nothing; the next run makes those albums again.
+ *
  * Every buffer is static, but for the window and row png.c borrows from Apple's heap while a PNG decodes. */
 
 #include <stdarg.h>
@@ -720,7 +723,7 @@ COLD static void look_some(u32 until)
 /* ---- writing covers.bin --------------------------------------------------------------------------------------- */
 
 static u32 staged;
-static int out_fd, write_failed;
+static int out_fd = -1, write_failed;
 
 COLD static void out_flush(void)
 {
@@ -834,12 +837,14 @@ COLD static int write_covers(void)
             out_copy(scratch_fd, 0, added * PICTURE_BYTES);
     }
     out_flush();
-    apple_close(out_fd);
+    if (out_fd >= 0)
+        apple_close(out_fd);
+    out_fd = -1;
     if (write_failed) {
         /* Empty covers.new, so nothing copies it. */
-        out_fd = apple_open(apple_current_volume(), NEW_PATH, WRITE);
-        if (out_fd >= 0)
-            apple_close(out_fd);
+        int f = apple_open(apple_current_volume(), NEW_PATH, WRITE);
+        if (f >= 0)
+            apple_close(f);
         return -1;
     }
     /* covers_open finds covers.new whole and copies it over covers.bin, as at a boot after a copy cut short. */
@@ -1159,6 +1164,7 @@ COLD static int start(u32 receiver, u32 nargs, u32 *argv, u32 *result)
     u32 controller = native(G_CONTROLLER);
     if (!controller)
         return 1;
+    covers_reopen();
     nalbums = more_left = added = without_art = skipped = 0;
     have_last = 0;
     decoding = 0;
@@ -1204,6 +1210,39 @@ void on_event(u32 *r)
     busy = 0;
 }
 
+/* The core calls this just before disk mode unmounts the data volume for a computer on USB (on_unmount, ticket
+ * 0126), in the interface task, which waits there while any file on the volume is open. A run stops where it is and
+ * keeps nothing, so covers.bin stays as it was: writing the finished albums would hold the computer for as long as
+ * a whole covers.bin takes, and the next run makes them again. The scratch file is emptied. A write of covers.new
+ * cut short leaves it whole, and the next open of covers.bin finishes the copy, or not whole, and nothing copies
+ * it. Should the unmount come inside a slice, from a wait in Apple's file layer, every file is closed all the same,
+ * and the slice, finding them closed, ends the run when it returns. */
+static void stop_for_unmount(void)
+{
+    if (state != LOOKING && state != MAKING)
+        return;
+    int making = state == MAKING;
+    close_song();
+    window_use(-1);
+    if (out_fd >= 0)
+        apple_close(out_fd);
+    if (scratch_fd >= 0)
+        apple_close(scratch_fd);
+    if (db_fd >= 0)
+        apple_close(db_fd);
+    out_fd = scratch_fd = db_fd = -1;
+    if (making) {
+        int f = apple_open(apple_current_volume(), SCRATCH_PATH, WRITE);
+        if (f >= 0)
+            apple_close(f);
+    }
+    stop_asked = 1;
+    state = DONE;
+    say("album-art: Update Album Art stopped for a USB connection while %s; kept none of its %u albums",
+        making ? "making art" : "looking", nalbums);
+    status("Stopped for a USB connection.");
+}
+
 static unsigned no_value(void)
 {
     return 0;
@@ -1212,6 +1251,7 @@ static unsigned no_value(void)
 void update_init(const struct rainbos_api *api)
 {
     task_sp = stack_here();
+    api->on_unmount(stop_for_unmount);
     unsigned id = api->register_function(start), label = api->register_string(LABEL);
     unsigned value = api->register_value(no_value);
     int lines_ok = 1;

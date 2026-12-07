@@ -58,6 +58,7 @@ extern u32 covers_version, covers_entries, covers_pictures, covers_picture_at;
 /* Opens covers.bin and reads its header; first finishes a rewrite cut short. Returns 0, or -1 and logs why. */
 int covers_open(void);
 void covers_close(void);
+void covers_reopen(void);
 /* Finds a key in covers.bin's entries: 1 and its picture index in *index, 0 if it has none, -1 on a failed read. */
 int covers_find(u32 hi, u32 lo, u32 *index);
 /* Now Playing looks its album up again at the next draw. */

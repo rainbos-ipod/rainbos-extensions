@@ -111,12 +111,14 @@ Now Playing's hooks, sites in `sdk/apple.ld`:
 - `text_drawn`, `0x5bac0`: a text view has drawn its text. After each line, the extension draws the picture or the
   placeholder with Apple's copybits, `0xd6f6c`, into the bitmap the line drew into, at its graphics context's origin, which pushes
   it to the LCD inside Apple's own draw pass.
-- `disk_mode_unmount`, `0xbb804`: a computer has set the player's configuration over USB, and 3.1.1 is about to
-  unmount the data volume for disk mode. `0xbb7fc` retries every millisecond while any file on the volume is open,
-  so the open `covers.bin` kept the player on "Do not disconnect." with its no-entry sign and the computer never saw
-  the disk (ticket [0117](../../../rainbow-ipod-installer/issues/features/0117-a-normal-usb-connection-mounts-in-the-emulator.md)).
-  The extension closes the file here, in the interface task, and opens it again at Now Playing's next draw, so a
-  `covers.bin` the computer replaced is the one read. `core/test_usb.py` plugs USB in with every extension loaded.
+The extension also gives the core's `on_unmount` (API 1.7, ticket 0125) a function. When a computer has set the
+player's configuration over USB, 3.1.1 is about to unmount the data volume for disk mode, and `0xbb7fc` retries every
+millisecond while any file on the volume is open, so the open `covers.bin` kept the player on "Do not disconnect."
+with its no-entry sign and the computer never saw the disk (ticket
+[0117](../../../rainbow-ipod-installer/issues/features/0117-a-normal-usb-connection-mounts-in-the-emulator.md)).
+The core calls the function there, in the interface task; it closes the file, and Now Playing opens it again at its
+next draw, so a `covers.bin` the computer replaced is the one read. `core/test_usb.py` plugs USB in with every
+extension loaded. Until 1.1 the extension hooked that moment, `0xbb804`, itself; the core holds it now.
 
 The `event` hook belongs to Update Album Art, below.
 
@@ -126,7 +128,8 @@ A Settings item after Contrast. Choosing it opens a screen titled Album Art that
 and then says what happened in sentences, each starting a line: "Found 12 new albums. Added art for 9. 1 has no art.
 Could not read 2.", naming only the counts that are not 0, or, when every album already has an entry, "Every album is
 already checked. 16 have art. 12 have none." from covers.bin's header (ticket 0111). Nothing on it is a row: nothing
-is highlighted, and Select and the wheel do nothing. Nothing runs at any other time. Menu stops it and keeps the albums it finished. The work is in [`update.c`](update.c), the decoders in
+is highlighted, and Select and the wheel do nothing. Nothing runs at any other time. Menu stops it and keeps the albums it finished; a USB connection stops it and
+keeps none (see below). The work is in [`update.c`](update.c), the decoders in
 [`jpeg.c`](jpeg.c) and [`png.c`](png.c).
 
 **In slices.** The work runs from the interface task's event loop, hooked at `site_event`, `0x7cdf0`, the
@@ -179,6 +182,17 @@ art at once. Until then `covers.bin` is untouched, so a run cut short leaves it 
 `covers.new` whole, and the next boot finishes the copy before it opens `covers.bin`. Apple's file layer has no
 rename or delete, so the two files stay behind, empty. Without `covers.bin` the run writes one from nothing, if
 `RainbOS\art` is there.
+
+**A USB connection.** A computer taking the player over USB stops a run where it is (ticket 0126). The core calls
+the extension through `on_unmount` just before disk mode unmounts the data volume, which waits while any file on it
+is open: the run closes the song, the iTunesDB, `update.tmp` and `covers.new`, empties `update.tmp`, keeps none of
+the albums it made, and logs "stopped for a USB connection while looking" or "while making art". `covers.bin` stays
+as it was, since writing the finished albums would hold the computer for as long as a whole `covers.bin` takes; the
+next run makes them again. The unmount comes in the interface task between two of the run's slices, so a write of
+`covers.bin`, which takes one slice, finishes before it. Should it come inside a slice, from a wait in Apple's file
+layer, every file is closed all the same, and a `covers.new` cut short is either whole, and the next open of
+`covers.bin` finishes the copy, or not, and nothing copies it. Album Art closes `covers.bin` at the same moment and
+opens it again before the next run, which would otherwise find every album new.
 
 **The decoder.** Baseline JPEG only, 8-bit, greyscale or YCbCr at any sampling, with restart markers, in one scan
 or one scan a component. It decodes only the luminance and only as much of it as the picture needs: at 1/2, 1/4 or

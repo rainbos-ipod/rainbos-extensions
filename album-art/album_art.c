@@ -284,10 +284,7 @@ void on_view_draw(u32 *r)
     u32 view = r[0];
     if (!provider || !is_line(view))
         return;
-    if (closed_for_disk_mode) {
-        closed_for_disk_mode = 0;
-        covers_open();
-    }
+    covers_reopen();
     if (covers_fd < 0)
         return;
     update();
@@ -313,15 +310,24 @@ void on_text_drawn(u32 *r)
 }
 
 /* Disk mode waits for every file on the data volume to close before the computer sees the disk, so a covers.bin
- * kept open stopped a normal USB connection from mounting (ticket 0117). This closes it as disk mode starts, in the
- * interface task, the one Now Playing and Update Album Art run in. The computer may replace the file, so Now Playing
- * opens it again, whichever it is then, the next time it draws. */
-void on_disk_mode(u32 *r)
+ * kept open stopped a normal USB connection from mounting (ticket 0117). The core calls this as disk mode is about
+ * to unmount (on_unmount, ticket 0125), in the interface task, the one Now Playing and Update Album Art run in. The
+ * computer may replace the file, so Now Playing opens it again, whichever it is then, the next time it draws. */
+static void on_unmount(void)
 {
-    (void)r;
     if (covers_fd >= 0) {
         covers_close();
         closed_for_disk_mode = 1;
+    }
+}
+
+/* Opens covers.bin again if the unmount closed it, before anything reads it: Now Playing's next draw, or Update Album
+ * Art's next run, which would otherwise find every album new. */
+void covers_reopen(void)
+{
+    if (closed_for_disk_mode) {
+        closed_for_disk_mode = 0;
+        covers_open();
     }
 }
 
@@ -423,5 +429,6 @@ void rainbos_init(const struct rainbos_api *api)
     bitmap[7] = SIDE;
     if (covers_open() == 0)
         api->log("album-art: Now Playing shows art from covers.bin");
+    api->on_unmount(on_unmount);
     update_init(api);
 }
