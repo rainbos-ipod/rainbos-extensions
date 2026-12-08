@@ -1,0 +1,48 @@
+# The catalog's registry: every extension the catalog lists, by id, and the folder that holds it.
+#
+# An id is the extension's `name` in its extension.json, and its tags are `<id>/vX.Y`. A folder with an
+# extension.json that is not listed here fails `python3 tools/catalog.py check`. See catalog/README.md.
+
+[catalog]
+# The GitHub repository the catalog's download links start at. The owner is a placeholder until the repository is
+# published; the workflow passes the real one, and RAINBOS_CATALOG_REPOSITORY or --repository override it locally.
+repository = "https://github.com/OWNER/rainbos-extensions"
+
+[extensions.album-art]
+path = "album-art"
+
+[extensions.album-artists]
+path = "album-artists"
+
+[extensions.album-mix]
+path = "album-mix"
+
+[extensions.chapters]
+path = "chapters"
+
+[extensions.crossfeed]
+path = "crossfeed"
+
+[extensions.custom-eq]
+path = "custom-eq"
+
+[extensions.gapless]
+path = "gapless"
+
+[extensions.hold-menu]
+path = "hold-menu"
+
+[extensions.long-names]
+path = "long-names"
+
+[extensions.lyrics]
+path = "lyrics"
+
+[extensions.mono-audio]
+path = "mono-audio"
+
+[extensions.quick-scroll]
+path = "quick-scroll"
+
+[extensions.up-next]
+path = "up-next"

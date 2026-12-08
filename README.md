@@ -67,3 +67,12 @@ The firmware repository's `tools/release.py` builds a release from both reposito
 extension here. When you change an extension's code, raise its `version` in its `extension.json` in the same commit,
 as the firmware README's [Extension versions](../rainbos-4g/README.md#extension-versions) describes; the release
 tool refuses a changed `.rbx` whose version did not change.
+
+## The catalog
+
+The installer app finds the extensions through a catalog: `catalog.json`, on this repository's `catalog` branch,
+which lists each extension at its newest `<id>/vX.Y` tag with a link to its `.rbx` on that tag's GitHub Release.
+[`catalog/sources.toml`](catalog/sources.toml) registers the extensions, [`tools/catalog.py`](tools/catalog.py)
+builds, validates and publishes the catalog, and the workflow in `.github/workflows/catalog.yml` runs it on each
+tag. [catalog/README.md](catalog/README.md) documents the format for the app and how it is made.
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to add an extension by pull request.

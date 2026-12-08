@@ -1,0 +1,90 @@
+# Contributing an extension
+
+Extensions come to the catalog by pull request to this repository. Once merged and tagged, the workflow builds the
+extension, publishes it on a GitHub Release and lists it in the catalog the installer app reads
+([catalog/README.md](catalog/README.md)). Everything here is GPL-3.0, as RepriseOS's extensions are, and an
+extension you contribute is too.
+
+Start from `extensions/hello` in the firmware repository, [rainbos-4g](../rainbos-4g), the smallest extension. The
+SDK is that repository's `sdk/rainbos.h`, and the hook sites are in its `sdk/apple.ld`; its README explains both.
+The extensions here are fuller examples.
+
+**Never add Apple's firmware, a dump, a screenshot or a built `.rbx` to a commit.** `build/` is ignored for that
+reason.
+
+## Layout
+
+One folder at the top of the repository, named as the extension's id:
+
+```
+my-extension/
+  extension.json          the manifest
+  my_extension.c          the sources extension.json lists
+  README.md               what it does, how it works, the Apple addresses it relies on and how they were found
+  test_my_extension.py    its end-to-end test in rainbow-emu
+```
+
+The id is lower-case words joined by hyphens, at most 19 characters. `extension.json`:
+
+```json
+{
+  "name": "my-extension",
+  "version": "1.0",
+  "display_name": "My Extension",
+  "description": "One plain sentence about what it does for the person.",
+  "where": "Settings › My Extension",
+  "menu_item": {"menu": "Settings", "after": "Sound Check", "label": "My Extension"},
+  "sources": ["my_extension.c"],
+  "hooks": [{"site": "np_string", "handler": "on_np_string"}]
+}
+```
+
+`name`, `version`, `display_name`, `description`, `where` and `sources` are required; `menu_item`, `hooks`,
+`developer` and `conflicts` are optional. The firmware repository's `tools/release.py` describes each field. A new
+hook site goes in the firmware repository's `sdk/apple.ld` by a pull request there first.
+
+Register it in [`catalog/sources.toml`](catalog/sources.toml):
+
+```toml
+[extensions.my-extension]
+path = "my-extension"
+```
+
+## Test
+
+Write `test_my_extension.py` the way the others are written: build the core and the extension, boot them in
+rainbow-emu on a testlib disk, drive the screens, and assert on screenshots and the loader's log. Then:
+
+```sh
+S=~/ipod-research/4g-mono/stock/Firmware-4.3.1.1
+python3 ../rainbos-4g/core/build_ext.py --stock $S --out build/ext my-extension
+python3 my-extension/test_my_extension.py
+python3 tools/catalog.py check          # the registry and every extension.json
+python3 regress.py -j 2                 # every extension's test, to show yours breaks none of them
+```
+
+The [README](README.md#build-and-test) lists what the tests need. In the pull request, say what the extension
+does, which Apple functions and addresses it relies on, and paste the test's result; the reviewer runs the same
+tests, since the workflow can't boot the emulator.
+
+## Version bump
+
+A new extension starts at `"1.0"`. Every later change to an extension's code raises its `version` in the same
+pull request: the minor for a fix (`1.0` to `1.1`), the major for a change a person would notice. The installer
+updates an installed extension only when the catalog's version is newer, so a change without a bump never reaches
+anyone. A change to only its README or test needs no bump.
+
+## Tag
+
+After the pull request is merged, a maintainer tags the merge commit with the extension's id and new version and
+pushes the tag:
+
+```sh
+git tag my-extension/v1.0
+git push origin my-extension/v1.0
+```
+
+The tag's version must be the one in `extension.json` at that commit; the workflow refuses it otherwise and the
+catalog stays as it was. The workflow then builds the extension as it is at the tag, creates the `my-extension/v1.0`
+release with `my-extension.rbx`, and commits the refreshed `catalog.json` to the `catalog` branch. A tag is
+permanent: to fix a release, bump the version and tag again.
