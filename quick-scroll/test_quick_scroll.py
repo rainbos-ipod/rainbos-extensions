@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """End-to-end check of the Quick Scroll extension in rainbow-emu.
 
-    python3 extensions/quick-scroll/test_quick_scroll.py
+    python3 quick-scroll/test_quick_scroll.py
 
 Builds the core, Quick Scroll, Album Artists and the test's probe extension in probe/, and boots runs in rainbow-emu at
 once:
@@ -31,15 +31,15 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-CORE = HERE.parent.parent / "core"
-sys.path.insert(0, str(CORE))
+sys.path.insert(0, str(HERE.parent))
+from firmware import CORE, ROOT  # noqa: E402
 sys.path.insert(0, str(HERE))
 import build_ext  # noqa: E402
 import oddnames  # noqa: E402
-from paths import EMU, INSTALLER, REPO, STOCK, TESTLIB  # noqa: E402
+from paths import EMU, INSTALLER, STOCK, TESTLIB  # noqa: E402
 from test_e2e import AREA_BYTES, png_pixels, run, screen_rows  # noqa: E402
 
-WORK = REPO / "build/quick-scroll-test"
+WORK = ROOT / "build/quick-scroll-test"
 PROBE = HERE / "probe"
 # The end of Apple's list wheel handler 0x86670, where the probe reads the list: mov r0, #1.
 PROBE_SITES = {"qs_wheel_done": 0x8676C}

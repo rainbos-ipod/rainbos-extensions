@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """End-to-end check of the Gapless extension in rainbow-emu.
 
-    python3 extensions/gapless/test_gapless.py
+    python3 gapless/test_gapless.py
 
 Builds the core and Gapless and a firmware area with the core, then boots it in rainbow-emu several runs at once and
 records what the I2S output plays with `record`. The music is one signal split into four WAV tracks of awkward
@@ -40,14 +40,14 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-CORE = HERE.parent.parent / "core"
-sys.path.insert(0, str(CORE))
-from paths import EMU, INSTALLER, REPO, STOCK, TESTLIB  # noqa: E402
+sys.path.insert(0, str(HERE.parent))
+from firmware import CORE, FIRMWARE, ROOT  # noqa: E402
+from paths import EMU, INSTALLER, STOCK, TESTLIB  # noqa: E402
 from test_e2e import AREA_BYTES, png_pixels, run, screen_rows  # noqa: E402
 
-WORK = REPO / "build/gapless"
+WORK = ROOT / "build/gapless"
 PROBE = Path(os.environ.get("RAINBOW_GAPLESS_PROBE",
-                            REPO / "research/0049-gapless/probe/target/release/gapless-probe"))
+                            FIRMWARE / "research/0049-gapless/probe/target/release/gapless-probe"))
 RATE = 44100
 # Ticket 0049's first album: each length leaves a different short last slot of the WAV decoder's 1,152 frames.
 TRACKS = (44417, 30011, 52000, 40000)

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """End-to-end check of Custom EQ in rainbow-emu, recorded at the I2S output.
 
-    python3 extensions/custom-eq/test_custom_eq.py
+    python3 custom-eq/test_custom_eq.py
 
 Builds the core, Custom EQ and a firmware area with the core, and testlib disks whose songs are sines at -6 dBFS at
 each band's centre, with the extension. Then it boots them in rainbow-emu at once:
@@ -31,13 +31,13 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-CORE = HERE.parent.parent / "core"
-sys.path.insert(0, str(CORE))
-from paths import EMU, INSTALLER, REPO, STOCK, TESTLIB  # noqa: E402
+sys.path.insert(0, str(HERE.parent))
+from firmware import CORE, ROOT  # noqa: E402
+from paths import EMU, INSTALLER, STOCK, TESTLIB  # noqa: E402
 from test_e2e import AREA_BYTES, png_pixels, run, screen_rows  # noqa: E402
 from test_eq import INPUT_RMS_DB, PRESETS, clipped, frames, level_db, songs  # noqa: E402
 
-WORK = REPO / "build/custom-eq"
+WORK = ROOT / "build/custom-eq"
 EXT = "RainbOS/ext/custom-eq.rbx"
 RATE = 44100
 # The LCD's rows in rainbow-emu's screenshots.

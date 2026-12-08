@@ -1,7 +1,7 @@
 # Custom EQ
 
 Adds a Custom preset to Settings > EQ and a Custom EQ item to Settings, after EQ, which opens a list of five bands
-([ticket 0073](../../../rainbow-ipod-installer/issues/features/0073-custom-eq-in-the-emulator.md)). Select on a band
+([ticket 0073](../../rainbow-ipod-installer/issues/features/0073-custom-eq-in-the-emulator.md)). Select on a band
 raises its gain by 3 dB, from +12 dB round to -12 dB. Choosing Custom in Settings > EQ plays every track through the
 bands; a change made while Custom is chosen applies to what is playing.
 
@@ -26,9 +26,9 @@ Choices, and why:
   60 and don't fit.
 - **The bands are Apple's filters.** The extension copies Apple's 55 records into a table of its own, appends its 40
   (`records.h`, written by `gen_records.py`), and points Apple's table word `0x1041b5b8` and count `0x103925d8` at
-  them, as [the audio path findings](../../../rainbow-ipod-installer/docs/research/audio-path-and-eq.md) suggest.
+  them, as [the audio path findings](../../rainbow-ipod-installer/docs/research/audio-path-and-eq.md) suggest.
   Apple's loader then fills the EQ block as for any preset, so the core's pre-cut
-  ([ticket 0069](../../core/README.md)) lowers a boost by its peak and Custom never clips. The codec's bass and
+  ([ticket 0069](../../rainbos-4g/core/README.md)) lowers a boost by its peak and Custom never clips. The codec's bass and
   treble are not used.
 - **Custom sits with Apple's presets.** After each library load, at the new site `site_eq_presets_made`
   (`0x98134`, the end of `0x980bc`), the extension adds a node named Custom to Apple's preset list through
@@ -36,7 +36,7 @@ Choices, and why:
   values are the bands' filter numbers. Apple applies Custom exactly as its own presets: by name, from the node, at
   each track start. Changing a band updates the node and, when Custom is the chosen preset, chooses it again
   through `0xc5cf0`, as Settings > EQ does.
-- **The band list is one of the core's lists** ([API 1.3](../../core/README.md#lists)), on Apple's Artists screen
+- **The band list is one of the core's lists** ([API 1.3](../../rainbos-4g/core/README.md#lists)), on Apple's Artists screen
   `0x2610`. The core answers the rows from the extension's text, calls the extension on Select, and closes the list
   on Menu or whenever an Artists list opens. After a Select, `redraw_row` highlights the same row again, which
   redraws it with its new text and keeps the highlight where it is. Rows show Apple's arrow, which the screen draws
@@ -48,7 +48,7 @@ Choices, and why:
 - **The Settings item shows Apple's arrow and no value,** as EQ and the other rows that open something do; the values
   are on the list it opens. Apple draws a Settings row's right-hand side from `'Str '` and `'BMap'` looked up with
   the item's word 6. The item's word 6 is `0x25ae`, About's: `'BMap'` `0x25ae` is the arrow and no `'Str '` has that
-  ID ([ticket 0113](../../../rainbow-ipod-installer/issues/features/0113-the-eq-row-s-arrow-in-the-emulator.md)). A
+  ID ([ticket 0113](../../rainbow-ipod-installer/issues/features/0113-the-eq-row-s-arrow-in-the-emulator.md)). A
   value from `register_value` would show no arrow, because the core answers no `'BMap'`.
 - **Custom chosen stays chosen over a restart.** Apple saves the choice by name in `iPod_Control\Device\Preferences`
   (a counted UTF-16 name at file offset `0x8ea`). At start-up the first library load makes the player before the
@@ -69,7 +69,7 @@ emulator while playing AAC at 256 kb/s. The image is about 5 KiB and the table 3
 ## Test
 
 ```sh
-python3 extensions/custom-eq/test_custom_eq.py
+python3 custom-eq/test_custom_eq.py
 ```
 
 It needs what `core/test_e2e.py` needs and a rainbow-emu with `record` (00e3a7c or later), and takes about a minute.

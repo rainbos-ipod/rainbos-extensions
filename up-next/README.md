@@ -1,10 +1,10 @@
 # Up Next
 
 Play Next and Play Last from any song, album or artist list, and an Up Next list of what plays next
-([ticket 0075](../../../rainbow-ipod-installer/issues/features/0075-up-next-queue-in-the-emulator.md)), with Clear
-Up Next ([ticket 0092](../../../rainbow-ipod-installer/issues/features/0092-clear-up-next.md)) and artists
-([ticket 0093](../../../rainbow-ipod-installer/issues/features/0093-up-next-on-artist-rows.md)), as
-[ticket 0067's findings](../../../rainbow-ipod-installer/docs/research/up-next-queue.md) recommend.
+([ticket 0075](../../rainbow-ipod-installer/issues/features/0075-up-next-queue-in-the-emulator.md)), with Clear
+Up Next ([ticket 0092](../../rainbow-ipod-installer/issues/features/0092-clear-up-next.md)) and artists
+([ticket 0093](../../rainbow-ipod-installer/issues/features/0093-up-next-on-artist-rows.md)), as
+[ticket 0067's findings](../../rainbow-ipod-installer/docs/research/up-next-queue.md) recommend.
 
 ## What a person does
 
@@ -12,7 +12,7 @@ Up Next ([ticket 0092](../../../rainbow-ipod-installer/issues/features/0092-clea
    Add to On-The-Go, Play Next highlighted. A song row is a row of any song list (Songs, an album's or an artist's
    songs, a playlist, a genre's or a composer's), an album row a row of Albums, and an artist row a row of Artists or
    of Album Artists. Options opens on another of Apple's list screens, so Menu gives Artists back on its row. The
-   emulator test covers Songs, Albums, Artists and Album Artists; the other lists end in the same hook ([0067](../../../rainbow-ipod-installer/docs/research/up-next-queue.md#3-which-key-and-how-a-choice-reaches-extension-code)).
+   emulator test covers Songs, Albums, Artists and Album Artists; the other lists end in the same hook ([0067](../../rainbow-ipod-installer/docs/research/up-next-queue.md#3-which-key-and-how-a-choice-reaches-extension-code)).
 2. **Select** a row. Play Next puts the songs straight after the playing song, so the latest Play Next plays first;
    Play Last puts them at the end; an album keeps its track order, and an artist's songs go in the order the
    artist's songs list shows them. Add to On-The-Go is what holding Select does on
@@ -39,7 +39,7 @@ Holding Select stays Apple's own add to On-The-Go when:
 
 - nothing is playing, or the playing queue is On-The-Go itself;
 - Shuffle is on: Apple then plays the queue in its shuffle order, where a copy would go last
-  ([0067, open questions](../../../rainbow-ipod-installer/docs/research/up-next-queue.md#open-for-0075-to-settle)),
+  ([0067, open questions](../../rainbow-ipod-installer/docs/research/up-next-queue.md#open-for-0075-to-settle)),
   and renumbering the order as Pixo Plus does is left for later;
 - the queue plays in an order other than its list's, which the queues started from Songs and from an album in the
   test do not.
@@ -48,7 +48,7 @@ Holding Select stays Apple's own add to On-The-Go when:
 
 | Piece | Where | Does |
 | --- | --- | --- |
-| `choices` | the core's [Options](../../core/README.md#options), API 1.8, at `RAINBOS_OPTION_UP_NEXT` | Play Next, Play Last and Add to On-The-Go, each applying while there is a queue to add to, so that Options opens with them in place of Apple's add, which the core cancels; before API 1.8 this extension hooked `0xb1cd4` itself |
+| `choices` | the core's [Options](../../rainbos-4g/core/README.md#options), API 1.8, at `RAINBOS_OPTION_UP_NEXT` | Play Next, Play Last and Add to On-The-Go, each applying while there is a queue to add to, so that Options opens with them in place of Apple's add, which the core cancels; before API 1.8 this extension hooked `0xb1cd4` itself |
 | `add` | Options' Play Next and Play Last | Checks the queue again and counts the songs (`0x4de7c` for an album), then calls Apple's own copy with the queue as the target instead of On-The-Go: `0x472f0` for a row, `0x48878` for the chosen album. They walk the browse list as Apple's add does, keep what it keeps, and hold the database around the copy |
 | Order | `add` | Walks the browse list in `0x79418`'s order, as Apple's add does, except for an artist's row: that order there is 7, by artist, album and track, and the artist's songs list shows order 6, by album and track. In Album Artists an album artist's albums can have other artists (Various Artists), and order 7 would put them in by those artists, as Apple's add to On-The-Go still does, so `add` walks order 6 |
 | `on_append` | `site_append`, `0x47ea4`, Apple's copy of one entry | During a Play Next only, gives each copy the position `{root, after}`: after the playing entry, then after the copy before it, so an album keeps its order. Otherwise it changes nothing |
@@ -61,14 +61,14 @@ Holding Select stays Apple's own add to On-The-Go when:
 The queue counts its songs in a halfword and Apple's copy never checks it, so `add` refuses anything that would take
 the queue past 60,000 songs, below the wrap at 65,536 and above the largest library a 4G holds in practice. Each
 song added costs about 54 bytes of the queue's pool, and Apple rebuilds the queue's order caches, 12 bytes a song,
-at the next lookup ([0067, memory](../../../rainbow-ipod-installer/docs/research/up-next-queue.md#4-how-the-queues-memory-grows)).
+at the next lookup ([0067, memory](../../rainbow-ipod-installer/docs/research/up-next-queue.md#4-how-the-queues-memory-grows)).
 
 With the extension removed, holding Select adds to On-The-Go as on stock and Music has no Up Next: the core alone.
 
 ## Test
 
 ```sh
-python3 extensions/up-next/test_up_next.py
+python3 up-next/test_up_next.py
 ```
 
 It needs what `core/test_e2e.py` needs, and `tools/testlib` with `--seconds`. It takes about five minutes,

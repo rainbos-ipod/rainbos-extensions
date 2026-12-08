@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """End-to-end check of the Crossfeed extension in rainbow-emu.
 
-    python3 extensions/crossfeed/test_crossfeed.py
+    python3 crossfeed/test_crossfeed.py
 
 Builds the core and Crossfeed and a firmware area with the core, then boots it in rainbow-emu several times at once
 and records what the I2S output plays:
@@ -35,15 +35,15 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-CORE = HERE.parent.parent / "core"
-sys.path.insert(0, str(CORE))
-from paths import EMU, INSTALLER, REPO, STOCK, TESTLIB  # noqa: E402
+sys.path.insert(0, str(HERE.parent))
+from firmware import CORE, FIRMWARE, ROOT  # noqa: E402
+from paths import EMU, INSTALLER, STOCK, TESTLIB  # noqa: E402
 from test_e2e import AREA_BYTES, png_pixels, run, screen_rows  # noqa: E402
 
-WORK = REPO / "build/crossfeed"
+WORK = ROOT / "build/crossfeed"
 # Ticket 0048's probe, which builds a library whose songs are one encoded file.
 PROBE = Path(os.environ.get("RAINBOW_AUDIO_PROBE",
-                            REPO / "research/0048-audio-path/probe/target/release/audio-probe"))
+                            FIRMWARE / "research/0048-audio-path/probe/target/release/audio-probe"))
 RATE = 44100
 
 # The design, from README.md: the opposite channel, delayed 13 frames, low-passed by a one-pole filter at 700 Hz,

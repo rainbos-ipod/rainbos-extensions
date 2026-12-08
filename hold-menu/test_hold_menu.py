@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """End-to-end check of the Hold Menu extension in rainbow-emu.
 
-    python3 extensions/hold-menu/test_hold_menu.py
+    python3 hold-menu/test_hold_menu.py
 
 Builds the core, Hold Menu, Album Artists and a firmware area with the core, then boots the area in rainbow-emu ten
 times at once on 100-track testlib disks:
@@ -26,12 +26,12 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-CORE = HERE.parent.parent / "core"
-sys.path.insert(0, str(CORE))
-from paths import EMU, INSTALLER, REPO, STOCK, TESTLIB  # noqa: E402
+sys.path.insert(0, str(HERE.parent))
+from firmware import CORE, ROOT  # noqa: E402
+from paths import EMU, INSTALLER, STOCK, TESTLIB  # noqa: E402
 from test_e2e import AREA_BYTES, run, screen_rows  # noqa: E402
 
-WORK = REPO / "build/hold-menu"
+WORK = ROOT / "build/hold-menu"
 SCREEN = range(128)
 
 

@@ -1,8 +1,8 @@
 # Hold Menu
 
 Holding Menu on any screen returns to the main menu. A pressed Menu still goes back one screen. Ticket
-[0081](../../../rainbow-ipod-installer/issues/features/0081-hold-menu-for-home-in-the-emulator.md), on the findings
-of [ticket 0068](../../../rainbow-ipod-installer/docs/research/hold-menu.md).
+[0081](../../rainbow-ipod-installer/issues/features/0081-hold-menu-for-home-in-the-emulator.md), on the findings
+of [ticket 0068](../../rainbow-ipod-installer/docs/research/hold-menu.md).
 
 ## How it works
 
@@ -28,7 +28,7 @@ nothing, as on stock.
 ## Test
 
 ```sh
-python3 extensions/hold-menu/test_hold_menu.py
+python3 hold-menu/test_hold_menu.py
 ```
 
 Needs what `core/test_e2e.py` needs. It boots ten runs in rainbow-emu at once, about 25 s in all, and holds Menu deep

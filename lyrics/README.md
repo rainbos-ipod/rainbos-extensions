@@ -1,7 +1,7 @@
 # Lyrics
 
 A song whose file holds lyrics gets one more step on Now Playing
-([ticket 0142](../../../rainbow-ipod-installer/issues/features/0142-lyrics-on-now-playing-in-the-emulator.md)).
+([ticket 0142](../../rainbow-ipod-installer/issues/features/0142-lyrics-on-now-playing-in-the-emulator.md)).
 
 ## What a person does
 
@@ -18,7 +18,7 @@ notes steps.
 
 ## How it works
 
-Now Playing's steps are bytecode ([the script engine](../../../rainbow-ipod-installer/docs/research/tcmd-bytecode.md)),
+Now Playing's steps are bytecode ([the script engine](../../rainbow-ipod-installer/docs/research/tcmd-bytecode.md)),
 read for this ticket with a trace of the scripts each Select runs:
 
 | Script | Does |
@@ -80,7 +80,7 @@ Long Names the marquee's.
 ## Test
 
 ```sh
-python3 extensions/lyrics/test_lyrics.py
+python3 lyrics/test_lyrics.py
 ```
 
 It needs what `core/test_e2e.py` needs and takes about three minutes; it runs rainbow-emu as `RAINBOW_EMU` names it,

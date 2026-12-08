@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """End-to-end check of Long Names in rainbow-emu.
 
-    python3 extensions/long-names/test_long_names.py
+    python3 long-names/test_long_names.py
 
 Builds the core, Long Names, Up Next and a firmware area with the core, and testlib disks with --long-names, whose
 first artist, first album and that album's first two songs have names too wide for a row. Then it boots them in
@@ -29,12 +29,12 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-CORE = HERE.parent.parent / "core"
-sys.path.insert(0, str(CORE))
-from paths import EMU, INSTALLER, REPO, STOCK, TESTLIB  # noqa: E402
+sys.path.insert(0, str(HERE.parent))
+from firmware import CORE, ROOT  # noqa: E402
+from paths import EMU, INSTALLER, STOCK, TESTLIB  # noqa: E402
 from test_e2e import AREA_BYTES, png_pixels, run  # noqa: E402
 
-WORK = REPO / "build/long-names-test"
+WORK = ROOT / "build/long-names-test"
 # A list row is 18 pixels high; the first starts under the title bar.
 ROW_TOP, ROW_HEIGHT = 20, 18
 SCREEN_ROWS = 128

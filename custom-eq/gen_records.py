@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Writes records.h, Custom EQ's filter records, from the design in README.md.
 
-    python3 extensions/custom-eq/gen_records.py
+    python3 custom-eq/gen_records.py
 
 Each band is a peaking biquad from Robert Bristow-Johnson's Audio EQ Cookbook, one octave wide, at one of eight
 gains: -12 to +12 dB in 3 dB steps without 0, which needs no stage. A record is laid out as Apple's: b0 b1 b2 a1 a2

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """End-to-end check of Lyrics in rainbow-emu.
 
-    python3 extensions/lyrics/test_lyrics.py
+    python3 lyrics/test_lyrics.py
 
 Builds the core, Lyrics, Album Art, Chapters and Long Names, a firmware area with the core, and testlib disks of 10
 silent songs of 300 s with --podcasts and --lyrics, whose Rainbow Test playlist starts with six songs: Short Lyrics
@@ -34,12 +34,12 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-CORE = HERE.parent.parent / "core"
-sys.path.insert(0, str(CORE))
-from paths import EMU, INSTALLER, REPO, STOCK, TESTLIB  # noqa: E402
+sys.path.insert(0, str(HERE.parent))
+from firmware import CORE, ROOT  # noqa: E402
+from paths import EMU, INSTALLER, STOCK, TESTLIB  # noqa: E402
 from test_e2e import AREA_BYTES, png_pixels, run, samples, screen_rows  # noqa: E402
 
-WORK = Path(os.environ.get("LYRICS_WORK", REPO / "build/lyrics-test"))
+WORK = Path(os.environ.get("LYRICS_WORK", ROOT / "build/lyrics-test"))
 
 BOOT = "wait 10s\npress select\nwait 1s\nturn 4\nwait 300ms\n"
 OPEN = "press select\nwait 2s\n"

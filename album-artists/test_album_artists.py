@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """End-to-end check of the Album Artists extension in rainbow-emu.
 
-    python3 extensions/album-artists/test_album_artists.py
+    python3 album-artists/test_album_artists.py
 
 Builds the core, the extension and a firmware area with the core through the installer's command line, then boots
 the area in rainbow-emu four times at once on testlib disks:
@@ -26,12 +26,12 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-CORE = HERE.parent.parent / "core"
-sys.path.insert(0, str(CORE))
-from paths import EMU, INSTALLER, REPO, STOCK, TESTLIB  # noqa: E402
+sys.path.insert(0, str(HERE.parent))
+from firmware import CORE, ROOT  # noqa: E402
+from paths import EMU, INSTALLER, STOCK, TESTLIB  # noqa: E402
 from test_e2e import AREA_BYTES, run, screen_rows  # noqa: E402
 
-WORK = REPO / "build/album-artists"
+WORK = ROOT / "build/album-artists"
 TRACKS = 100
 BIG_TRACKS = 1500
 # The extension's map of tracks with an album artist starts with room for this many.

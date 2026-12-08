@@ -4,7 +4,7 @@ Spinning the wheel fast in Songs, Artists, Albums, Genres or Composers shows the
 the list, and each step of the wheel then jumps to the first row of the next letter, or back a letter, as on the 5G.
 Slowing down or stopping returns to ordinary scrolling on the row reached. Album Artists, from the album-artists
 extension, works the same, since it shows its list on Artists' screen. Ticket
-[0104](../../../rainbow-ipod-installer/issues/features/0104-quick-scroll-in-the-emulator.md).
+[0104](../../rainbow-ipod-installer/issues/features/0104-quick-scroll-in-the-emulator.md).
 
 [ipod-enhanced](../../../ipod-enhanced/navigation_qol/README.md) (MIT) ships Quick Scroll on the same firmware, and
 its notes on Apple's list, wheel accelerator, timers and drawing showed where to look. This is a separate
@@ -71,7 +71,7 @@ function and the site.
 ## Test
 
 ```sh
-python3 extensions/quick-scroll/test_quick_scroll.py
+python3 quick-scroll/test_quick_scroll.py
 ```
 
 Needs what `core/test_e2e.py` needs. It boots 13 runs in rainbow-emu at once, one to two minutes in all. On a

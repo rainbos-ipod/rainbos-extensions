@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """End-to-end check of Album Mix and the core's shuffle fixes in rainbow-emu.
 
-    python3 extensions/album-mix/test_album_mix.py
+    python3 album-mix/test_album_mix.py
 
 Builds the core, the extension and a firmware area with the core through the installer's command line. On a
 40-track testlib library with audio and the extension (four albums: 8, 10, 10 and 12 tracks), it runs:
@@ -27,14 +27,14 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-CORE = HERE.parent.parent / "core"
-sys.path.insert(0, str(CORE))
-from paths import EMU, INSTALLER, REPO, STOCK, TESTLIB  # noqa: E402
+sys.path.insert(0, str(HERE.parent))
+from firmware import CORE, FIRMWARE, ROOT  # noqa: E402
+from paths import EMU, INSTALLER, STOCK, TESTLIB  # noqa: E402
 from test_e2e import AREA_BYTES, run, screen_rows  # noqa: E402
 
-WORK = REPO / "build/album-mix"
+WORK = ROOT / "build/album-mix"
 SHUFPROBE = Path(os.environ.get(
-    "RAINBOW_SHUFPROBE", REPO / "research/0047-album-shuffle/probe/target/release/shufprobe"))
+    "RAINBOW_SHUFPROBE", FIRMWARE / "research/0047-album-shuffle/probe/target/release/shufprobe"))
 TRACKS = 40
 SCREEN = range(128)
 

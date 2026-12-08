@@ -1,8 +1,8 @@
 # Gapless
 
 Plays an album from one track into the next with no silence and no fade. Turned on and off in Settings, after
-Repeat. Ticket [0077](../../../rainbow-ipod-installer/issues/features/0077-gapless-playback-in-the-emulator.md), on
-the findings of [ticket 0049](../../../rainbow-ipod-installer/docs/research/gapless-between-tracks.md), whose stub
+Repeat. Ticket [0077](../../rainbow-ipod-installer/issues/features/0077-gapless-playback-in-the-emulator.md), on
+the findings of [ticket 0049](../../rainbow-ipod-installer/docs/research/gapless-between-tracks.md), whose stub
 in `research/0049-gapless/stub/` it grew from.
 
 ## What stands between two tracks on stock
@@ -107,7 +107,7 @@ boot it logs `gapless: Gapless after Repeat, On` or `Off` to `RainbOS/load.txt`.
 
 ```sh
 (cd research/0049-gapless/probe && cargo build --release)
-python3 extensions/gapless/test_gapless.py
+python3 gapless/test_gapless.py
 ```
 
 Needs what `core/test_e2e.py` needs, ticket 0049's probe, which builds the albums, `lame` and macOS's `afconvert`.

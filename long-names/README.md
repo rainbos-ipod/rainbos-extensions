@@ -3,7 +3,7 @@
 The highlighted row of a music list scrolls its name when the name is too wide for the screen. It holds still at
 the start, moves left, holds with the end of the name at the right edge, and goes back to the start. Rows that fit
 don't move, and rows that aren't highlighted stay as Apple draws them, with an ellipsis. Ticket
-[0102](../../../rainbow-ipod-installer/issues/features/0102-long-names-scroll-in-the-emulator.md).
+[0102](../../rainbow-ipod-installer/issues/features/0102-long-names-scroll-in-the-emulator.md).
 
 It covers Songs, Albums, Composers, Artists, Genres, an album's songs and a playlist's songs, and so the core's
 extension lists, which use Artists' and Albums' screens: Up Next, its Options and Custom EQ. Apple's own Playlists
@@ -60,7 +60,7 @@ at its steps. Moving the highlight starts the new row's view from its start, as 
 ## Test
 
 ```sh
-python3 extensions/long-names/test_long_names.py
+python3 long-names/test_long_names.py
 ```
 
 Needs what `core/test_e2e.py` needs, and testlib's `--long-names`, whose first artist, album and two songs have

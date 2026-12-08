@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """End-to-end check of Chapters in rainbow-emu.
 
-    python3 extensions/chapters/test_chapters.py
+    python3 chapters/test_chapters.py
 
 Builds the core, Chapters, Up Next and Album Art, a firmware area with the core, and a testlib disk of 10 silent songs of 600 s
 rewritten by chapter_disk.py with a podcast playlist: Rainbow Cast's episodes "Chapter track" (an AAC book with a
@@ -37,15 +37,15 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-CORE = HERE.parent.parent / "core"
-sys.path.insert(0, str(CORE))
+sys.path.insert(0, str(HERE.parent))
+from firmware import CORE, ROOT  # noqa: E402
 sys.path.insert(0, str(HERE))
-from paths import EMU, INSTALLER, REPO, STOCK, TESTLIB  # noqa: E402
+from paths import EMU, INSTALLER, STOCK, TESTLIB  # noqa: E402
 from test_e2e import AREA_BYTES, run, screen_rows  # noqa: E402
 from test_audiobooks import now_playing_times  # noqa: E402
 import chapter_disk  # noqa: E402
 
-WORK = Path(os.environ.get("CHAPTERS_WORK", REPO / "build/chapters-test"))
+WORK = Path(os.environ.get("CHAPTERS_WORK", ROOT / "build/chapters-test"))
 SCREEN_ROWS = 6
 
 BOOT = "wait 10s\npress select\nwait 1s\nturn 4\nwait 300ms\n"

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """End-to-end check of Up Next in rainbow-emu.
 
-    python3 extensions/up-next/test_up_next.py
+    python3 up-next/test_up_next.py
 
 Builds the core, Up Next, Custom EQ and a firmware area with the core, and testlib disks of 20 silent songs of 70 s:
 with Up Next, with Up Next and Custom EQ, and with no extension. Then it boots them in rainbow-emu at once, on
@@ -52,12 +52,12 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-CORE = HERE.parent.parent / "core"
-sys.path.insert(0, str(CORE))
-from paths import EMU, INSTALLER, REPO, STOCK, TESTLIB  # noqa: E402
+sys.path.insert(0, str(HERE.parent))
+from firmware import CORE, ROOT  # noqa: E402
+from paths import EMU, INSTALLER, STOCK, TESTLIB  # noqa: E402
 from test_e2e import AREA_BYTES, png_pixels, run, screen_rows  # noqa: E402
 
-WORK = Path(os.environ.get("UP_NEXT_WORK", REPO / "build/up-next-test"))
+WORK = Path(os.environ.get("UP_NEXT_WORK", ROOT / "build/up-next-test"))
 # rainbow-emu plays only what Apple's read-ahead cache holds, about 24.9 MB read when a song starts, and never
 # refills it. 20 songs of 70 s at 128 kb/s, 22.4 MB, all fit, and the first song plays on through every add.
 TRACKS = 20

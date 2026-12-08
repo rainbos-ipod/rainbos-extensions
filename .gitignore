@@ -1,0 +1,22 @@
+# Apple firmware and device dumps never get committed. This is a net, not a substitute for reading what you are adding.
+Firmware-*
+Firmware_*
+*.ipsw
+*.ipw
+*.dmg
+*.bin
+*.img
+*.iso
+
+# build output
+build/
+out/
+target/
+
+# python
+__pycache__/
+*.pyc
+.venv/
+
+# editor
+.DS_Store

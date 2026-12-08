@@ -1,10 +1,10 @@
 # Chapters
 
 A Chapters list for podcast episodes and audiobooks
-([ticket 0136](../../../rainbow-ipod-installer/issues/features/0136-chapters-list-in-the-emulator.md)), on
-[ticket 0135's findings](../../../rainbow-ipod-installer/docs/research/podcasts-on-3-1-1.md#the-database-chapter-object-ticket-0135),
+([ticket 0136](../../rainbow-ipod-installer/issues/features/0136-chapters-list-in-the-emulator.md)), on
+[ticket 0135's findings](../../rainbow-ipod-installer/docs/research/podcasts-on-3-1-1.md#the-database-chapter-object-ticket-0135),
 and the chapter in Now Playing's counter
-([ticket 0141](../../../rainbow-ipod-installer/issues/features/0141-chapter-number-in-now-playing-s-counter-in-the-emulator.md)).
+([ticket 0141](../../rainbow-ipod-installer/issues/features/0141-chapter-number-in-now-playing-s-counter-in-the-emulator.md)).
 
 ## What a person does
 
@@ -30,7 +30,7 @@ extension adds nothing there.
 
 | Piece | Does |
 | --- | --- |
-| The option | Registered with the core's `add_option` at `RAINBOS_OPTION_CHAPTERS` ([Options](../../core/README.md#options)). Its text is "Chapters" when the held row's track has any |
+| The option | Registered with the core's `add_option` at `RAINBOS_OPTION_CHAPTERS` ([Options](../../rainbos-4g/core/README.md#options)). Its text is "Chapters" when the held row's track has any |
 | The held row's track | The row-th node the browse list keeps, walked as Apple's add of a row walks it: `0x6e400(list, order, filter, i)` and `apple_browse_keep`, the database held around it; the track at node `+0x20` |
 | A database list | Kind 17, the object at track `+0xa8`: the count from `0x3d67c`, each start from `0x3d638(object, n)`, and each name from `0x3d198(object, start, 'name', ...)`, as UTF-16 units |
 | A chapter track | For a track whose path, at track `+0xb0` below `iPod_Control\Music`, ends in `.m4a`, `.m4b`, `.mp4` or `.m4p`: the file's `moov`, the audio `trak`'s `tref`/`chap`, and the `trak` it names. Its `stts` and `mdhd` timescale give each start, `start units * 1000 / timescale` in 64 bits as the core's chapter reader has it, and `stsz`, `stsc` and `stco` where each title lies. The table is read at the hold, through a 512-byte window, and kept until a hold on another track; each title is read as its row draws: a 16-bit length and UTF-8, or UTF-16BE after a byte order mark |
@@ -46,7 +46,7 @@ The extension opens a file only within a hold or a row's draw and closes it befo
 ## Test
 
 ```sh
-python3 extensions/chapters/test_chapters.py
+python3 chapters/test_chapters.py
 ```
 
 It needs what `core/test_e2e.py` needs. It takes about two minutes, nine runs of rainbow-emu at once, on a testlib
@@ -54,7 +54,7 @@ disk that [`chapter_disk.py`](chapter_disk.py) gives a podcast playlist: "Chapte
 with six named chapters, one of them UTF-16 and one too long for a row; "Database chapters", a 600 s MP3 with a
 kind 17 list of five; "Many chapters", a book with 200; and "No chapters". Each episode is marked as iTunes marks
 one, with the podcast flag, a release date and a short description, so Now Playing is Apple's podcast Now Playing
-([ticket 0140](../../../rainbow-ipod-installer/issues/features/0140-testlib-podcasts-as-itunes-writes-them.md)). A probe after Apple's seek logs each
+([ticket 0140](../../rainbow-ipod-installer/issues/features/0140-testlib-podcasts-as-itunes-writes-them.md)). A probe after Apple's seek logs each
 position it moves to. It checks:
 
 - a hold on an item with chapters and nothing playing opens Options with Chapters alone;

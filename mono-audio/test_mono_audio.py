@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """End-to-end check of the Mono Audio extension in rainbow-emu.
 
-    python3 extensions/mono-audio/test_mono_audio.py
+    python3 mono-audio/test_mono_audio.py
 
 Builds the core, Mono Audio and Crossfeed and a firmware area with the core, then boots it in rainbow-emu several
 times at once and records what the I2S output plays, on testlib libraries whose songs are a 1 kHz sine in the left
@@ -31,16 +31,16 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-CORE = HERE.parent.parent / "core"
-sys.path.insert(0, str(CORE))
+sys.path.insert(0, str(HERE.parent))
+from firmware import CORE, FIRMWARE, ROOT  # noqa: E402
 sys.path.insert(0, str(HERE.parent / "crossfeed"))
-from paths import EMU, INSTALLER, REPO, STOCK, TESTLIB  # noqa: E402
+from paths import EMU, INSTALLER, STOCK, TESTLIB  # noqa: E402
 from test_e2e import AREA_BYTES, png_pixels, run, screen_rows  # noqa: E402
 from test_crossfeed import DELAY_FRAMES, onset, segments, wav_frames  # noqa: E402
 
-WORK = REPO / "build/mono-audio"
+WORK = ROOT / "build/mono-audio"
 PROBE = Path(os.environ.get("RAINBOW_AUDIO_PROBE",
-                            REPO / "research/0048-audio-path/probe/target/release/audio-probe"))
+                            FIRMWARE / "research/0048-audio-path/probe/target/release/audio-probe"))
 RATE = 44100
 WAV_SLOT_FRAMES = 1152
 SCREEN = range(128)

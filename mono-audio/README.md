@@ -2,8 +2,8 @@
 
 Plays both channels mixed to the same signal in each ear, for a person with hearing in one ear or who shares one
 earbud. Turned on and off in Settings, after Sound Check. Ticket
-[0107](../../../rainbow-ipod-installer/issues/features/0107-mono-audio-in-the-emulator.md), on the audio path
-findings of [ticket 0048](../../../rainbow-ipod-installer/docs/research/audio-path-and-eq.md).
+[0107](../../rainbow-ipod-installer/issues/features/0107-mono-audio-in-the-emulator.md), on the audio path
+findings of [ticket 0048](../../rainbow-ipod-installer/docs/research/audio-path-and-eq.md).
 
 ## The design
 
@@ -21,7 +21,7 @@ the high half with its half bit cleared, and copied into the low half.
 ## Where it runs
 
 A stage in the core's audio chain, `add_audio` at `RAINBOS_AUDIO_MONO` (API 1.6; see the core's
-[Audio stages](../../core/README.md#audio-stages)), which runs at `0x115c1c` in the output worker's DSP chain
+[Audio stages](../../rainbos-4g/core/README.md#audio-stages)), which runs at `0x115c1c` in the output worker's DSP chain
 `0x115b68` on the CPU, after Apple's EQ, on every MP3, AAC and WAV slot. Mono Audio comes before Crossfeed and, when
 on, ends the chain: Crossfeed on one signal in both ears would only blur it, and costs 35 instructions a frame for
 that. Crossfeed sees the slot pass with no frames and starts afresh once Mono Audio goes off. With Mono Audio off the
@@ -45,7 +45,7 @@ loop while it runs.
 ## Test
 
 ```sh
-python3 extensions/mono-audio/test_mono_audio.py
+python3 mono-audio/test_mono_audio.py
 ```
 
 It checks that a left-only tone plays at half amplitude in both channels, sample for sample against Mono Audio's

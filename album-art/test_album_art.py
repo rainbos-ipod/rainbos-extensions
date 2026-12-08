@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """End-to-end check of the Album Art extension in rainbow-emu.
 
-    python3 extensions/album-art/test_album_art.py
+    python3 album-art/test_album_art.py
 
 Builds the core and Album Art and a firmware area with the core, and a 100-track testlib library with `--covers`,
 which embeds a generated front cover in the songs of every other album. It exports the library's volume to a
@@ -50,12 +50,12 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-CORE = HERE.parent.parent / "core"
-sys.path.insert(0, str(CORE))
-from paths import EMU, INSTALLER, REPO, STOCK, TESTLIB  # noqa: E402
+sys.path.insert(0, str(HERE.parent))
+from firmware import CORE, ROOT  # noqa: E402
+from paths import EMU, INSTALLER, STOCK, TESTLIB  # noqa: E402
 from test_e2e import AREA_BYTES, png_pixels, run, samples  # noqa: E402
 
-WORK = REPO / "build/album-art"
+WORK = ROOT / "build/album-art"
 SONGS = 27
 # The emulator's greys for the four shades, 0 white to 3 black.
 GREYS = (255, 184, 104, 0)

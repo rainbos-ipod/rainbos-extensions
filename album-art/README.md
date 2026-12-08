@@ -4,12 +4,12 @@ Now Playing shows the playing album's art, 48 x 48 pixels at (4, 39), beside the
 which move right to x 56 to 158 and are centred there. A song whose album has no art keeps Now Playing's stock
 layout. A song whose album arrived after the installer last made the art shows a placeholder in the art's place, so
 a person knows to run Update Album Art. Ticket
-[0079](../../../rainbow-ipod-installer/issues/features/0079-album-artwork-in-the-emulator.md), on the findings of
-[ticket 0050](../../../rainbow-ipod-installer/docs/research/album-art-on-the-4g-mono.md); the placeholder is ticket
-[0088](../../../rainbow-ipod-installer/issues/features/0088-a-placeholder-for-albums-not-yet-scanned.md).
+[0079](../../rainbow-ipod-installer/issues/features/0079-album-artwork-in-the-emulator.md), on the findings of
+[ticket 0050](../../rainbow-ipod-installer/docs/research/album-art-on-the-4g-mono.md); the placeholder is ticket
+[0088](../../rainbow-ipod-installer/issues/features/0088-a-placeholder-for-albums-not-yet-scanned.md).
 Update Album Art in Settings makes the missing art on the player, with no computer: ticket
-[0089](../../../rainbow-ipod-installer/issues/features/0089-update-album-art-on-the-player.md), and from PNG
-covers, ticket [0090](../../../rainbow-ipod-installer/issues/features/0090-png-and-progressive-jpeg-covers.md).
+[0089](../../rainbow-ipod-installer/issues/features/0089-update-album-art-on-the-player.md), and from PNG
+covers, ticket [0090](../../rainbow-ipod-installer/issues/features/0090-png-and-progressive-jpeg-covers.md).
 
 ## Where the art comes from
 
@@ -115,7 +115,7 @@ The extension also gives the core's `on_unmount` (API 1.7, ticket 0125) a functi
 player's configuration over USB, 3.1.1 is about to unmount the data volume for disk mode, and `0xbb7fc` retries every
 millisecond while any file on the volume is open, so the open `covers.bin` kept the player on "Do not disconnect."
 with its no-entry sign and the computer never saw the disk (ticket
-[0117](../../../rainbow-ipod-installer/issues/features/0117-a-normal-usb-connection-mounts-in-the-emulator.md)).
+[0117](../../rainbow-ipod-installer/issues/features/0117-a-normal-usb-connection-mounts-in-the-emulator.md)).
 The core calls the function there, in the interface task; it closes the file, and Now Playing opens it again at its
 next draw, so a `covers.bin` the computer replaced is the one read. `core/test_usb.py` plugs USB in with every
 extension loaded. Until 1.1 the extension hooked that moment, `0xbb804`, itself; the core holds it now.
@@ -257,7 +257,7 @@ decoders' tables, 4,128, JPEG's Huffman and quantisation tables or PNG's codes, 
 list of albums, 3,072; the file window, 1,024; the picture, 576; and the rest, of which the PNG decoder's state is
 92. The loader's block for it is 44,712 bytes.
 
-The core's report ([ticket 0100](../../../rainbow-ipod-installer/issues/features/0100-each-extension-s-memory-in-the-core-s-report.md))
+The core's report ([ticket 0100](../../rainbow-ipod-installer/issues/features/0100-each-extension-s-memory-in-the-core-s-report.md))
 shows these figures on every boot. Calling the core's `alloc` instead of Apple's allocator made the image 29,940
 bytes and the block 44,728. `heap.txt` gives the image, `.bss`, trampolines and block, and each sample
 `ext.album-art=` the heap it holds now and the most it has held. In the update test's run the samples read 0/0 until
@@ -293,7 +293,7 @@ person runs Update Album Art. A long title scrolls in 103 pixels instead of 157,
 ## Test
 
 ```sh
-python3 extensions/album-art/test_album_art.py
+python3 album-art/test_album_art.py
 ```
 
 Needs what `core/test_e2e.py` needs and a release build of `rainbow-installer` with the `covers` command. It builds
