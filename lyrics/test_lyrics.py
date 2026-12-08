@@ -68,10 +68,13 @@ def steps(n, prefix):
 # lyrics and back. Free heap is probed at the rating before the first lyrics, and at the time bar a few seconds after
 # each; the report's tick after the end shows what Lyrics holds.
 CYCLE = STEP * 3 + "wait 1s\n" + STEP + "wait 3s\nprobe heap\n"
-SHORT_RUN = (play(SHORT) + "screenshot np.png\n" + steps(2, "s") + "probe heap\n" + STEP + "screenshot s3.png\nwait 1s\n"
-             + STEP + "screenshot s4.png\nwait 3s\nprobe heap\n" + CYCLE + CYCLE + "wait 8s\nlog end\n")
-LONG_RUN = (play(LONG) + steps(3, "s") + "turn 40\nwait 1s\nscreenshot scrolled.png\nturn 3000\nwait 2s\n"
-            + "screenshot end.png\nwait 12s\nscreenshot idle.png\npress menu\nwait 2s\nscreenshot back.png\nlog end\n")
+SHORT_RUN = (play(SHORT) + "screenshot np.png\n" + steps(2, "s") + "probe heap\n" + STEP
+             + "screenshot s3.png\nwait 1s\n" + STEP + "screenshot s4.png\nwait 3s\nprobe heap\n" + CYCLE + CYCLE
+             + "wait 8s\nlog end\n")
+# Apple lays out the long text in more than one pass, so its screenshot waits for the last.
+LONG_RUN = (play(LONG) + steps(2, "s") + STEP + "wait 1s\nscreenshot s3.png\nturn 40\nwait 1s\n"
+            + "screenshot scrolled.png\nturn 3000\nwait 2s\nscreenshot end.png\nwait 12s\nscreenshot idle.png\n"
+            + "press menu\nwait 2s\nscreenshot back.png\nlog end\n")
 SONG_RUN = {name: play(row) + steps(3, "s") + "log end\n"
             for name, row in (("utf16", UTF16), ("utf16be", UTF16BE), ("aac", AAC), ("none", NONE))}
 REMOVED_RUN = play(SHORT) + steps(3, "s") + "log end\n"
@@ -162,7 +165,7 @@ RATING_GREY = 184
 # back to, with Long Lyrics playing.
 SCREENS = {
     "short": "8867de3fd1adf5c7323051c7f067600d22923f3c543439f8aec9a1b494682f78",
-    "long": "f685ae09e052992ccda6c1166ba4a487461e72c5c3d1937f6a6dad5bdd1d7770",
+    "long": "08b1a142339bb4d702f10e94d428817961ab49fd8799a01289f2d2fe0f3b2c30",
     "long-end": "265abddb17581685079225e5acbf2e43aaa38d6f7fc1cfd6dc15547ad9214778",
     "utf16": "e3106f83619cce4ef2c0d3e42fc00ed561a8018218fc571e2905d39786c8173d",
     "utf16be": "178e189251bf428e63901d7546ac80a6e6ae21ff5bff9c58deca501ca1324451",
@@ -209,7 +212,8 @@ class LyricsInEmulator(unittest.TestCase):
         return np_step(WORK / name / shot)
 
     def heap(self, name):
-        return [int(line.rsplit("(", 1)[1].rstrip(")")) for line in self.logs[name].splitlines() if "probe heap" in line]
+        lines = self.logs[name].splitlines()
+        return [int(line.rsplit("(", 1)[1].rstrip(")")) for line in lines if "probe heap" in line]
 
     def test_all_runs_finish_their_scripts(self):
         for name, log in self.logs.items():
