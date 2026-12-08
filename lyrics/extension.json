@@ -1,0 +1,14 @@
+{
+  "name": "lyrics",
+  "version": "1.0",
+  "display_name": "Lyrics",
+  "description": "On Now Playing, a song whose file holds lyrics shows them one Select after the rating, as a podcast shows its notes.",
+  "where": "Now Playing, Select after the rating",
+  "sources": ["lyrics.c"],
+  "hooks": [
+    {"site": "notes_title", "handler": "on_notes_title"},
+    {"site": "notes_length", "handler": "on_notes_length"},
+    {"site": "notes_text", "handler": "on_notes_text"},
+    {"site": "music_tick", "handler": "on_music_tick"}
+  ]
+}
