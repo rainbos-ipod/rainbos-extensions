@@ -1,9 +1,8 @@
 # Mono Audio
 
 Plays both channels mixed to the same signal in each ear, for a person with hearing in one ear or who shares one
-earbud. Turned on and off in Settings, after Sound Check. Ticket
-[0107](../../rainbow-ipod-installer/issues/features/0107-mono-audio-in-the-emulator.md), on the audio path
-findings of [ticket 0048](../../rainbow-ipod-installer/docs/research/audio-path-and-eq.md).
+earbud. Turned on and off in Settings, after Sound Check. It builds on the audio path
+findings of [ticket 0048](../../rainbos-4g/docs/research/audio-path-and-eq.md).
 
 ## The design
 

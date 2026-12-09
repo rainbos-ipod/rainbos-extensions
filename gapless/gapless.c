@@ -1,5 +1,5 @@
 /* Gapless: plays an album from one track into the next with no silence and no fade (ticket 0077, on the findings of
- * ticket 0049, docs/research/gapless-between-tracks.md in the installer repository).
+ * ticket 0049, docs/research/gapless-between-tracks.md in rainbos-4g).
  *
  * On stock, the engine (on the COP) waits at a track's end until its output ring of 8 slots is empty, enters state 2,
  * and the TX plays silence; the interface (on the CPU) notices on its next 500 ms music tick, or later when the tick

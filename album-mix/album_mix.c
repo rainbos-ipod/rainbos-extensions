@@ -2,7 +2,7 @@
  * each album together with its songs shuffled. Apple's shuffle already has the mode, behind the settings' +0x93,
  * which nothing in 3.1.1 sets; the core fixes the mode's inner shuffle, and this supplies the flag in its place
  * when a shuffled play list starts. The value lives in RainbOS\albummix.set, so Apple's Preferences never hold it
- * and a stock firmware written over RainbOS never runs the mode. See the installer repository's
+ * and a stock firmware written over RainbOS never runs the mode. See rainbos-4g's
  * docs/research/album-shuffle.md (ticket 0047). */
 
 #include "rainbos.h"

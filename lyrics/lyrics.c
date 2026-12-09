@@ -1,5 +1,5 @@
-/* Lyrics: a song whose file holds lyrics gets one more step on Now Playing (ticket 0142 in the installer
- * repository). Select steps from the time bar to the scrubber and the rating; with Lyrics, the next Select shows the
+/* Lyrics: a song whose file holds lyrics gets one more step on Now Playing (ticket
+ * 0142). Select steps from the time bar to the scrubber and the rating; with Lyrics, the next Select shows the
  * lyrics on Apple's own show notes screen, as a podcast's second Select shows its description, and the Select after
  * that goes back to the time bar. A song without lyrics steps as stock.
  *

@@ -3,13 +3,9 @@
 Now Playing shows the playing album's art, 48 x 48 pixels at (4, 39), beside the title, artist and album lines,
 which move right to x 56 to 158 and are centred there. A song whose album has no art keeps Now Playing's stock
 layout. A song whose album arrived after the installer last made the art shows a placeholder in the art's place, so
-a person knows to run Update Album Art. Ticket
-[0079](../../rainbow-ipod-installer/issues/features/0079-album-artwork-in-the-emulator.md), on the findings of
-[ticket 0050](../../rainbow-ipod-installer/docs/research/album-art-on-the-4g-mono.md); the placeholder is ticket
-[0088](../../rainbow-ipod-installer/issues/features/0088-a-placeholder-for-albums-not-yet-scanned.md).
-Update Album Art in Settings makes the missing art on the player, with no computer: ticket
-[0089](../../rainbow-ipod-installer/issues/features/0089-update-album-art-on-the-player.md), and from PNG
-covers, ticket [0090](../../rainbow-ipod-installer/issues/features/0090-png-and-progressive-jpeg-covers.md).
+a person knows to run Update Album Art. It builds on the findings of
+[ticket 0050](../../rainbos-4g/docs/research/album-art-on-the-4g-mono.md). Update Album Art in Settings makes the
+missing art on the player, with no computer, from JPEG and PNG covers.
 
 ## Where the art comes from
 
@@ -114,8 +110,7 @@ Now Playing's hooks, sites in `sdk/apple.ld`:
 The extension also gives the core's `on_unmount` (API 1.7, ticket 0125) a function. When a computer has set the
 player's configuration over USB, 3.1.1 is about to unmount the data volume for disk mode, and `0xbb7fc` retries every
 millisecond while any file on the volume is open, so the open `covers.bin` kept the player on "Do not disconnect."
-with its no-entry sign and the computer never saw the disk (ticket
-[0117](../../rainbow-ipod-installer/issues/features/0117-a-normal-usb-connection-mounts-in-the-emulator.md)).
+with its no-entry sign and the computer never saw the disk.
 The core calls the function there, in the interface task; it closes the file, and Now Playing opens it again at its
 next draw, so a `covers.bin` the computer replaced is the one read. `core/test_usb.py` plugs USB in with every
 extension loaded. Until 1.1 the extension hooked that moment, `0xbb804`, itself; the core holds it now.
@@ -127,7 +122,7 @@ The `event` hook belongs to Update Album Art, below.
 A Settings item after Contrast. Choosing it opens a screen titled Album Art that shows the progress, "Album 3 of 6",
 and then says what happened in sentences, each starting a line: "Found 12 new albums. Added art for 9. 1 has no art.
 Could not read 2.", naming only the counts that are not 0, or, when every album already has an entry, "Every album is
-already checked. 16 have art. 12 have none." from covers.bin's header (ticket 0111). Nothing on it is a row: nothing
+already checked. 16 have art. 12 have none." from covers.bin's header. Nothing on it is a row: nothing
 is highlighted, and Select and the wheel do nothing. Nothing runs at any other time. Menu stops it and keeps the albums it finished; a USB connection stops it and
 keeps none (see below). The work is in [`update.c`](update.c), the decoders in
 [`jpeg.c`](jpeg.c) and [`png.c`](png.c).
@@ -183,7 +178,7 @@ art at once. Until then `covers.bin` is untouched, so a run cut short leaves it 
 rename or delete, so the two files stay behind, empty. Without `covers.bin` the run writes one from nothing, if
 `RainbOS\art` is there.
 
-**A USB connection.** A computer taking the player over USB stops a run where it is (ticket 0126). The core calls
+**A USB connection.** A computer taking the player over USB stops a run where it is. The core calls
 the extension through `on_unmount` just before disk mode unmounts the data volume, which waits while any file on it
 is open: the run closes the song, the iTunesDB, `update.tmp` and `covers.new`, empties `update.tmp`, keeps none of
 the albums it made, and logs "stopped for a USB connection while looking" or "while making art". `covers.bin` stays
@@ -250,14 +245,14 @@ covers.bin for the test's 20 entries took 17 ms.
 ## What it costs
 
 Now Playing allocates nothing after boot; Update Album Art borrows a PNG's window and row only while the PNG
-decodes. With PNG covers (ticket 0090) the image is 29,924 bytes, about 5 KB of it Now Playing's part and the
+decodes. With PNG covers the image is 29,924 bytes, about 5 KB of it Now Playing's part and the
 placeholder, 7 KB the JPEG decoder and the shared sums and dither, 5 KB the PNG decoder and 12 KB the rest of Update
 Album Art, and the `.bss` 14,580 bytes: the decoders' 48 x 48 sums, 4,608 bytes, which also stage the writes; the
 decoders' tables, 4,128, JPEG's Huffman and quantisation tables or PNG's codes, palette greys and literal table; the
 list of albums, 3,072; the file window, 1,024; the picture, 576; and the rest, of which the PNG decoder's state is
 92. The loader's block for it is 44,712 bytes.
 
-The core's report ([ticket 0100](../../rainbow-ipod-installer/issues/features/0100-each-extension-s-memory-in-the-core-s-report.md))
+The core's report
 shows these figures on every boot. Calling the core's `alloc` instead of Apple's allocator made the image 29,940
 bytes and the block 44,728. `heap.txt` gives the image, `.bss`, trampolines and block, and each sample
 `ext.album-art=` the heap it holds now and the most it has held. In the update test's run the samples read 0/0 until
@@ -266,11 +261,11 @@ the 256-pixel RGBA PNG's 32 KiB window and 2,048-byte row were the most it borro
 
 | | Image | `.bss` | Loader block | Free heap at the main menu |
 |---|---:|---:|---:|---:|
-| JPEG only (ticket 0089) | 24,420 | 14,476 | 39,104 | 2,067,280 |
-| JPEG and PNG (ticket 0090) | 29,924 | 14,580 | 44,712 | 2,061,684 |
-| The screen of text (ticket 0111) | 33,752 | 22,776 | 56,788 | 2,046,628 |
+| JPEG only | 24,420 | 14,476 | 39,104 | 2,067,280 |
+| JPEG and PNG | 29,924 | 14,580 | 44,712 | 2,061,684 |
+| The screen of text | 33,752 | 22,776 | 56,788 | 2,046,628 |
 
-The screen of text (ticket 0111) adds 8,196 bytes of `.bss`, 6,800 of them the copy of Apple's screen container,
+The screen of text adds 8,196 bytes of `.bss`, 6,800 of them the copy of Apple's screen container,
 and Apple builds the extra screen at boot.
 
 The free heap is on the update test's library with its eleven late albums, after choosing English; without the

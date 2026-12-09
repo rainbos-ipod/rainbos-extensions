@@ -1,7 +1,6 @@
 # Lyrics
 
-A song whose file holds lyrics gets one more step on Now Playing
-([ticket 0142](../../rainbow-ipod-installer/issues/features/0142-lyrics-on-now-playing-in-the-emulator.md)).
+A song whose file holds lyrics gets one more step on Now Playing.
 
 ## What a person does
 
@@ -18,7 +17,7 @@ notes steps.
 
 ## How it works
 
-Now Playing's steps are bytecode ([the script engine](../../rainbow-ipod-installer/docs/research/tcmd-bytecode.md)),
+Now Playing's steps are bytecode ([the script engine](../../rainbos-4g/docs/research/tcmd-bytecode.md)),
 read for this ticket with a trace of the scripts each Select runs:
 
 | Script | Does |
@@ -86,7 +85,7 @@ python3 lyrics/test_lyrics.py
 It needs what `core/test_e2e.py` needs and takes about three minutes; it runs rainbow-emu as `RAINBOW_EMU` names it,
 all its runs at once unless that is a wrapper that queues them. Its disks are testlib's `--podcasts --lyrics`
 libraries of 300-second songs, whose Rainbow Test playlist starts with six songs: Short Lyrics, Long Lyrics, UTF-16
-Lyrics, UTF-16BE Lyrics, AAC Lyrics and No Lyrics ([testlib's README](../../tools/testlib/README.md)). It checks:
+Lyrics, UTF-16BE Lyrics, AAC Lyrics and No Lyrics ([testlib's README](../../rainbos-4g/tools/testlib/README.md)). It checks:
 
 - Short Lyrics steps time bar, scrubber, rating, lyrics, time bar;
 - each kind of tag shows its lyrics, screens checked by eye;

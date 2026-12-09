@@ -2,8 +2,18 @@
 
 The project's extensions for RainbOS 4G, the patched-stock firmware for the iPod 4th-generation mono. Each folder
 is one extension: its C source, its `extension.json`, a README and an end-to-end test in rainbow-emu. The core, the
-SDK and the build tools live in the firmware repository, [rainbos-4g](../rainbos-4g); these folders moved here from
-its `extensions/` in ticket 0143, with their history.
+SDK and the build tools live in the firmware repository, [rainbos-4g](../rainbos-4g).
+
+RainbOS is four repositories, each GPL-3.0: [rainbos-4g](../rainbos-4g), the firmware, with the research notes,
+specs and developer docs; this one, the extensions and their catalog; [rainbow-ipod-installer](../rainbow-ipod-installer),
+the Mac app that downloads a firmware release and the extensions from this repository's catalog and installs them;
+and [rainbow-emu](../rainbow-emu), the emulator the tests run in.
+
+RainbOS follows [RepriseOS](https://github.com/RepriseOS), which patches Apple's firmware on the iPod Classic (6G,
+6.5G and 7G) and keeps its extensions in their own repository with a catalog. RainbOS does the same for the 4G mono
+on Apple's RetailOS 3.1.1; the two share no code, since the iPods and Apple's firmware differ.
+
+To use an extension, install it with the installer app, which offers every extension in the catalog.
 
 **No Apple firmware, ever, in this repository.** A built `.rbx` holds the Apple instruction each hook displaces, so
 `build/` is a build product: never commit it.
@@ -76,3 +86,7 @@ which lists each extension at its newest `<id>/vX.Y` tag with a link to its `.rb
 builds, validates and publishes the catalog, and the workflow in `.github/workflows/catalog.yml` runs it on each
 tag. [catalog/README.md](catalog/README.md) documents the format for the app and how it is made.
 [CONTRIBUTING.md](CONTRIBUTING.md) says how to add an extension by pull request.
+
+## Licence
+
+The extensions are free software under the GNU General Public License, version 3 only; see [LICENSE](LICENSE).
