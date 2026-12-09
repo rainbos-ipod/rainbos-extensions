@@ -18,8 +18,7 @@ The workflow commits `catalog.json` alone to the repository's `catalog` branch, 
 https://raw.githubusercontent.com/<owner>/rainbos-extensions/catalog/catalog.json
 ```
 
-The owner is not decided yet. Until then `sources.toml` names `https://github.com/OWNER/rainbos-extensions`, a
-placeholder; the workflow writes the real repository into each catalog it publishes, from GitHub's
+`sources.toml` names `https://github.com/rainbos-ipod/rainbos-extensions`; the workflow writes the real repository into each catalog it publishes, from GitHub's
 `$GITHUB_SERVER_URL/$GITHUB_REPOSITORY`. Locally, `--repository` or `RAINBOS_CATALOG_REPOSITORY` overrides it. The
 app should keep the catalog's base URL in one setting.
 
@@ -30,7 +29,7 @@ Format 1. A JSON object, UTF-8:
 ```json
 {
   "format": 1,
-  "repository": "https://github.com/OWNER/rainbos-extensions",
+  "repository": "https://github.com/rainbos-ipod/rainbos-extensions",
   "extensions": [
     {
       "id": "up-next",
@@ -40,10 +39,10 @@ Format 1. A JSON object, UTF-8:
       "version": "1.1",
       "min_api": "1.8",
       "tag": "up-next/v1.1",
-      "url": "https://github.com/OWNER/rainbos-extensions/releases/download/up-next/v1.1/up-next.rbx",
+      "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/up-next/v1.1/up-next.rbx",
       "sha256": "…64 lower-case hex digits…",
       "size": 3820,
-      "source": "https://github.com/OWNER/rainbos-extensions/tree/up-next/v1.1/up-next",
+      "source": "https://github.com/rainbos-ipod/rainbos-extensions/tree/up-next/v1.1/up-next",
       "menu_item": {"menu": "Music", "after": "Audiobooks", "label": "Up Next"}
     }
   ]

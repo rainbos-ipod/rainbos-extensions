@@ -6,7 +6,7 @@
 [catalog]
 # The GitHub repository the catalog's download links start at. The owner is a placeholder until the repository is
 # published; the workflow passes the real one, and RAINBOS_CATALOG_REPOSITORY or --repository override it locally.
-repository = "https://github.com/OWNER/rainbos-extensions"
+repository = "https://github.com/rainbos-ipod/rainbos-extensions"
 
 [extensions.album-art]
 path = "album-art"
