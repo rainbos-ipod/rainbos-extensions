@@ -1,7 +1,7 @@
 # Hold Menu
 
 Holding Menu on any screen returns to the main menu. A pressed Menu still goes back one screen. It builds on the findings
-of [ticket 0068](../../rainbos-4g/docs/research/hold-menu.md).
+of [ticket 0068](https://github.com/rainbos-ipod/rainbos-4g/blob/main/docs/research/hold-menu.md).
 
 ## How it works
 

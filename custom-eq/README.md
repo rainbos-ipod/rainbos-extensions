@@ -25,9 +25,9 @@ Choices, and why:
   60 and don't fit.
 - **The bands are Apple's filters.** The extension copies Apple's 55 records into a table of its own, appends its 40
   (`records.h`, written by `gen_records.py`), and points Apple's table word `0x1041b5b8` and count `0x103925d8` at
-  them, as [the audio path findings](../../rainbos-4g/docs/research/audio-path-and-eq.md) suggest.
+  them, as [the audio path findings](https://github.com/rainbos-ipod/rainbos-4g/blob/main/docs/research/audio-path-and-eq.md) suggest.
   Apple's loader then fills the EQ block as for any preset, so the core's pre-cut
-  ([ticket 0069](../../rainbos-4g/core/README.md)) lowers a boost by its peak and Custom never clips. The codec's bass and
+  ([ticket 0069](https://github.com/rainbos-ipod/rainbos-4g/blob/main/core/README.md)) lowers a boost by its peak and Custom never clips. The codec's bass and
   treble are not used.
 - **Custom sits with Apple's presets.** After each library load, at the new site `site_eq_presets_made`
   (`0x98134`, the end of `0x980bc`), the extension adds a node named Custom to Apple's preset list through
@@ -35,7 +35,7 @@ Choices, and why:
   values are the bands' filter numbers. Apple applies Custom exactly as its own presets: by name, from the node, at
   each track start. Changing a band updates the node and, when Custom is the chosen preset, chooses it again
   through `0xc5cf0`, as Settings > EQ does.
-- **The band list is one of the core's lists** ([API 1.3](../../rainbos-4g/core/README.md#lists)), on Apple's Artists screen
+- **The band list is one of the core's lists** ([API 1.3](https://github.com/rainbos-ipod/rainbos-4g/blob/main/core/README.md#lists)), on Apple's Artists screen
   `0x2610`. The core answers the rows from the extension's text, calls the extension on Select, and closes the list
   on Menu or whenever an Artists list opens. After a Select, `redraw_row` highlights the same row again, which
   redraws it with its new text and keeps the highlight where it is. Rows show Apple's arrow, which the screen draws

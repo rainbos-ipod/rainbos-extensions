@@ -5,7 +5,7 @@ extension, publishes it on a GitHub Release and lists it in the catalog the inst
 ([catalog/README.md](catalog/README.md)). Everything here is GPL-3.0, as RepriseOS's extensions are, and an
 extension you contribute is too.
 
-Start from `extensions/hello` in the firmware repository, [rainbos-4g](../rainbos-4g), the smallest extension. The
+Start from `extensions/hello` in the firmware repository, [rainbos-4g](https://github.com/rainbos-ipod/rainbos-4g), the smallest extension. The
 SDK is that repository's `sdk/rainbos.h`, and the hook sites are in its `sdk/apple.ld`; its README explains both.
 The extensions here are fuller examples.
 

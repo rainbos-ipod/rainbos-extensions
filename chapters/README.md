@@ -1,7 +1,7 @@
 # Chapters
 
 A Chapters list for podcast episodes and audiobooks, on
-[ticket 0135's findings](../../rainbos-4g/docs/research/podcasts-on-3-1-1.md#the-database-chapter-object-ticket-0135),
+[ticket 0135's findings](https://github.com/rainbos-ipod/rainbos-4g/blob/main/docs/research/podcasts-on-3-1-1.md#the-database-chapter-object-ticket-0135),
 and the chapter in Now Playing's counter.
 
 ## What a person does
@@ -28,7 +28,7 @@ extension adds nothing there.
 
 | Piece | Does |
 | --- | --- |
-| The option | Registered with the core's `add_option` at `RAINBOS_OPTION_CHAPTERS` ([Options](../../rainbos-4g/core/README.md#options)). Its text is "Chapters" when the held row's track has any |
+| The option | Registered with the core's `add_option` at `RAINBOS_OPTION_CHAPTERS` ([Options](https://github.com/rainbos-ipod/rainbos-4g/blob/main/core/README.md#options)). Its text is "Chapters" when the held row's track has any |
 | The held row's track | The row-th node the browse list keeps, walked as Apple's add of a row walks it: `0x6e400(list, order, filter, i)` and `apple_browse_keep`, the database held around it; the track at node `+0x20` |
 | A database list | Kind 17, the object at track `+0xa8`: the count from `0x3d67c`, each start from `0x3d638(object, n)`, and each name from `0x3d198(object, start, 'name', ...)`, as UTF-16 units |
 | A chapter track | For a track whose path, at track `+0xb0` below `iPod_Control\Music`, ends in `.m4a`, `.m4b`, `.mp4` or `.m4p`: the file's `moov`, the audio `trak`'s `tref`/`chap`, and the `trak` it names. Its `stts` and `mdhd` timescale give each start, `start units * 1000 / timescale` in 64 bits as the core's chapter reader has it, and `stsz`, `stsc` and `stco` where each title lies. The table is read at the hold, through a 512-byte window, and kept until a hold on another track; each title is read as its row draws: a 16-bit length and UTF-8, or UTF-16BE after a byte order mark |

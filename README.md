@@ -2,12 +2,12 @@
 
 The project's extensions for RainbOS 4G, the patched-stock firmware for the iPod 4th-generation mono. Each folder
 is one extension: its C source, its `extension.json`, a README and an end-to-end test in rainbow-emu. The core, the
-SDK and the build tools live in the firmware repository, [rainbos-4g](../rainbos-4g).
+SDK and the build tools live in the firmware repository, [rainbos-4g](https://github.com/rainbos-ipod/rainbos-4g).
 
-RainbOS is four repositories, each GPL-3.0: [rainbos-4g](../rainbos-4g), the firmware, with the research notes,
-specs and developer docs; this one, the extensions and their catalog; [rainbow-ipod-installer](../rainbow-ipod-installer),
+RainbOS is four repositories, each GPL-3.0: [rainbos-4g](https://github.com/rainbos-ipod/rainbos-4g), the firmware, with the research notes,
+specs and developer docs; this one, the extensions and their catalog; [rainbow-ipod-installer](https://github.com/rainbos-ipod/rainbow-ipod-installer),
 the Mac app that downloads a firmware release and the extensions from this repository's catalog and installs them;
-and [rainbow-emu](../rainbow-emu), the emulator the tests run in.
+and [rainbow-emu](https://github.com/rainbos-ipod/rainbow-emu), the emulator the tests run in.
 
 RainbOS follows [RepriseOS](https://github.com/RepriseOS), which patches Apple's firmware on the iPod Classic (6G,
 6.5G and 7G) and keeps its extensions in their own repository with a catalog. RainbOS does the same for the 4G mono
@@ -75,7 +75,7 @@ repository as well; each test's docstring says which. Everything a test writes g
 
 The firmware repository's `tools/release.py` builds a release from both repositories: the core, hello and every
 extension here. When you change an extension's code, raise its `version` in its `extension.json` in the same commit,
-as the firmware README's [Extension versions](../rainbos-4g/README.md#extension-versions) describes; the release
+as the firmware README's [Extension versions](https://github.com/rainbos-ipod/rainbos-4g/blob/main/README.md#extension-versions) describes; the release
 tool refuses a changed `.rbx` whose version did not change.
 
 ## The catalog

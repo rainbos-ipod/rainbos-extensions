@@ -1,7 +1,7 @@
 # Gapless
 
 Plays an album from one track into the next with no silence and no fade. Turned on and off in Settings, after
-Repeat. It builds on the findings of [ticket 0049](../../rainbos-4g/docs/research/gapless-between-tracks.md), whose stub
+Repeat. It builds on the findings of [ticket 0049](https://github.com/rainbos-ipod/rainbos-4g/blob/main/docs/research/gapless-between-tracks.md), whose stub
 in `research/0049-gapless/stub/` it grew from.
 
 ## What stands between two tracks on stock

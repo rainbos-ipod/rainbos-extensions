@@ -2,7 +2,7 @@
 
 Mixes some of each channel into the other for headphone listening, so a hard-panned sound no longer plays in one ear
 only. Turned on and off in Settings, after Sound Check. It builds on the audio path findings
-of [ticket 0048](../../rainbos-4g/docs/research/audio-path-and-eq.md).
+of [ticket 0048](https://github.com/rainbos-ipod/rainbos-4g/blob/main/docs/research/audio-path-and-eq.md).
 
 ## The design
 
@@ -38,7 +38,7 @@ exactly what the C did.
 ## Where it runs
 
 Crossfeed is a stage in the core's audio chain, `add_audio` at `RAINBOS_AUDIO_CROSSFEED` (API 1.6, ticket 0107;
-see the core's [Audio stages](../../rainbos-4g/core/README.md#audio-stages)), which runs at `0x115c1c` in the output worker's
+see the core's [Audio stages](https://github.com/rainbos-ipod/rainbos-4g/blob/main/core/README.md#audio-stages)), which runs at `0x115c1c` in the output worker's
 DSP chain `0x115b68` on the CPU: the instruction after the call at `0x115c18`, where every MP3, AAC and WAV slot is
 final 16-bit interleaved stereo at the output rate, after the EQ. Version 1.0 hooked that site itself. A slot is
 1,152 frames (1,024 for AAC). It works on the slot in place and keeps its state, the last 13 frames and each
@@ -50,7 +50,7 @@ before reading the slot, so the output is stock's sample for sample.
 
 Settings > Crossfeed, after Sound Check, shows Apple's Off or On in the chosen language and flips on Select,
 through the core's API 1.2 (`add_setting`, `register_value`), as
-[the settings findings](../../rainbos-4g/docs/research/settings-items.md) describe. The value is kept
+[the settings findings](https://github.com/rainbos-ipod/rainbos-4g/blob/main/docs/research/settings-items.md) describe. The value is kept
 in `RainbOS\crossfeed.set`: the magic `RCF1`, the value and its complement. A missing or foreign file reads as Off.
 As the core does, it writes nothing on FireWire or USB power; a change made there lasts until the player restarts.
 At boot it logs `crossfeed: Crossfeed after Sound Check, On` or `Off` to `RainbOS/load.txt`.

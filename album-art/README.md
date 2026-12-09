@@ -4,7 +4,7 @@ Now Playing shows the playing album's art, 48 x 48 pixels at (4, 39), beside the
 which move right to x 56 to 158 and are centred there. A song whose album has no art keeps Now Playing's stock
 layout. A song whose album arrived after the installer last made the art shows a placeholder in the art's place, so
 a person knows to run Update Album Art. It builds on the findings of
-[ticket 0050](../../rainbos-4g/docs/research/album-art-on-the-4g-mono.md). Update Album Art in Settings makes the
+[ticket 0050](https://github.com/rainbos-ipod/rainbos-4g/blob/main/docs/research/album-art-on-the-4g-mono.md). Update Album Art in Settings makes the
 missing art on the player, with no computer, from JPEG and PNG covers.
 
 ## Where the art comes from
