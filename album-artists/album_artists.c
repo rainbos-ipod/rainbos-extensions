@@ -1,5 +1,5 @@
 /* Album Artists: a ninth Music item that lists the library by album artist, the tag iTunes writes as mhod kind 22
- * and RetailOS 3.1.1 skips. Ticket 0036 in the installer repository.
+ * and RetailOS 3.1.1 skips. Ticket 0036.
  *
  * Apple does the browsing. The importer's skip path stores each track's album artist, and its sort form (kind 29),
  * in the artists' string pool, and this keeps the pool indices per record. Choosing Album Artists builds a sorted

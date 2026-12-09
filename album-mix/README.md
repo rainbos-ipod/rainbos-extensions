@@ -1,7 +1,6 @@
 # Album Mix
 
-Adds Album Mix, an On/Off item, to Settings after Shuffle
-([ticket 0083](../../rainbow-ipod-installer/issues/features/0083-album-shuffle-in-the-emulator.md)). With
+Adds Album Mix, an On/Off item, to Settings after Shuffle. With
 Shuffle set to Albums and Album Mix on, Shuffle plays the albums in a random order, each album together with its
 songs shuffled. With Album Mix off, Shuffle plays as on stock: Albums plays each album whole and in order.
 
@@ -17,7 +16,7 @@ The value lives in `RainbOS\albummix.set`, 12 bytes as in [the 0046 stub](../../
 RainbOS never runs the mode. Like the core, the extension writes nothing on FireWire or USB power; a change made
 then holds until the next change on battery.
 
-Choices, from [the findings](../../rainbow-ipod-installer/docs/research/album-shuffle.md):
+Choices, from [the findings](../../rainbos-4g/docs/research/album-shuffle.md):
 
 - **Smart playlists with random selection keep stock behaviour.** They call the same shuffle from `0xe26d4`, which
   reads `+0x93` the same way; hooking it too would change which songs a partly chosen album contributes, and the

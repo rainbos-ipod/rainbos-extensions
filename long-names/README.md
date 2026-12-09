@@ -2,8 +2,7 @@
 
 The highlighted row of a music list scrolls its name when the name is too wide for the screen. It holds still at
 the start, moves left, holds with the end of the name at the right edge, and goes back to the start. Rows that fit
-don't move, and rows that aren't highlighted stay as Apple draws them, with an ellipsis. Ticket
-[0102](../../rainbow-ipod-installer/issues/features/0102-long-names-scroll-in-the-emulator.md).
+don't move, and rows that aren't highlighted stay as Apple draws them, with an ellipsis.
 
 It covers Songs, Albums, Composers, Artists, Genres, an album's songs and a playlist's songs, and so the core's
 extension lists, which use Artists' and Albums' screens: Up Next, its Options and Custom EQ. Apple's own Playlists
@@ -11,7 +10,7 @@ list and two more, `0x330a` and `0x330b`, already scroll, and now pause as the o
 
 ## Credit
 
-[ipod-enhanced](../../../ipod-enhanced/README.md) (MIT) ships this on the same firmware: its `menu_scroll` gives the
+[ipod-enhanced](https://github.com/sd-zhang/ipod-enhanced) (MIT) ships this on the same firmware: its `menu_scroll` gives the
 same lists a highlighted-row template, and its `navigation_qol` lengthens the pause partway. This extension does
 the same at load time, through the core, rather than by rewriting the image; no code is copied.
 

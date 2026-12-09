@@ -3,10 +3,9 @@
 Spinning the wheel fast in Songs, Artists, Albums, Genres or Composers shows the highlighted row's letter large over
 the list, and each step of the wheel then jumps to the first row of the next letter, or back a letter, as on the 5G.
 Slowing down or stopping returns to ordinary scrolling on the row reached. Album Artists, from the album-artists
-extension, works the same, since it shows its list on Artists' screen. Ticket
-[0104](../../rainbow-ipod-installer/issues/features/0104-quick-scroll-in-the-emulator.md).
+extension, works the same, since it shows its list on Artists' screen.
 
-[ipod-enhanced](../../../ipod-enhanced/navigation_qol/README.md) (MIT) ships Quick Scroll on the same firmware, and
+[ipod-enhanced](https://github.com/sd-zhang/ipod-enhanced/tree/main/navigation_qol) (MIT) ships Quick Scroll on the same firmware, and
 its notes on Apple's list, wheel accelerator, timers and drawing showed where to look. This is a separate
 implementation as a RainbOS extension, with no letter index: it reads letters from the rows on demand.
 

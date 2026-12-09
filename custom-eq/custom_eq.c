@@ -1,5 +1,5 @@
 /* Custom EQ: a Custom preset in Settings > EQ whose five bands a person sets on a Custom EQ list in Settings.
- * Ticket 0073 in the installer repository; the design is in README.md.
+ * Ticket 0073; the design is in README.md.
  *
  * Apple's EQ applies a preset as up to five filter numbers into a table of 40-byte filter records. This copies
  * Apple's 55 records into a table of its own, appends a peaking record for each band at each gain, and points

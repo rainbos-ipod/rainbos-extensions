@@ -1,6 +1,6 @@
 /* Chapters: holding Select on an episode, a book or a song with chapters opens Options with a Chapters row, which
- * lists the chapters by start time and name; choosing one plays from its start. Ticket 0136 in the installer
- * repository, on ticket 0135's findings (docs/research/podcasts-on-3-1-1.md, the database chapter object); the
+ * lists the chapters by start time and name; choosing one plays from its start. Ticket 0136,
+ * on ticket 0135's findings (rainbos-4g's docs/research/podcasts-on-3-1-1.md, the database chapter object); the
  * design is in README.md.
  *
  * Two kinds of chapters: a database list (kind 17), which the importer keeps as an object at track + 0xa8 and whose

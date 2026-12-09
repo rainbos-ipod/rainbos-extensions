@@ -1,8 +1,7 @@
 # Hold Menu
 
-Holding Menu on any screen returns to the main menu. A pressed Menu still goes back one screen. Ticket
-[0081](../../rainbow-ipod-installer/issues/features/0081-hold-menu-for-home-in-the-emulator.md), on the findings
-of [ticket 0068](../../rainbow-ipod-installer/docs/research/hold-menu.md).
+Holding Menu on any screen returns to the main menu. A pressed Menu still goes back one screen. It builds on the findings
+of [ticket 0068](../../rainbos-4g/docs/research/hold-menu.md).
 
 ## How it works
 

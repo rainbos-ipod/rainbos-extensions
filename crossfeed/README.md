@@ -1,9 +1,8 @@
 # Crossfeed
 
 Mixes some of each channel into the other for headphone listening, so a hard-panned sound no longer plays in one ear
-only. Turned on and off in Settings, after Sound Check. Ticket
-[0085](../../rainbow-ipod-installer/issues/features/0085-crossfeed-in-the-emulator.md), on the audio path findings
-of [ticket 0048](../../rainbow-ipod-installer/docs/research/audio-path-and-eq.md).
+only. Turned on and off in Settings, after Sound Check. It builds on the audio path findings
+of [ticket 0048](../../rainbos-4g/docs/research/audio-path-and-eq.md).
 
 ## The design
 
@@ -51,7 +50,7 @@ before reading the slot, so the output is stock's sample for sample.
 
 Settings > Crossfeed, after Sound Check, shows Apple's Off or On in the chosen language and flips on Select,
 through the core's API 1.2 (`add_setting`, `register_value`), as
-[the settings findings](../../rainbow-ipod-installer/docs/research/settings-items.md) describe. The value is kept
+[the settings findings](../../rainbos-4g/docs/research/settings-items.md) describe. The value is kept
 in `RainbOS\crossfeed.set`: the magic `RCF1`, the value and its complement. A missing or foreign file reads as Off.
 As the core does, it writes nothing on FireWire or USB power; a change made there lasts until the player restarts.
 At boot it logs `crossfeed: Crossfeed after Sound Check, On` or `Off` to `RainbOS/load.txt`.

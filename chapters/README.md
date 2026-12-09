@@ -1,10 +1,8 @@
 # Chapters
 
-A Chapters list for podcast episodes and audiobooks
-([ticket 0136](../../rainbow-ipod-installer/issues/features/0136-chapters-list-in-the-emulator.md)), on
-[ticket 0135's findings](../../rainbow-ipod-installer/docs/research/podcasts-on-3-1-1.md#the-database-chapter-object-ticket-0135),
-and the chapter in Now Playing's counter
-([ticket 0141](../../rainbow-ipod-installer/issues/features/0141-chapter-number-in-now-playing-s-counter-in-the-emulator.md)).
+A Chapters list for podcast episodes and audiobooks, on
+[ticket 0135's findings](../../rainbos-4g/docs/research/podcasts-on-3-1-1.md#the-database-chapter-object-ticket-0135),
+and the chapter in Now Playing's counter.
 
 ## What a person does
 
@@ -53,8 +51,7 @@ It needs what `core/test_e2e.py` needs. It takes about two minutes, nine runs of
 disk that [`chapter_disk.py`](chapter_disk.py) gives a podcast playlist: "Chapter track", an AAC book of an hour
 with six named chapters, one of them UTF-16 and one too long for a row; "Database chapters", a 600 s MP3 with a
 kind 17 list of five; "Many chapters", a book with 200; and "No chapters". Each episode is marked as iTunes marks
-one, with the podcast flag, a release date and a short description, so Now Playing is Apple's podcast Now Playing
-([ticket 0140](../../rainbow-ipod-installer/issues/features/0140-testlib-podcasts-as-itunes-writes-them.md)). A probe after Apple's seek logs each
+one, with the podcast flag, a release date and a short description, so Now Playing is Apple's podcast Now Playing. A probe after Apple's seek logs each
 position it moves to. It checks:
 
 - a hold on an item with chapters and nothing playing opens Options with Chapters alone;

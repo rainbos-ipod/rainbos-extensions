@@ -1,7 +1,7 @@
 /* Quick Scroll: spinning the wheel fast in Songs, Artists, Albums, Genres or Composers shows the letter of the
  * highlighted row large over the list, and each step of the wheel then jumps to the first row of the next letter, or
- * back a letter, as on the 5G. Slowing down or stopping returns to ordinary scrolling on the row reached. Ticket 0104
- * in the installer repository; ipod-enhanced's Quick Scroll (MIT) showed the way on the same firmware.
+ * back a letter, as on the 5G. Slowing down or stopping returns to ordinary scrolling on the row reached. Ticket 0104;
+ * ipod-enhanced's Quick Scroll (MIT) showed the way on the same firmware.
  *
  * It changes three of Apple's list paths and nothing else. A hook on the list wheel handler sees each wheel event
  * after Apple's acceleration; while letter mode is off it lets every event through, and it turns letter mode on when

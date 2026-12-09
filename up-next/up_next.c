@@ -1,7 +1,7 @@
 /* Up Next: holding Select on a song, an album or an artist opens Options, whose Play Next and Play Last put its
  * songs in the playing queue, after the playing song or at the end, while the song plays on; Add to On-The-Go is
- * Apple's own hold. Tickets 0075, 0091, 0092 and 0093 in the installer repository; the findings are
- * docs/research/up-next-queue.md (ticket 0067), and the design is in README.md.
+ * Apple's own hold. Tickets 0075, 0091, 0092 and 0093; the findings are
+ * rainbos-4g's docs/research/up-next-queue.md (ticket 0067), and the design is in README.md.
  *
  * Every hold-Select add in Apple's browse lists ends in 0xb1cd4(manager, row), where the core opens Options with
  * the options extensions add (API 1.8); this adds Play Next, Play Last and Add to On-The-Go. A choice calls Apple's

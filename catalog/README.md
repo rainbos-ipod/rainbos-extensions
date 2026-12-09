@@ -85,7 +85,7 @@ understand needs a new format number.
 2. Offer the entries whose `min_api` the firmware being installed supports: same major, minor at most the core's.
    Hide `developer` entries.
 3. Download each chosen `url`, and refuse the file unless its length is `size` and its SHA-256 is `sha256`.
-4. Compare `version` with the version trailer of the `.rbx` already on the player, as it does now (ticket 0122), and
+4. Compare `version` with the version trailer of the `.rbx` already on the player, as it does now, and
    update only when the catalog's is newer.
 
 ## How it is made
