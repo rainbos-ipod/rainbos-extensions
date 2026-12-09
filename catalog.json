@@ -1,0 +1,215 @@
+{
+  "format": 1,
+  "repository": "https://github.com/rainbos-ipod/rainbos-extensions",
+  "extensions": [
+    {
+      "id": "album-art",
+      "name": "Album Art",
+      "description": "Shows each album's cover beside the song on Now Playing.",
+      "where": "Now Playing",
+      "version": "1.2",
+      "min_api": "1.8",
+      "tag": "album-art/v1.2",
+      "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/album-art/v1.2/album-art.rbx",
+      "sha256": "119ccfa5cf1185952cd267288e0bc770b8bc9c09c9c5e4a3736853bb74f68df9",
+      "size": 37488,
+      "source": "https://github.com/rainbos-ipod/rainbos-extensions/tree/album-art/v1.2/album-art",
+      "menu_item": {
+        "menu": "Settings",
+        "after": "Contrast",
+        "label": "Update Album Art"
+      }
+    },
+    {
+      "id": "album-artists",
+      "name": "Album Artists",
+      "description": "Browse by album artist, so compilations and guest spots stop cluttering Artists.",
+      "where": "Music › Album Artists",
+      "version": "1.0",
+      "min_api": "1.8",
+      "tag": "album-artists/v1.0",
+      "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/album-artists/v1.0/album-artists.rbx",
+      "sha256": "f2691d87293577c0f72070fe24c9aa3037091d34016236958d49d2783f47da48",
+      "size": 5900,
+      "source": "https://github.com/rainbos-ipod/rainbos-extensions/tree/album-artists/v1.0/album-artists",
+      "menu_item": {
+        "menu": "Music",
+        "after": "Artists",
+        "label": "Album Artists"
+      }
+    },
+    {
+      "id": "album-mix",
+      "name": "Album Mix",
+      "description": "With Shuffle set to Albums, plays the albums in a random order with each album's songs shuffled.",
+      "where": "Settings › Album Mix",
+      "version": "1.0",
+      "min_api": "1.8",
+      "tag": "album-mix/v1.0",
+      "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/album-mix/v1.0/album-mix.rbx",
+      "sha256": "885c27a37914eed2620f519d896d0b424de2b5041bce115f5b259cea18b6411f",
+      "size": 1096,
+      "source": "https://github.com/rainbos-ipod/rainbos-extensions/tree/album-mix/v1.0/album-mix",
+      "menu_item": {
+        "menu": "Settings",
+        "after": "Shuffle",
+        "label": "Album Mix"
+      }
+    },
+    {
+      "id": "chapters",
+      "name": "Chapters",
+      "description": "Hold Select on a podcast episode or audiobook to list its chapters by time and name, and play from one. While one with chapters plays, Now Playing's counter shows the chapter, such as Ch 3 of 12.",
+      "where": "Hold Select › Chapters; Now Playing's counter",
+      "version": "1.1",
+      "min_api": "1.8",
+      "tag": "chapters/v1.1",
+      "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/chapters/v1.1/chapters.rbx",
+      "sha256": "123662748942ac2d9aa582304b0f7610c07535ef0e9aeebe53f6a2f293ba19e2",
+      "size": 8256,
+      "source": "https://github.com/rainbos-ipod/rainbos-extensions/tree/chapters/v1.1/chapters"
+    },
+    {
+      "id": "crossfeed",
+      "name": "Crossfeed",
+      "description": "Mixes a little of each channel into the other, so hard-panned stereo sounds natural on headphones.",
+      "where": "Settings › Crossfeed",
+      "version": "1.1",
+      "min_api": "1.8",
+      "tag": "crossfeed/v1.1",
+      "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/crossfeed/v1.1/crossfeed.rbx",
+      "sha256": "e1e90926bf79f49e876eb2be447e6aec1223df0c203e51de41bd1b5a2eee504a",
+      "size": 1384,
+      "source": "https://github.com/rainbos-ipod/rainbos-extensions/tree/crossfeed/v1.1/crossfeed",
+      "menu_item": {
+        "menu": "Settings",
+        "after": "Sound Check",
+        "label": "Crossfeed"
+      }
+    },
+    {
+      "id": "custom-eq",
+      "name": "Custom EQ",
+      "description": "Set five EQ bands yourself, then choose Custom in Settings › EQ.",
+      "where": "Settings › Custom EQ",
+      "version": "1.0",
+      "min_api": "1.8",
+      "tag": "custom-eq/v1.0",
+      "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/custom-eq/v1.0/custom-eq.rbx",
+      "sha256": "0f4e2a40a0de5b2b1ab2f7551f1b3ba9efcc8277c0ee6e78071ccede50d551fc",
+      "size": 4608,
+      "source": "https://github.com/rainbos-ipod/rainbos-extensions/tree/custom-eq/v1.0/custom-eq",
+      "menu_item": {
+        "menu": "Settings",
+        "after": "EQ",
+        "label": "Custom EQ"
+      }
+    },
+    {
+      "id": "gapless",
+      "name": "Gapless Playback",
+      "description": "Live albums and mixes play from one track into the next with no pause.",
+      "where": "Settings › Gapless",
+      "version": "1.0",
+      "min_api": "1.8",
+      "tag": "gapless/v1.0",
+      "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/gapless/v1.0/gapless.rbx",
+      "sha256": "b1cfe18a4721cac43cd6f1cba7b8efb921bc84727aefe484466f2fccb99e18c2",
+      "size": 7224,
+      "source": "https://github.com/rainbos-ipod/rainbos-extensions/tree/gapless/v1.0/gapless",
+      "menu_item": {
+        "menu": "Settings",
+        "after": "Repeat",
+        "label": "Gapless"
+      }
+    },
+    {
+      "id": "hold-menu",
+      "name": "Hold Menu for Home",
+      "description": "Hold Menu on any screen to jump back to the main menu.",
+      "where": "Everywhere",
+      "version": "1.0",
+      "min_api": "1.8",
+      "tag": "hold-menu/v1.0",
+      "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/hold-menu/v1.0/hold-menu.rbx",
+      "sha256": "8f862f079306f3512fead73041b89f05b30a77af14cfb5191935ea3aad237d87",
+      "size": 364,
+      "source": "https://github.com/rainbos-ipod/rainbos-extensions/tree/hold-menu/v1.0/hold-menu"
+    },
+    {
+      "id": "long-names",
+      "name": "Long Names",
+      "description": "A name too long for the screen scrolls when you highlight it.",
+      "where": "Music lists",
+      "version": "1.0",
+      "min_api": "1.8",
+      "tag": "long-names/v1.0",
+      "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/long-names/v1.0/long-names.rbx",
+      "sha256": "15ef28bf4606e69e0425e969c71b1eea6678b76377ee2a0af57adb073d5a4cf8",
+      "size": 1852,
+      "source": "https://github.com/rainbos-ipod/rainbos-extensions/tree/long-names/v1.0/long-names"
+    },
+    {
+      "id": "lyrics",
+      "name": "Lyrics",
+      "description": "On Now Playing, a song whose file holds lyrics shows them one Select after the rating, as a podcast shows its notes.",
+      "where": "Now Playing, Select after the rating",
+      "version": "1.0",
+      "min_api": "1.8",
+      "tag": "lyrics/v1.0",
+      "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/lyrics/v1.0/lyrics.rbx",
+      "sha256": "a39de8ac167564345305f194d9b3b32b237f2191ea0dccb67a20d72ff02f8b00",
+      "size": 7868,
+      "source": "https://github.com/rainbos-ipod/rainbos-extensions/tree/lyrics/v1.0/lyrics"
+    },
+    {
+      "id": "mono-audio",
+      "name": "Mono Audio",
+      "description": "Plays both channels mixed together in each ear, for hearing in one ear or sharing a pair of earbuds.",
+      "where": "Settings › Mono Audio",
+      "version": "1.0",
+      "min_api": "1.8",
+      "tag": "mono-audio/v1.0",
+      "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/mono-audio/v1.0/mono-audio.rbx",
+      "sha256": "64e1e0cbc63193e5ba7a3bd030b00bdad534ea4e4b0d156dd89cbfe211621d58",
+      "size": 1108,
+      "source": "https://github.com/rainbos-ipod/rainbos-extensions/tree/mono-audio/v1.0/mono-audio",
+      "menu_item": {
+        "menu": "Settings",
+        "after": "Sound Check",
+        "label": "Mono Audio"
+      }
+    },
+    {
+      "id": "quick-scroll",
+      "name": "Quick Scroll",
+      "description": "Spin fast through a long list and a big letter shows where you are.",
+      "where": "Songs, Artists, Albums, Genres and Composers",
+      "version": "1.0",
+      "min_api": "1.8",
+      "tag": "quick-scroll/v1.0",
+      "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/quick-scroll/v1.0/quick-scroll.rbx",
+      "sha256": "bc016f5430f5ccdfbf2f7ce61794c7bd10a2cbd6ed3b43e1489391282a6cca51",
+      "size": 4608,
+      "source": "https://github.com/rainbos-ipod/rainbos-extensions/tree/quick-scroll/v1.0/quick-scroll"
+    },
+    {
+      "id": "up-next",
+      "name": "Up Next",
+      "description": "Hold Select on a song, album or artist to play it next or last, and see what plays next.",
+      "where": "Music › Up Next",
+      "version": "1.1",
+      "min_api": "1.8",
+      "tag": "up-next/v1.1",
+      "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/up-next/v1.1/up-next.rbx",
+      "sha256": "6b15da161b50fd11571d3730b5eb092bf99c7205de1eccfd082c94c1eb070fe4",
+      "size": 3820,
+      "source": "https://github.com/rainbos-ipod/rainbos-extensions/tree/up-next/v1.1/up-next",
+      "menu_item": {
+        "menu": "Music",
+        "after": "Audiobooks",
+        "label": "Up Next"
+      }
+    }
+  ]
+}
