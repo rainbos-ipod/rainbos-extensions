@@ -5,7 +5,7 @@ is one extension: its C source, its `extension.json`, a README and an end-to-end
 SDK and the build tools live in the firmware repository, [rainbos-4g](https://github.com/rainbos-ipod/rainbos-4g).
 
 RainbOS is four repositories, each GPL-3.0: [rainbos-4g](https://github.com/rainbos-ipod/rainbos-4g), the firmware, with the research notes,
-specs and developer docs; this one, the extensions and their catalog; [rainbow-ipod-installer](https://github.com/rainbos-ipod/rainbow-ipod-installer),
+specs and developer docs; this one, the extensions and their catalog; [rainbos-ipod-installer](https://github.com/rainbos-ipod/rainbos-ipod-installer),
 the Mac app that downloads a firmware release and the extensions from this repository's catalog and installs them;
 and [rainbow-emu](https://github.com/rainbos-ipod/rainbow-emu), the emulator the tests run in.
 
