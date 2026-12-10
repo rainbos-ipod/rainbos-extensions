@@ -1,20 +1,42 @@
 # RainbOS extensions
 
-The project's extensions for RainbOS 4G, the patched-stock firmware for the iPod 4th-generation mono. Each folder
-is one extension: its C source, its `extension.json`, a README and an end-to-end test in rainbow-emu. The core, the
-SDK and the build tools live in the firmware repository, [rainbos-4g](https://github.com/rainbos-ipod/rainbos-4g).
+The features you can add to [RainbOS](https://github.com/rainbos-ipod/rainbos-4g) on an iPod 4th generation with a
+black-and-white screen (the 4G mono). Each one is a file on the iPod, so you can add or remove it at any time without
+rewriting the iPod's software.
 
-RainbOS has four repositories: [rainbos-4g](https://github.com/rainbos-ipod/rainbos-4g), the firmware, with the research notes,
-specs and developer docs; this one, the extensions and their catalog; [rainbos-ipod-installer](https://github.com/rainbos-ipod/rainbos-ipod-installer),
-the Mac app that downloads a firmware release and the extensions from this repository's catalog and installs them;
-and [rainbow-emu](https://github.com/rainbos-ipod/rainbow-emu), the emulator the tests run in.
+## Use them
 
-To use an extension, install it with the installer app, which offers every extension in the catalog.
+You don't need anything from this repository. Install RainbOS with the
+[RainbOS iPod Installer](https://github.com/rainbos-ipod/rainbos-ipod-installer#install-rainbos) and tick the features
+you want. To change them later, open the installer again.
 
-**No Apple firmware, ever, in this repository.** A built `.rbx` holds the Apple instruction each hook displaces, so
-`build/` is a build product: never commit it.
+| Feature | What it does |
+|---|---|
+| Album Art | Shows each album's cover beside the song on Now Playing. |
+| Album Artists | Browse by album artist, so compilations and guest spots stop cluttering Artists. |
+| Album Mix | With Shuffle set to Albums, plays the albums in a random order and shuffles each album's songs. |
+| Chapters | Hold Select on a podcast episode or audiobook to list its chapters and play from one. Now Playing shows the chapter, such as Ch 3 of 12. |
+| Crossfeed | Mixes a little of each channel into the other, so hard-panned stereo sounds natural on headphones. |
+| Custom EQ | Set five EQ bands yourself. |
+| Gapless Playback | Live albums and mixes play from one track into the next with no pause. |
+| Hold Menu for Home | Hold Menu on any screen to jump back to the main menu. |
+| Long Names | A name too long for the screen scrolls when you highlight it. |
+| Lyrics | Shows a song's lyrics on Now Playing, one Select after the rating. |
+| Mono Audio | Plays both channels in each ear, for hearing in one ear or sharing earbuds. |
+| Quick Scroll | Spin fast through a long list and a big letter shows where you are. |
+| Up Next | Hold Select on a song, album or artist to play it next or last, and see what plays next. |
 
-## The extensions
+# For developers
+
+Each folder is one extension: its C source, its `extension.json`, a README and an end-to-end test in rainbow-emu.
+The core, the SDK and the build tools live in the firmware repository,
+[rainbos-4g](https://github.com/rainbos-ipod/rainbos-4g). Start a new extension from `extensions/hello` there, and
+see [CONTRIBUTING.md](CONTRIBUTING.md) to add one by pull request.
+
+A built `.rbx` holds the Apple instruction each hook displaces, so `build/` is a build product. Never commit it, and
+never commit Apple's firmware.
+
+## The folders
 
 | Folder | What it does |
 |---|---|
