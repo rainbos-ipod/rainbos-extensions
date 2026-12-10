@@ -2,8 +2,7 @@
 
 The catalog is the list of extensions the installer app offers: one JSON file, `catalog.json`, that names each
 extension, says what it does and where to find it on the iPod, and links to its built `.rbx` on a GitHub Release.
-It is modelled on RepriseOS's extensions catalog, a registry of sources and a generated catalog that a workflow
-publishes, reimplemented for RainbOS.
+Like RepriseOS's catalog, it's a registry of sources and a generated catalog that a workflow publishes.
 
 - [`sources.toml`](sources.toml), the registry: each extension the catalog lists, by id, and its folder. An
   extension is listed once it is here and has a tag.

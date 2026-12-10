@@ -10,9 +10,9 @@ list and two more, `0x330a` and `0x330b`, already scroll, and now pause as the o
 
 ## Credit
 
-[ipod-enhanced](https://github.com/sd-zhang/ipod-enhanced) (MIT) ships this on the same firmware: its `menu_scroll` gives the
+[ipod-enhanced](https://github.com/sd-zhang/ipod-enhanced) ships this on the same firmware: its `menu_scroll` gives the
 same lists a highlighted-row template, and its `navigation_qol` lengthens the pause partway. This extension does
-the same at load time, through the core, rather than by rewriting the image; no code is copied.
+the same at load time, through the core, rather than by rewriting the image.
 
 ## How it works
 

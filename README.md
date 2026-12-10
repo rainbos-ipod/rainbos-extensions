@@ -4,14 +4,10 @@ The project's extensions for RainbOS 4G, the patched-stock firmware for the iPod
 is one extension: its C source, its `extension.json`, a README and an end-to-end test in rainbow-emu. The core, the
 SDK and the build tools live in the firmware repository, [rainbos-4g](https://github.com/rainbos-ipod/rainbos-4g).
 
-RainbOS is four repositories, each GPL-3.0: [rainbos-4g](https://github.com/rainbos-ipod/rainbos-4g), the firmware, with the research notes,
+RainbOS has four repositories: [rainbos-4g](https://github.com/rainbos-ipod/rainbos-4g), the firmware, with the research notes,
 specs and developer docs; this one, the extensions and their catalog; [rainbos-ipod-installer](https://github.com/rainbos-ipod/rainbos-ipod-installer),
 the Mac app that downloads a firmware release and the extensions from this repository's catalog and installs them;
 and [rainbow-emu](https://github.com/rainbos-ipod/rainbow-emu), the emulator the tests run in.
-
-RainbOS follows [RepriseOS](https://github.com/RepriseOS), which patches Apple's firmware on the iPod Classic (6G,
-6.5G and 7G) and keeps its extensions in their own repository with a catalog. RainbOS does the same for the 4G mono
-on Apple's RetailOS 3.1.1; the two share no code, since the iPods and Apple's firmware differ.
 
 To use an extension, install it with the installer app, which offers every extension in the catalog.
 
@@ -42,7 +38,7 @@ To use an extension, install it with the installer app, which offers every exten
 ## Finding the firmware repository
 
 The extensions build against the firmware repository's `sdk/` with its `core/build_ext.py`, and their tests use its
-testlib and its core test helpers (`core/paths.py`, `core/test_e2e.py`). Nothing is copied here.
+testlib and its core test helpers (`core/paths.py`, `core/test_e2e.py`).
 [`firmware.py`](firmware.py) finds the firmware repository through `RAINBOS_FIRMWARE`, by default `rainbos-4g`
 beside this repository, and puts its `core/` on the import path for the tests. The firmware repository finds this one
 the same way, through `RAINBOS_EXTENSIONS`, by default `rainbos-extensions` beside it, for `tools/release.py` and
@@ -87,6 +83,11 @@ builds, validates and publishes the catalog, and the workflow in `.github/workfl
 tag. [catalog/README.md](catalog/README.md) documents the format for the app and how it is made.
 [CONTRIBUTING.md](CONTRIBUTING.md) says how to add an extension by pull request.
 
+## Thanks
+
+RainbOS is inspired by [RepriseOS](https://github.com/RepriseOS), which brings patched firmware and extensions to the
+iPod Classic 6th generation. We wanted the same for the 4th generation mono. Thanks to the RepriseOS developers.
+
 ## Licence
 
-The extensions are free software under the GNU General Public License, version 3 only; see [LICENSE](LICENSE).
+GPL-3.0. See [LICENSE](LICENSE).

@@ -2,8 +2,7 @@
 
 Extensions come to the catalog by pull request to this repository. Once merged and tagged, the workflow builds the
 extension, publishes it on a GitHub Release and lists it in the catalog the installer app reads
-([catalog/README.md](catalog/README.md)). Everything here is GPL-3.0, as RepriseOS's extensions are, and an
-extension you contribute is too.
+([catalog/README.md](catalog/README.md)). Extensions here are GPL-3.0, and so is one you contribute.
 
 Start from `extensions/hello` in the firmware repository, [rainbos-4g](https://github.com/rainbos-ipod/rainbos-4g), the smallest extension. The
 SDK is that repository's `sdk/rainbos.h`, and the hook sites are in its `sdk/apple.ld`; its README explains both.
