@@ -7,12 +7,14 @@
  * honoured between them:
  *
  * 1. Looking: it walks the iTunesDB's tracks and keeps every album and artist pair with no entry in covers.bin, with
- *    the first TRACKS_TRIED of its tracks, up to MAX_ALBUMS a run.
- * 2. Making: for each, it opens a track, finds the picture embedded in it (ID3v2 APIC or PIC, MP4 covr), decodes a
- *    baseline JPEG with jpeg.c or a PNG with png.c and appends the 576-byte picture to RainbOS\art\update.tmp. A track without a picture
- *    passes to the album's next track. An album none of whose tried tracks has a picture gets "no art"; one whose
- *    picture is a progressive JPEG, an interlaced PNG or anything else the decoders refuse is skipped, with no
- *    entry, so the installer or a later version can make it. The result counts these as "Could not read".
+ *    its tracks, up to MAX_ALBUMS albums and POOL tracks a batch.
+ * 2. Making: for each, it opens a track and tries each picture embedded in it (ID3v2 APIC or PIC, MP4 covr), front
+ *    covers first, until one decodes: a baseline JPEG with jpeg.c or a PNG with png.c. The 576-byte picture goes to
+ *    RainbOS\art\update.tmp. A track without one passes to the album's next track, until ALBUM_BUDGET_US of work
+ *    (ticket 0156). An album none of whose tracks has a picture gets "no art"; one whose pictures are progressive
+ *    JPEGs, interlaced PNGs or anything else the decoders refuse is skipped, with no entry, so the installer or a
+ *    later version can make it. The result counts these as "Could not read". A skipped album is remembered for the
+ *    run, so when a batch is full the run writes it and looks again for the albums after it.
  * 3. Writing: when every album is done, or Menu stops the run, it writes the whole new file once, the old entries
  *    and the new merged in key order, the old pictures and then the new, to RainbOS\art\covers.new, and has
  *    album_art.c copy that over covers.bin. covers.bin is untouched until then, so a run cut short leaves it whole,
@@ -33,7 +35,12 @@
 #define TITLE "Album Art"
 
 #define MAX_ALBUMS 128
-#define TRACKS_TRIED 3
+/* The tracks a batch keeps for its albums, and the most work an album gets before its untried tracks are left. */
+#define POOL 768
+#define NO_TRACK 0xffff
+#define ALBUM_BUDGET_US 8000000
+/* Albums skipped this run, which later batches leave out. */
+#define MAX_SKIPPED 256
 #define SLICE_US 100000
 /* Apple's open fails at times during playback, with -12, -19 or -1 (core/README.md), so an open is tried again at the
  * next events before the run gives up on the file. A failing open can take most of a second. */
@@ -52,14 +59,20 @@
 enum { IDLE, LOOKING, MAKING, DONE };
 enum { PENDING, ART, NOTHING, SKIPPED };
 
+/* An album: its key, its tracks as a list in the pool, what it came to, and whether it had tracks past the pool. */
 struct album {
     u32 hi, lo;
-    u32 track[TRACKS_TRIED];
-    u8 tracks, result, picture;
+    u16 first, last;
+    u8 result, picture, more;
 };
 
 static struct album albums[MAX_ALBUMS];
-static u32 nalbums, more_left;
+static u32 pool_mhit[POOL];
+static u16 pool_next[POOL];
+static u32 pool_used;
+static u32 skipped_hi[MAX_SKIPPED], skipped_lo[MAX_SKIPPED], nskipped_keys;
+/* This batch's albums, and whether the iTunesDB has more past them; the run's totals before this batch. */
+static u32 nalbums, more_left, found_before, added_before;
 static int state;
 static u32 task_sp;
 static int db_fd = -1, song_fd = -1, scratch_fd = -1;
@@ -68,15 +81,15 @@ static int db_fd = -1, song_fd = -1, scratch_fd = -1;
 static u32 next_track, tracks_left, last_hi, last_lo;
 static int last_album, have_last;
 
-/* Making: the album and the track being tried, and what the tried tracks had. */
-static u32 current, tried, saw_skip;
+/* Making: the album, the track being tried, as a pool index, and its picture; what the tried ones had. */
+static u32 current, track_at, picture_n, saw_skip, saw_installer;
 static int decoding, decoding_png, album_begun;
 static u32 open_tries;
 static const char *skip_reason;
 /* What ends the run before it writes, when something does; and the tries at opening covers.bin. */
 static const char *problem;
 static u32 covers_tries;
-static u32 added, without_art, skipped;
+static u32 added, without_art, skipped, installer_reads;
 static u32 run_start, album_start, album_work, slice_mark;
 
 static unsigned text_dirty;
@@ -101,6 +114,22 @@ static u32 stack_here(void)
 COLD static int open_file(const char *path, int mode)
 {
     return volume_gone ? -1 : apple_open(apple_current_volume(), path, mode);
+}
+
+COLD static void remember_skipped(const struct album *a)
+{
+    if (nskipped_keys < MAX_SKIPPED) {
+        skipped_hi[nskipped_keys] = a->hi;
+        skipped_lo[nskipped_keys++] = a->lo;
+    }
+}
+
+COLD static int was_skipped(u32 hi, u32 lo)
+{
+    for (u32 i = 0; i < nskipped_keys; i++)
+        if (skipped_hi[i] == hi && skipped_lo[i] == lo)
+            return 1;
+    return 0;
 }
 
 /* ---- text ----------------------------------------------------------------------------------------------------- */
@@ -349,7 +378,7 @@ COLD static int look_at_track(void)
             if (albums[i].hi == hi && albums[i].lo == lo)
                 a = (int)i;
         if (a < 0) {
-            int found = covers_fd < 0 ? 0 : covers_find(hi, lo, &index);
+            int found = was_skipped(hi, lo) ? 1 : covers_fd < 0 ? 0 : covers_find(hi, lo, &index);
             if (found == 0) {
                 if (nalbums == MAX_ALBUMS) {
                     more_left = 1;
@@ -357,7 +386,8 @@ COLD static int look_at_track(void)
                     struct album *n = &albums[nalbums];
                     n->hi = hi;
                     n->lo = lo;
-                    n->tracks = 0;
+                    n->first = n->last = NO_TRACK;
+                    n->more = 0;
                     n->result = PENDING;
                     a = (int)nalbums++;
                 }
@@ -368,8 +398,21 @@ COLD static int look_at_track(void)
         last_lo = lo;
         last_album = a;
     }
-    if (a >= 0 && albums[a].tracks < TRACKS_TRIED)
-        albums[a].track[albums[a].tracks++] = mhit;
+    if (a >= 0) {
+        struct album *al = &albums[a];
+        if (pool_used == POOL) {
+            al->more = 1;
+        } else {
+            u32 p = pool_used++;
+            pool_mhit[p] = mhit;
+            pool_next[p] = NO_TRACK;
+            if (al->first == NO_TRACK)
+                al->first = (u16)p;
+            else
+                pool_next[al->last] = (u16)p;
+            al->last = (u16)p;
+        }
+    }
     return 0;
 }
 
@@ -389,36 +432,43 @@ static u32 be32(const u8 *b)
 #define NONE 0
 #define REFUSED (-1)
 
-/* An APIC body's picture: the data's offset and its kind of picture, or -1. */
+/* An APIC body's picture: the data's offset and its kind of picture; -1 when it cannot be read, or LINK for a picture
+ * given as a URL, "-->". A description of any length is read past (ticket 0156). */
+#define LINK 1
 COLD static int picture_in_frame(u32 body, u32 size, int v22, u32 *data, u32 *kind)
 {
-    u32 n = size < 256 ? size : 256, i = 1;
-    const u8 *b = window_get(body, n);
-    if (!b || n < 4)
+    u32 end = body + size, i = body + 1;
+    const u8 *b = window_get(body, 4);
+    if (!b || size < 4)
         return -1;
     u32 encoding = b[0];
+    if (b[1] == '-' && b[2] == '-' && b[3] == '>')
+        return LINK;
     if (v22) {
         i += 3;
     } else {
-        while (i < n && b[i])
+        while (i < end && (b = window_get(i, 1)) && *b)
             i++;
+        if (!b)
+            return -1;
         i++;
     }
-    if (i >= n)
+    if (i >= end || !(b = window_get(i, 1)))
         return -1;
-    *kind = b[i++];
+    *kind = *b;
+    i++;
     if (encoding == 1 || encoding == 2) {
-        while (i + 1 < n && (b[i] || b[i + 1]))
+        while (i + 1 < end && (b = window_get(i, 2)) && (b[0] || b[1]))
             i += 2;
         i += 2;
     } else {
-        while (i < n && b[i])
+        while (i < end && (b = window_get(i, 1)) && *b)
             i++;
         i++;
     }
-    if (i > n)
+    if (!b || i > end)
         return -1;
-    *data = body + i;
+    *data = i;
     return 0;
 }
 
@@ -445,65 +495,65 @@ COLD static int frames_step(u32 pos, u32 tag_end, int plain)
     return 1;
 }
 
-/* The front cover in an ID3v2 tag, or its first picture. */
-COLD static int id3_picture(const u8 *h, u32 *at, u32 *end)
+/* The n-th picture in an ID3v2 tag, counting its front covers first and then the rest in the tag's order: FOUND,
+ * NONE past the last, or REFUSED for one it cannot read, with skip_reason. Links are left out. */
+COLD static int id3_picture(const u8 *h, u32 n, u32 *at, u32 *end)
 {
-    u32 major = h[3], flags = h[5], tag_end = 10 + syncsafe(h + 6), pos = 10;
-    int v22 = major == 2, found = NONE;
+    u32 major = h[3], flags = h[5], tag_end = 10 + syncsafe(h + 6), start = 10, seen = 0;
+    int v22 = major == 2;
     if (major < 2 || major > 4)
         return NONE;
     if (flags & 0x80 && major < 4) {
         skip_reason = "an unsynchronised ID3 tag";
-        return REFUSED;
+        return n ? NONE : REFUSED;
     }
     if (flags & 0x40 && major >= 3) {
-        const u8 *x = window_get(pos, 4);
+        const u8 *x = window_get(start, 4);
         if (!x)
             return NONE;
         u32 skip = major == 4 ? syncsafe(x) : 4 + be32(x);
         if (skip > tag_end || skip < 4)
             return NONE;
-        pos += skip;
+        start += skip;
     }
     u32 head = v22 ? 6 : 10;
     /* iTunes wrote ID3v2.4 frame sizes as plain integers for years: read them so when syncsafe sizes do not step
      * from frame to frame and plain ones do, as mutagen does (ticket 0155). */
-    int plain = major == 3 || (major == 4 && !frames_step(pos, tag_end, 0) && frames_step(pos, tag_end, 1));
-    while (pos + head <= tag_end) {
-        const u8 *f = window_get(pos, head);
-        if (!f || !f[0])
-            break;
-        u32 size = v22 ? (u32)f[3] << 16 | (u32)f[4] << 8 | f[5] : plain ? be32(f + 4) : syncsafe(f + 4);
-        u32 fflags = v22 ? 0 : f[9], body = pos + head;
-        int is_picture = v22 ? f[0] == 'P' && f[1] == 'I' && f[2] == 'C' : le32(f) == 0x43495041;
-        if (body + size > tag_end || body + size < body)
-            break;
-        pos = body + size;
-        if (!is_picture)
-            continue;
-        if ((major == 3 && fflags & 0xc0) || (major == 4 && fflags & 0x0c))
-            continue;
-        if (major == 4 && fflags & 0x02) {
-            skip_reason = "an unsynchronised picture";
-            found = found == FOUND ? FOUND : REFUSED;
-            continue;
-        }
-        if (major == 4 && fflags & 0x01) {
-            body += 4;
-            size -= 4;
-        }
-        u32 data, kind;
-        if (picture_in_frame(body, size, v22, &data, &kind))
-            continue;
-        if (found != FOUND || kind == 3) {
+    int plain = major == 3 || (major == 4 && !frames_step(start, tag_end, 0) && frames_step(start, tag_end, 1));
+    for (u32 pass = 0; pass < 2; pass++)
+        for (u32 pos = start; pos + head <= tag_end;) {
+            const u8 *f = window_get(pos, head);
+            if (!f || !f[0])
+                break;
+            u32 size = v22 ? (u32)f[3] << 16 | (u32)f[4] << 8 | f[5] : plain ? be32(f + 4) : syncsafe(f + 4);
+            u32 fflags = v22 ? 0 : f[9], body = pos + head;
+            int is_picture = v22 ? f[0] == 'P' && f[1] == 'I' && f[2] == 'C' : le32(f) == 0x43495041;
+            if (body + size > tag_end || body + size < body)
+                break;
+            pos = body + size;
+            if (!is_picture || (major == 3 && fflags & 0xc0) || (major == 4 && fflags & 0x0c))
+                continue;
+            int unsynchronised = major == 4 && fflags & 0x02;
+            if (major == 4 && fflags & 0x01) {
+                if (size < 4)
+                    continue;
+                body += 4;
+                size -= 4;
+            }
+            u32 data = 0, kind = 0;
+            if (!unsynchronised && picture_in_frame(body, size, v22, &data, &kind))
+                continue;
+            if ((kind == 3) != (pass == 0) || seen++ != n)
+                continue;
+            if (unsynchronised) {
+                skip_reason = "an unsynchronised picture";
+                return REFUSED;
+            }
             *at = data;
             *end = body + size;
+            return FOUND;
         }
-        found = FOUND;
-        if (kind == 3)
-            break;
-    }
-    return found;
+    return NONE;
 }
 
 /* A child atom of `tag` within start to end: its body. */
@@ -536,11 +586,12 @@ COLD static int atom(u32 start, u32 end, u32 tag, u32 *body, u32 *body_end)
     return -1;
 }
 
-COLD static int mp4_picture(u32 *at, u32 *end)
+/* The n-th picture in an MP4 file's covr, one in each of its data atoms. */
+COLD static int mp4_picture(u32 n, u32 *at, u32 *end)
 {
     int size = apple_seek(song_fd, 0, FROM_END);
-    u32 s = 0, e = size > 0 ? (u32)size : 0;
-    static const u32 path[] = {0x766f6f6d, 0x61746475, 0x6174656d, 0x74736c69, 0x72766f63, 0x61746164};
+    u32 s = 0, e = size > 0 ? (u32)size : 0, b, be;
+    static const u32 path[] = {0x766f6f6d, 0x61746475, 0x6174656d, 0x74736c69, 0x72766f63};
     for (u32 i = 0; i < sizeof path / sizeof path[0]; i++) {
         if (atom(s, e, path[i], &s, &e))
             return NONE;
@@ -548,88 +599,122 @@ COLD static int mp4_picture(u32 *at, u32 *end)
         if (path[i] == 0x6174656d)
             s += 4;
     }
-    /* data: a type word and a locale word, then the picture. */
-    if (e < s + 8)
-        return NONE;
-    *at = s + 8;
-    *end = e;
-    return FOUND;
+    for (u32 i = 0;; i++, s = be) {
+        if (atom(s, e, 0x61746164, &b, &be))
+            return NONE;
+        /* data: a type word and a locale word, then the picture. */
+        if (i == n) {
+            if (be < b + 8)
+                return NONE;
+            *at = b + 8;
+            *end = be;
+            return FOUND;
+        }
+    }
 }
 
-COLD static int song_picture(u32 *at, u32 *end)
+/* The n-th picture of the song open in the window. */
+COLD static int song_picture(u32 n, u32 *at, u32 *end)
 {
     const u8 *h = window_get(0, 12);
     if (!h)
         return NONE;
     if (h[0] == 'I' && h[1] == 'D' && h[2] == '3')
-        return id3_picture(h, at, end);
+        return id3_picture(h, n, at, end);
     if (le32(h + 4) == 0x70797466)
-        return mp4_picture(at, end);
+        return mp4_picture(n, at, end);
     return NONE;
 }
 
 /* ---- making the art ------------------------------------------------------------------------------------------- */
+
+COLD static void stop_decoding(void)
+{
+    decoding = 0;
+    png_stop();
+}
 
 COLD static void close_song(void)
 {
     if (song_fd >= 0)
         apple_close(song_fd);
     song_fd = -1;
-    decoding = 0;
-    png_stop();
+    stop_decoding();
 }
 
-/* Opens the album's next track and starts decoding its picture: 1, or 0 if there is none to decode, or TRY_AGAIN at
- * the next event when the song would not open. */
+/* What start_picture did. */
+#define NEXT_TRACK 0
+#define DECODING 1
 #define TRY_AGAIN 2
-COLD static int start_track(struct album *a)
+#define NEXT_PICTURE 3
+
+/* Opens the album's track if it is not open, and starts decoding its picture picture_n. TRY_AGAIN at the next event
+ * when the song would not open. */
+COLD static int start_picture(void)
 {
-    u32 at, bytes, end;
-    char path[128];
-    window_use(db_fd);
-    if (track_string(a->track[tried], MHOD_PATH, &at, &bytes))
-        return 0;
-    const u8 *s = window_get(at, bytes > 2 * 126 ? 2 * 126 : bytes);
-    if (!s)
-        return 0;
-    /* ":iPod_Control:Music:F00:ABCD.mp3" to "iPod_Control\Music\F00\ABCD.mp3". */
-    utf8(path, sizeof path, s + (s[0] == ':' && !s[1] ? 2 : 0), (bytes >> 1) - (s[0] == ':' && !s[1]));
-    for (char *p = path; *p; p++)
-        if (*p == ':')
-            *p = '\\';
-    song_fd = open_file(path, READ);
+    u32 at, end;
     if (song_fd < 0) {
-        if (++open_tries < OPEN_TRIES)
-            return TRY_AGAIN;
-        say("album-art: could not open %s, error %u", path, (u32)-song_fd);
-        skip_reason = "its song would not open";
-        saw_skip = 1;
-        return 0;
+        u32 bytes;
+        char path[128];
+        window_use(db_fd);
+        if (track_string(pool_mhit[track_at], MHOD_PATH, &at, &bytes))
+            return NEXT_TRACK;
+        const u8 *s = window_get(at, bytes > 2 * 126 ? 2 * 126 : bytes);
+        if (!s)
+            return NEXT_TRACK;
+        /* ":iPod_Control:Music:F00:ABCD.mp3" to "iPod_Control\Music\F00\ABCD.mp3". */
+        utf8(path, sizeof path, s + (s[0] == ':' && !s[1] ? 2 : 0), (bytes >> 1) - (s[0] == ':' && !s[1]));
+        for (char *p = path; *p; p++)
+            if (*p == ':')
+                *p = '\\';
+        song_fd = open_file(path, READ);
+        if (song_fd < 0) {
+            if (++open_tries < OPEN_TRIES)
+                return TRY_AGAIN;
+            say("album-art: could not open %s, error %u", path, (u32)-song_fd);
+            skip_reason = "its song would not open";
+            saw_skip = 1;
+            return NEXT_TRACK;
+        }
     }
     window_use(song_fd);
-    int found = song_picture(&at, &end);
-    if (found == REFUSED)
+    int found = song_picture(picture_n, &at, &end);
+    if (found == REFUSED) {
         saw_skip = 1;
+        return NEXT_PICTURE;
+    }
     if (found != FOUND)
-        return 0;
+        return NEXT_TRACK;
     const u8 *m = window_get(at, 8);
     decoding_png = m && m[0] == 0x89 && m[1] == 'P';
     if (!decoding_png && (!m || m[0] != 0xff || m[1] != 0xd8)) {
         skip_reason = "a picture that is neither a JPEG nor a PNG";
         saw_skip = 1;
-        return 0;
+        return NEXT_PICTURE;
     }
     int r = decoding_png ? png_start(at, end) : jpeg_start(at, end);
     if (r == JPEG_MORE)
-        return 1;
+        return DECODING;
+    png_stop();
     skip_reason = r == JPEG_PROGRESSIVE ? "a progressive JPEG"
+                  : r == JPEG_CMYK ? "a CMYK JPEG"
                   : r == PNG_INTERLACED ? "an interlaced PNG"
                   : r == PNG_NO_MEMORY  ? "a PNG too large for the free memory"
                   : r == PICTURE_TOO_LARGE ? "a picture of more than 16 million pixels"
                   : r == JPEG_UNSUPPORTED ? (decoding_png ? "a PNG it does not decode" : "a JPEG it does not decode")
                                           : (decoding_png ? "a broken PNG" : "a broken JPEG");
+    /* What the installer on a Mac reads, which the result says. */
+    saw_installer |= r == JPEG_PROGRESSIVE || r == JPEG_CMYK || r == PNG_INTERLACED || r == PNG_NO_MEMORY ||
+                     r == PICTURE_TOO_LARGE;
     saw_skip = 1;
-    return 0;
+    return NEXT_PICTURE;
+}
+
+COLD static void next_song(void)
+{
+    close_song();
+    picture_n = 0;
+    track_at = pool_next[track_at];
 }
 
 COLD static void album_done(u32 result)
@@ -648,10 +733,12 @@ COLD static void album_done(u32 result)
         say("album-art: %s: no picture", album_name);
     } else {
         skipped++;
+        installer_reads += saw_installer;
+        remember_skipped(a);
         say("album-art: %s: skipped, %s", album_name, skip_reason ? skip_reason : "a picture it cannot read");
     }
+    close_song();
     current++;
-    tried = 0;
     album_begun = 0;
 }
 
@@ -661,20 +748,45 @@ COLD static void start_album(void)
     u32 at, bytes;
     album_name[0] = 0;
     window_use(db_fd);
-    if (!track_string(a->track[0], MHOD_ALBUM, &at, &bytes)) {
+    if (!track_string(pool_mhit[a->first], MHOD_ALBUM, &at, &bytes)) {
         const u8 *s = window_get(at, bytes > 80 ? 80 : bytes);
         if (s)
             utf8(album_name, sizeof album_name, s, (bytes > 80 ? 80 : bytes) >> 1);
     }
-    saw_skip = 0;
+    saw_skip = saw_installer = 0;
     skip_reason = 0;
     album_begun = 1;
+    track_at = a->first;
+    picture_n = 0;
     album_start = slice_mark = NOW_US();
     album_work = 0;
-    status("Album %u of %u", current + 1, nalbums);
+    status("Album %u of %u", found_before + current + 1, found_before + nalbums);
 }
 
 static void finish(void);
+static int write_covers(void);
+static int batch_has_entries(void);
+static void begin_batch(void);
+
+/* Every album of the batch is done. With more albums past it, the batch is written and the run looks again, leaving
+ * out the albums it skipped, so they never crowd out the rest (ticket 0156). */
+COLD static void batch_done(void)
+{
+    if (!more_left || nskipped_keys == MAX_SKIPPED || stop_asked) {
+        finish();
+        return;
+    }
+    if (batch_has_entries() && write_covers()) {
+        finish();
+        return;
+    }
+    if (scratch_fd >= 0)
+        apple_close(scratch_fd);
+    scratch_fd = -1;
+    found_before += nalbums;
+    added_before += added;
+    begin_batch();
+}
 
 /* Makes art until the counter passes `until`. */
 COLD static void make_some(u32 until)
@@ -684,8 +796,8 @@ COLD static void make_some(u32 until)
             int r = decoding_png ? png_step(until) : jpeg_step(until);
             if (r == JPEG_MORE)
                 return;
+            stop_decoding();
             if (r == JPEG_DONE) {
-                close_song();
                 jpeg_picture(window);
                 window_use(-1);
                 /* Each picture at its place, so a short write fails its album and shifts no other (ticket 0155). */
@@ -695,33 +807,39 @@ COLD static void make_some(u32 until)
                     continue;
                 }
                 skip_reason = "the picture could not be written";
-            } else {
-                skip_reason = decoding_png ? "a broken PNG" : "a broken JPEG";
+                saw_skip = 1;
+                next_song();
+                continue;
             }
+            skip_reason = decoding_png ? "a broken PNG" : "a broken JPEG";
             saw_skip = 1;
-            close_song();
-            tried++;
+            picture_n++;
             continue;
         }
         if (current == nalbums) {
-            finish();
+            batch_done();
             return;
         }
         struct album *a = &albums[current];
         if (!album_begun)
             start_album();
-        if (tried < a->tracks) {
-            int r = start_track(a);
+        if (track_at != NO_TRACK && album_work + (NOW_US() - slice_mark) < ALBUM_BUDGET_US) {
+            int r = start_picture();
             if (r == TRY_AGAIN)
                 return;
             open_tries = 0;
-            if (r) {
+            if (r == DECODING)
                 decoding = 1;
-                continue;
-            }
-            close_song();
-            tried++;
+            else if (r == NEXT_PICTURE)
+                picture_n++;
+            else
+                next_song();
             continue;
+        }
+        if (track_at != NO_TRACK || a->more) {
+            /* Songs left untried: not "no art" for good. */
+            skip_reason = track_at != NO_TRACK ? "its songs took too long to search" : "more songs than it holds";
+            saw_skip = 1;
         }
         album_done(saw_skip ? SKIPPED : NOTHING);
     }
@@ -773,6 +891,8 @@ COLD static void look_some(u32 until)
         finish();
         return;
     }
+    if (pool_used == POOL)
+        rb->log("album-art: more tracks than a batch holds; their albums try the first");
     scratch_fd = open_file(SCRATCH_PATH, WRITE);
     if (scratch_fd < 0) {
         rb->log("album-art: could not write RainbOS\\art\\update.tmp");
@@ -780,9 +900,20 @@ COLD static void look_some(u32 until)
         return;
     }
     state = MAKING;
-    current = tried = 0;
+    current = 0;
     album_begun = 0;
-    status("Album 1 of %u", nalbums);
+    status("Album %u of %u", found_before + 1, found_before + nalbums);
+}
+
+/* A batch's looking from the iTunesDB's first track, with covers.bin as the last batch left it. */
+COLD static void begin_batch(void)
+{
+    nalbums = more_left = pool_used = added = current = 0;
+    have_last = album_begun = 0;
+    state = LOOKING;
+    window_use(db_fd);
+    if (find_tracks())
+        give_up("Could not read the music database.");
 }
 
 /* ---- writing covers.bin --------------------------------------------------------------------------------------- */
@@ -951,13 +1082,38 @@ COLD static int write_covers(void)
     return covers_open();
 }
 
+/* The batch has albums finished with an entry to write. */
+COLD static int batch_has_entries(void)
+{
+    for (u32 i = 0; i < nalbums; i++)
+        if (albums[i].result == ART || albums[i].result == NOTHING)
+            return 1;
+    return 0;
+}
+
+/* The albums covers.bin gives a picture. */
+COLD static u32 albums_with_art(void)
+{
+    u32 n = 0;
+    if (covers_fd < 0)
+        return 0;
+    window_use(covers_fd);
+    for (u32 i = 0; i < covers_entries; i++) {
+        const u8 *e = window_get(HEADER_BYTES + i * ENTRY_BYTES, ENTRY_BYTES);
+        if (!e)
+            break;
+        n += le32(e + 8) != NO_ART;
+    }
+    return n;
+}
+
 /* Ends the run: writes what it finished, at the end or when Menu stops it. */
 COLD static void finish(void)
 {
-    u32 start = NOW_US();
+    u32 start = NOW_US(), found = found_before + nalbums, made = added_before + added;
     int wrote = 0, failed = 0;
     close_song();
-    if (added || without_art) {
+    if (batch_has_entries()) {
         failed = write_covers() != 0;
         wrote = !failed;
     }
@@ -976,8 +1132,8 @@ COLD static void finish(void)
     covers_changed();
     state = DONE;
     u32 now = NOW_US();
-    say("album-art: Update Album Art: %u added, %u without art, %u skipped, of %u new albums%s; %u ms%s",
-        added, without_art, skipped, nalbums, more_left ? " and more" : "", udiv(now - run_start, 1000),
+    say("album-art: Update Album Art: %u added, %u without art, %u skipped, of %u new albums%s; %u ms%s", made,
+        without_art, skipped, found, more_left ? " and more" : "", udiv(now - run_start, 1000),
         failed ? ", covers.bin NOT written" : "");
     if (wrote)
         say("album-art: covers.bin written in %u ms", udiv(now - start, 1000));
@@ -987,22 +1143,27 @@ COLD static void finish(void)
         status(problem);
     } else if (failed) {
         status("Could not write the art.");
-    } else if (!nalbums) {
-        /* Every album has an entry, with art or without; covers.bin's header counts them. */
-        u32 none = covers_entries - covers_pictures;
+    } else if (!found) {
+        /* Every album has an entry, with art or without: counted from the entries, since albums can share a picture
+         * (ticket 0156). */
+        u32 art = albums_with_art(), none = covers_entries - art;
         status("Every album is already checked.");
-        also(covers_pictures == 1 ? "1 has art." : "%u have art.", covers_pictures);
+        also(art == 1 ? "1 has art." : "%u have art.", art);
         also(none == 1 ? "1 has none." : "%u have none.", none);
     } else {
-        status(nalbums == 1 ? "Found 1 new album." : "Found %u new albums.", nalbums);
-        if (added)
-            also("Added art for %u.", added);
+        status(found == 1 ? "1 new album." : "%u new albums.", found);
+        if (made)
+            also("Added art for %u.", made);
         if (without_art)
             also(without_art == 1 ? "1 has no art." : "%u have no art.", without_art);
-        if (skipped)
-            also("Could not read %u.", skipped);
         if (more_left)
-            also("Run again for more.");
+            also("Could not read %u. Run again for more.", skipped);
+        else if (skipped && installer_reads == skipped)
+            also("Could not read %u, which the installer on a Mac reads.", skipped);
+        else if (installer_reads)
+            also("Could not read %u; the installer on a Mac reads %u.", skipped, installer_reads);
+        else if (skipped)
+            also("Could not read %u.", skipped);
     }
     say("album-art: the screen says: %s", text);
 }
@@ -1275,6 +1436,7 @@ COLD static void begin(void)
         covers_open();
     covers_tries = 1;
     problem = 0;
+    found_before = added_before = nskipped_keys = installer_reads = pool_used = current = 0;
     nalbums = more_left = added = without_art = skipped = 0;
     have_last = 0;
     decoding = 0;

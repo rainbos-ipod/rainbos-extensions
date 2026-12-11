@@ -339,7 +339,7 @@ static void write_host(const char *path, const void *b, unsigned n)
 }
 
 static const char *const names[] = {"MORE", "DONE", "BROKEN", "PROGRESSIVE", "UNSUPPORTED", "INTERLACED", "NO_MEMORY",
-                                     "TOO_LARGE"};
+                                     "TOO_LARGE", "CMYK"};
 
 /* Decodes a picture at [at, end) of the file the window reads; prints the outcome and writes the picture. */
 static int decode_at(u32 at, u32 end, const char *out)
@@ -394,12 +394,18 @@ static int cmd_song(const char *path, const char *out)
     song_fd = open_host(path);
     window_use(song_fd);
     u32 at, end;
+    int found = NONE;
     skip_reason = 0;
-    int found = song_picture(&at, &end);
+    /* Each picture in turn, as a run tries them, until one decodes. */
+    for (u32 n = 0; n < 16; n++) {
+        found = song_picture(n, &at, &end);
+        if (found == NONE)
+            break;
+        if (found == FOUND && decode_at(at, end, out) == JPEG_DONE)
+            break;
+    }
     if (found != FOUND)
         printf("%s %s\n", found == NONE ? "NONE" : "REFUSED", skip_reason ? skip_reason : "");
-    else
-        decode_at(at, end, out);
     apple_close(song_fd);
     song_fd = -1;
     return 0;
@@ -557,12 +563,14 @@ static int cmd_fuzz(int argc, char **argv)
             u32 at, end;
             song_fd = fd;
             skip_reason = 0;
-            if (len >= 3 && b[0] == 'I' && b[1] == 'D' && b[2] == '3') {
-                if (song_picture(&at, &end) == FOUND)
-                    decode_at(at, end, 0);
-            } else if (len >= 8 && !memcmp(b + 4, "ftyp", 4)) {
-                if (song_picture(&at, &end) == FOUND)
-                    decode_at(at, end, 0);
+            if ((len >= 3 && b[0] == 'I' && b[1] == 'D' && b[2] == '3') || (len >= 8 && !memcmp(b + 4, "ftyp", 4))) {
+                for (u32 p = 0; p < 4; p++) {
+                    int found = song_picture(p, &at, &end);
+                    if (found == NONE)
+                        break;
+                    if (found == FOUND)
+                        decode_at(at, end, 0);
+                }
             } else {
                 decode_at(0, len, 0);
             }

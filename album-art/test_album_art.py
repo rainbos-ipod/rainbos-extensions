@@ -632,8 +632,8 @@ class UpdateAlbumArtInEmulator(unittest.TestCase):
 
     def test_the_result_says_in_sentences_what_was_added_what_has_no_art_and_what_could_not_be_read(self):
         self.assertEqual(self.shows("update"),
-                         "Found 12 new albums. Added art for 9. 1 has no art. Could not read 2.")
-        self.assertEqual(self.shows("again"), "Found 2 new albums. Could not read 2.")
+                         "12 new albums. Added art for 9. 1 has no art. Could not read 2, which the installer on a Mac reads.")
+        self.assertEqual(self.shows("again"), "2 new albums. Could not read 2, which the installer on a Mac reads.")
 
     def at(self, name, address):
         """The virtual times, in s, at which the run reached an address it probes."""
@@ -658,7 +658,7 @@ class UpdateAlbumArtInEmulator(unittest.TestCase):
 
     def test_after_usb_mid_run_the_next_run_makes_the_albums_the_stopped_one_did_not(self):
         self.assertEqual(self.shows("usb-making"),
-                         "Found 12 new albums. Added art for 9. 1 has no art. Could not read 2.")
+                         "12 new albums. Added art for 9. 1 has no art. Could not read 2, which the installer on a Mac reads.")
         self.assertTrue(header_whole(self.after("usb-making")))
         self.assertEqual(self.after("usb-making"), self.after())
 
@@ -671,13 +671,15 @@ class UpdateAlbumArtInEmulator(unittest.TestCase):
         self.assertIn("album-art: Update Album Art: 9 added, 1 without art, 2 skipped, of 12 new albums;", load)
         self.assertEqual(self.after("usb-writing"), self.after())
         # Run again after unplugging, it finds only the two it could not read, as the next boot's run does.
-        self.assertEqual(self.shows("usb-writing"), "Found 2 new albums. Could not read 2.")
+        self.assertEqual(self.shows("usb-writing"), "2 new albums. Could not read 2, which the installer on a Mac reads.")
 
     def test_with_every_album_checked_the_result_says_so_and_counts_the_art(self):
-        entries, pictures = u32(self.installer_bin, 12), u32(self.installer_bin, 20)
-        self.assertTrue(pictures and entries - pictures)
+        # Albums, not pictures: the installer stores a picture several albums share once (ticket 0156).
+        entries = covers(self.installer_bin)
+        art = sum(p is not None for p in entries.values())
+        self.assertTrue(art and len(entries) - art)
         self.assertEqual(self.shows("nothing"),
-                         f"Every album is already checked. {pictures} have art. {entries - pictures} have none.")
+                         f"Every album is already checked. {art} have art. {len(entries) - art} have none.")
 
     def test_no_line_of_the_result_is_highlighted_or_moves_with_select_or_the_wheel(self):
         for name in ("update", "nothing"):
@@ -794,10 +796,11 @@ def retarget(db, album):
 
 
 class Songs:
-    """A case whose album's songs are these files, in order, rather than testlib's songs with a cover."""
+    """A case whose album's songs are these files, in order, rather than testlib's songs with a cover; with joins,
+    its songs take that case's album's name and so join it, after its own songs."""
 
-    def __init__(self, *files):
-        self.files = files
+    def __init__(self, *files, joins=None):
+        self.files, self.joins = files, joins
 
 
 def rename_album(db, old, new):
@@ -823,6 +826,11 @@ HALF_CLEAR = [[(30, 30, 30, 0 if x < 48 else 255) for x in range(96)] for y in r
 WHITE_1600 = (b"\x89PNG\r\n\x1a\n" + P._chunk(b"IHDR", struct.pack(">IIBBBBB", 1600, 1600, 8, 0, 0, 0, 0))
               + P._chunk(b"IDAT", zlib.compress(b"".join(b"\0" + b"\xff" * 1600 for _ in range(1600)), 9))
               + P._chunk(b"IEND", b""))
+GOOD_PNG = P.png(GRADIENT)
+PLAIN_SONG = P.id3([("TIT2", P.text_frame("no picture"))])
+COVER_SONG = P.id3([("APIC", P.apic(GOOD_PNG, mime="image/png"))])
+BROKEN_FRONT = P.id3([("APIC", P.apic(P.jpeg(GRADIENT)[:1500])), ("APIC", P.apic(GOOD_PNG, kind=0, mime="image/png"))])
+LONG_DESCRIPTION = P.id3([("APIC", P.apic(GOOD_PNG, mime="image/png", description="A long description " * 20))])
 V24_PLAIN = P.id3([("TIT2", P.text_frame("Late")), ("APIC", P.apic(P.png(GRADIENT), mime="image/png"))], version=4,
                   plain_sizes=True, padding=256)
 CASE_PICTURES = {
@@ -834,6 +842,10 @@ CASE_PICTURES = {
     "white png 1600": WHITE_1600,
     "transparent png": P.png(HALF_CLEAR, colour="rgba"),
     "rgb jpeg": P.jpeg(GRADIENT, mode="rgb"),
+    "broken front cover": Songs(BROKEN_FRONT, BROKEN_FRONT),
+    "long description": Songs(LONG_DESCRIPTION, LONG_DESCRIPTION),
+    "fourth song": Songs(PLAIN_SONG, PLAIN_SONG),
+    "fourth song, 3 and 4": Songs(PLAIN_SONG, COVER_SONG, joins="fourth song"),
 }
 # Hold Menu goes to the main menu, Settings highlighted, without Menu's handler, which would stop the run; then
 # Settings and Update Album Art again. While the run's slices hold the event loop the wheel's positions arrive
@@ -888,7 +900,7 @@ class AuditCasesInEmulator(unittest.TestCase):
                 run(TESTLIB, "jpeg", *made, "--out", path)
             elif isinstance(made, Songs):
                 path.write_bytes(P.png(RED_1))
-                songs[f"Late Cover {i + 1}"] = made.files
+                songs[f"Late Cover {i + 1}"] = made
             else:
                 path.write_bytes(made)
             late += ["--late-cover", path]
@@ -898,10 +910,12 @@ class AuditCasesInEmulator(unittest.TestCase):
         run(TESTLIB, *late, *ext, "--out", W / "disk.img", "--db", W / "iTunesDB")
         # The albums whose songs are files made here: the database points at them, beside testlib's.
         db, added = (W / "iTunesDB").read_bytes(), []
-        for album, files in songs.items():
+        for album, made in songs.items():
             db, paths = retarget(db, album)
-            assert len(paths) == len(files), (album, paths)
-            for k, (path, data) in enumerate(zip(paths, files)):
+            assert len(paths) == len(made.files), (album, paths)
+            if made.joins:
+                db = rename_album(db, album, f"Late Cover {cls.names.index(made.joins) + 1}")
+            for k, (path, data) in enumerate(zip(paths, made.files)):
                 f = W / f"song-{len(added)}.bin"
                 f.write_bytes(data)
                 added += ["--add", f"{path}={f}"]
@@ -960,7 +974,8 @@ class AuditCasesInEmulator(unittest.TestCase):
         self.assertIn("album-art: Update Album Art chosen while it runs; its screen shows the run", self.load)
         summaries = re.findall(r"album-art: Update Album Art: .*", self.load)
         self.assertEqual(len(summaries), 1, summaries)
-        self.assertIn(f"of {len(self.names)} new albums", summaries[0])
+        # One album's songs joined another's.
+        self.assertIn(f"of {len(self.names) - 1} new albums", summaries[0])
         self.assertIsInstance(self.picture("slow 1"), bytes)
         self.assertIsInstance(self.picture("slow 14"), bytes)
 
@@ -985,6 +1000,21 @@ class AuditCasesInEmulator(unittest.TestCase):
 
     def test_an_rgb_jpeg_is_greyed_from_its_colours(self):
         self.assert_like("rgb jpeg", GRADIENT)
+
+    def test_a_broken_front_cover_gives_way_to_a_good_second_picture(self):
+        self.assert_like("broken front cover", GRADIENT)
+
+    def test_a_long_description_is_read_past(self):
+        self.assert_like("long description", GRADIENT)
+
+    def test_an_album_whose_first_three_songs_lack_art_takes_the_fourth_s(self):
+        self.assert_like("fourth song", GRADIENT)
+        self.assertFalse(self.entry("fourth song, 3 and 4"), "its songs joined the other album")
+
+    def test_the_result_counts_the_albums(self):
+        n = len(self.names) - 1
+        # The JPEG cut off is the one it could not read, which the installer cannot read either.
+        self.assertIn(f"album-art: the screen says: {n} new albums. Added art for {n - 1}. Could not read 1.", self.load)
 
     def test_a_picture_one_pixel_square_makes_art_of_its_colour(self):
         for name in ("png 1x1", "jpeg 1x1"):

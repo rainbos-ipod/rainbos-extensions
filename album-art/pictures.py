@@ -393,7 +393,8 @@ def itunesdb(tracks, mhit_bytes=0x148):
 
 
 def covers_file(entries, version=2):
-    """A covers.bin: entries maps keys to a 576-byte picture or None for no art."""
+    """A covers.bin: entries maps keys to a 576-byte picture or None for no art. An identical picture is stored once,
+    as the installer stores it."""
     keys = sorted(entries)
     pictures, index = [], []
     for k in keys:
@@ -401,8 +402,9 @@ def covers_file(entries, version=2):
         if p is None:
             index.append(0xffffffff)
         else:
-            index.append(len(pictures))
-            pictures.append(p)
+            if p not in pictures:
+                pictures.append(p)
+            index.append(pictures.index(p))
     head = b"RBA1" + struct.pack("<4H5I", version, 48, 12, 2, len(keys), 32, len(pictures), 32 + 12 * len(keys), 0)
     return (head + b"".join(struct.pack("<QI", k, i) for k, i in zip(keys, index)) + b"".join(pictures))
 

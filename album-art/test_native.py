@@ -9,6 +9,9 @@ made here from generated pixels by pictures.py, so nothing here holds Apple's by
 - Damaged pictures and tags, ticket 0153: each crash or hang the decoders' audit found, and a bounded fuzz run.
 - Pictures that come out right, ticket 0155: iTunes' ID3v2.4 tags with plain frame sizes, cut-off JPEGs, a white
   PNG decoded at 1/8, a short write to update.tmp, transparency, and RGB JPEGs, each compared with a correct decode.
+- Finding every cover, ticket 0156: every picture in a file tried, front cover first; every song of an album, within
+  a time; long descriptions; skipped albums remembered so later ones get their turn; albums counted, not pictures;
+  PNGs of 1, 2 and 4 bits.
 - Keeping the art, ticket 0154: whole runs of Update Album Art over a volume in memory, with an open of covers.bin
   that fails, a covers.bin of a newer version, a covers.new left over, and disk mode unmounting during the write.
 
@@ -208,7 +211,7 @@ class KeepingTheArt(unittest.TestCase):
 
     def test_a_run_finds_the_new_albums_and_keeps_the_old(self):
         printed, after = run_update(make_volume("plain", self.albums, P.covers_file(OLD)))
-        self.assertEqual(said(printed), ["Found 2 new albums. Added art for 1. 1 has no art."])
+        self.assertEqual(said(printed), ["2 new albums. Added art for 1. 1 has no art."])
         self.assert_kept_and_added(after)
         self.assertIn("open files: 0", printed)
 
@@ -216,7 +219,7 @@ class KeepingTheArt(unittest.TestCase):
         # The open at boot and the run's first fail; the run tries again at its next event.
         printed, after = run_update(make_volume("fail-open", self.albums, P.covers_file(OLD)),
                                     "--fail-open", "RainbOS/art/covers.bin=1:2:-12")
-        self.assertEqual(said(printed), ["Found 2 new albums. Added art for 1. 1 has no art."])
+        self.assertEqual(said(printed), ["2 new albums. Added art for 1. 1 has no art."])
         self.assert_kept_and_added(after)
 
     def test_a_covers_bin_that_never_opens_is_left_as_it_is(self):
@@ -227,7 +230,7 @@ class KeepingTheArt(unittest.TestCase):
 
     def test_without_covers_bin_a_run_writes_one_from_nothing(self):
         printed, after = run_update(make_volume("absent", self.albums))
-        self.assertEqual(said(printed), ["Found 4 new albums. Added art for 2. 2 have no art."])
+        self.assertEqual(said(printed), ["4 new albums. Added art for 2. 2 have no art."])
         self.assertEqual(len(P.read_covers((after / "RainbOS/art/covers.bin").read_bytes())), 4)
 
     def test_a_covers_bin_of_a_newer_version_is_left_as_it_is(self):
@@ -381,6 +384,110 @@ class PicturesComeOutRight(unittest.TestCase):
         for album, source in (("B White", white), ("C Black", black)):
             self.assert_like(P.shades_to_greys(art[P.key(album, ARTIST)]), source)
         self.assertIn("Could not read 1.", said(printed)[0])
+
+
+def progressive(data):
+    """The same JPEG marked progressive, which the player leaves to the installer."""
+    return data.replace(b"\xff\xc0", b"\xff\xc2", 1)
+
+
+class FindingEveryCover(unittest.TestCase):
+    """Ticket 0156: an album gets art if any of its songs holds a cover the player can read, and every run moves on."""
+
+    good = P.gradient(64, 64)
+
+    def art(self, after, album):
+        return P.read_covers((after / "RainbOS/art/covers.bin").read_bytes()).get(P.key(album, ARTIST), "missing")
+
+    def assert_like(self, picture, source, ycbcr=False):
+        self.assertIsInstance(picture, bytes)
+        ours, want = P.block_means(P.shades_to_greys(picture)), P.expected_means(source, ycbcr=ycbcr)
+        diffs = [abs(a - b) for a, b in zip(ours, want)]
+        self.assertLessEqual(sum(diffs) / len(diffs), MEAN_TOLERANCE)
+        self.assertLessEqual(max(diffs), MAX_TOLERANCE)
+
+    def test_every_picture_in_a_file_is_tried_front_cover_first_until_one_decodes(self):
+        good_png, good_jpeg = P.png(self.good), P.jpeg(self.good)
+        other = P.png(P.flat(64, 64, (0, 0, 0)))
+        songs = {
+            "Broken Front": P.id3([("APIC", P.apic(good_jpeg[:900])), ("APIC", P.apic(good_png, kind=0))]),
+            "Link Front": P.id3([("APIC", P.apic(b"http://example.com/cover.jpg", mime="-->")),
+                                 ("APIC", P.apic(good_png, kind=4))]),
+            "Front Later": P.id3([("APIC", P.apic(other, kind=0)), ("APIC", P.apic(good_png, kind=3))], version=4),
+            "Bmp Then Jpeg": P.m4a([(b"BM" + bytes(200), 27), (good_jpeg, 13)]),
+            "Progressive Then Png": P.id3([("APIC", P.apic(progressive(good_jpeg))),
+                                           ("APIC", P.apic(good_png, kind=0))]),
+        }
+        printed, after = run_update(make_volume("every-picture", {k: [v] for k, v in songs.items()}))
+        for album in songs:
+            with self.subTest(album):
+                self.assert_like(self.art(after, album), self.good, ycbcr=album == "Bmp Then Jpeg")
+
+    def test_a_long_description_is_read_past(self):
+        cover = P.png(self.good)
+        songs = {"Long Latin": P.id3([("APIC", P.apic(cover, description="d" * 300))]),
+                 "Long Unicode": P.id3([("APIC", P.apic(cover, description="\u00e9" * 400, encoding=1))], version=4),
+                 "Long Utf8": P.id3([("APIC", P.apic(cover, description="x" * 1500, encoding=3))], version=4)}
+        printed, after = run_update(make_volume("long-description", {k: [v] for k, v in songs.items()}))
+        for album in songs:
+            with self.subTest(album):
+                self.assert_like(self.art(after, album), self.good)
+
+    def test_an_album_whose_first_songs_lack_art_takes_a_later_song_s(self):
+        albums = {"Fourth Song": [PLAIN_SONG] * 3 + [P.id3([("APIC", P.apic(P.png(self.good)))])],
+                  "Twentieth Song": [PLAIN_SONG] * 19 + [P.id3([("APIC", P.apic(P.png(self.good)))])],
+                  "No Song": [PLAIN_SONG] * 6}
+        printed, after = run_update(make_volume("later-song", albums))
+        self.assert_like(self.art(after, "Fourth Song"), self.good)
+        self.assert_like(self.art(after, "Twentieth Song"), self.good)
+        self.assertIsNone(self.art(after, "No Song"))
+
+    def test_skipped_albums_are_remembered_so_later_albums_get_their_turn_in_one_run(self):
+        skip = P.id3([("APIC", P.apic(progressive(P.jpeg(P.gradient(16, 16)))))])
+        albums = {f"Skip {n:03}": [skip] for n in range(140)}
+        albums.update({f"Late {n}": [P.id3([("APIC", P.apic(P.png(self.good)))])] for n in range(3)})
+        printed, after = run_update(make_volume("remembered", albums))
+        for n in range(3):
+            self.assert_like(self.art(after, f"Late {n}"), self.good)
+        art = P.read_covers((after / "RainbOS/art/covers.bin").read_bytes())
+        self.assertEqual(len(art), 3, "the skipped albums get no entry")
+        self.assertIn("album-art: Update Album Art: 3 added, 0 without art, 140 skipped, of 143 new albums;", printed)
+        self.assertEqual(said(printed), ["143 new albums. Added art for 3. Could not read 140, which the installer "
+                                         "on a Mac reads."])
+
+    def test_after_a_run_the_albums_with_art_are_counted_not_the_pictures(self):
+        same = bytes([0x55]) * 576
+        covers = P.covers_file({P.key("One", ARTIST): same, P.key("Two", ARTIST): same,
+                                P.key("Three", ARTIST): bytes(576), P.key("None", ARTIST): None})
+        albums = {"One": [PLAIN_SONG], "Two": [PLAIN_SONG], "Three": [PLAIN_SONG], "None": [PLAIN_SONG]}
+        printed, after = run_update(make_volume("counts", albums, covers))
+        self.assertEqual(said(printed), ["Every album is already checked. 3 have art. 1 has none."])
+
+    def test_the_result_counts_each_kind_of_album(self):
+        albums = {"Art": [cover_song()], "None": [PLAIN_SONG],
+                  "Skip": [P.id3([("APIC", P.apic(progressive(P.jpeg(P.gradient(16, 16)))))])],
+                  "Broken": [P.id3([("APIC", P.apic(P.jpeg(self.good)[:500]))])]}
+        printed, after = run_update(make_volume("kinds", albums))
+        self.assertIn("[Mac reads 1.]", printed)
+        self.assertEqual(said(printed), ["4 new albums. Added art for 1. 1 has no art. Could not read 2; the installer "
+                                         "on a Mac reads 1."])
+
+    def test_pngs_of_one_two_and_four_bits_a_sample_make_art(self):
+        source = P.gradient(64, 64, colour=False)
+        for depth in (1, 2, 4):
+            levels = (1 << depth) - 1
+            grey = [[round(g * levels / 255) * 255 // levels for g in row] for row in source]
+            palette = [(i * 255 // levels,) * 3 for i in range(levels + 1)]
+            indexed = [[round(g * levels / 255) for g in row] for row in source]
+            for name, data, want in (("grey", P.png(grey, colour="grey", depth=depth), grey),
+                                     ("palette", P.png(indexed, colour="palette", depth=depth, palette=palette),
+                                      grey)):
+                with self.subTest(name, depth=depth):
+                    said_, greys = decode(f"low-{name}-{depth}.png", data)
+                    self.assertTrue(said_.startswith("ART png 64x64"), said_)
+                    ours, expected = P.block_means(greys), P.expected_means(want)
+                    diffs = [abs(a - b) for a, b in zip(ours, expected)]
+                    self.assertLessEqual(sum(diffs) / len(diffs), MEAN_TOLERANCE)
 
 
 if __name__ == "__main__":

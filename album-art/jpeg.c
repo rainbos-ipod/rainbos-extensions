@@ -466,6 +466,8 @@ COLD static int start_frame(void)
     int len = get16(), precision = get_byte(), h = get16(), w = get16(), nf = get_byte();
     if (len < 0 || precision < 0 || h < 0 || w < 0 || nf < 0)
         return JPEG_BROKEN;
+    if (nf == 4)
+        return JPEG_CMYK;
     if (precision != 8 || h == 0 || (nf != 1 && nf != 3))
         return JPEG_UNSUPPORTED;
     if (w == 0 || len != 8 + 3 * nf)

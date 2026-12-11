@@ -3,9 +3,10 @@
  * to jpeg.c's 48 x 48 sums, so it never holds the image: a picture wider than 768 pixels adds each pixel at 1/2,
  * 1/4 or 1/8 of its grey to the pixel it falls in at that scale, which keeps the sums within 16 bits.
  *
- * Colour types 0, 2, 3, 4 and 6 at 8 bits, and 16 by their high bytes. Transparency, an alpha channel or a palette's
- * tRNS, is put on white, as the installer puts it (ticket 0155). Fewer bits a sample, and interlaced files, are
- * refused so the caller can count them.
+ * Colour types 0, 2, 3, 4 and 6 at 8 bits, and 16 by their high bytes; grey and palettes at 1, 2 and 4 bits too
+ * (ticket 0156). Transparency, an alpha channel or a palette's
+ * tRNS, is put on white, as the installer puts it (ticket 0155). Interlaced files are refused so the caller can
+ * count them.
  *
  * Inflate needs the last 32 KiB it wrote, or what the stream's header declares, and undoing the filters needs the
  * row above. Those are borrowed from Apple's heap through the core's alloc, which counts them against the
@@ -35,7 +36,7 @@ static struct {
     u32 mask, written, mode, last, stored_left, copy_left, dist;
     /* The rows: bytes a row and a pixel, bytes a sample, the colour type, the row being read and the scale's
      * shift. */
-    u32 rowbytes, bpp, sample_bytes, colour, row, shift;
+    u32 rowbytes, bpp, sample_bytes, colour, row, shift, depth, width;
 } S;
 
 COLD static u32 be32(const u8 *b)
@@ -316,11 +317,15 @@ int png_start(u32 offset, u32 end)
         return JPEG_BROKEN;
     if (h[28])
         return PNG_INTERLACED;
-    if ((depth != 8 && depth != 16) || (S.colour == 3 && depth != 8) || width > 0xffff || height > 0xffff)
+    int low = depth == 1 || depth == 2 || depth == 4;
+    if ((depth != 8 && depth != 16 && !(low && (S.colour == 0 || S.colour == 3))) || (S.colour == 3 && depth == 16) ||
+        width > 0xffff || height > 0xffff)
         return JPEG_UNSUPPORTED;
-    S.sample_bytes = depth >> 3;
+    S.depth = depth;
+    S.width = width;
+    S.sample_bytes = low ? 1 : depth >> 3;
     S.bpp = (S.colour == 2 ? 3 : S.colour == 4 ? 2 : S.colour == 6 ? 4 : 1) * S.sample_bytes;
-    S.rowbytes = width * S.bpp;
+    S.rowbytes = low ? (width * depth + 7) >> 3 : width * S.bpp;
     if (S.rowbytes > MAX_ROW)
         return JPEG_UNSUPPORTED;
     if (width * height > MAX_PIXELS)
@@ -421,7 +426,20 @@ int png_step(u32 until)
             u32 v = (u32)r + (filter == 1 ? a : filter == 2 ? b : filter == 3 ? (a + b) >> 1 : filter == 4 ? paeth(a, b, c) : 0);
             above_left[j] = (u8)b;
             S.up[i] = (u8)v;
-            if (++j == S.bpp) {
+            if (S.depth < 8) {
+                /* Pixels of 1, 2 or 4 bits, the first in the byte's top bits. */
+                u32 mask = (1u << S.depth) - 1, scale = S.depth == 1 ? 255 : S.depth == 2 ? 85 : 17;
+                for (u32 k = 8; k && x < S.width; x++) {
+                    k -= S.depth;
+                    if (in) {
+                        u32 p = v >> k & mask, g = S.colour == 3 ? T.grey[p] : p * scale;
+                        carry += g;
+                        u32 add = carry >> (2 * S.shift);
+                        carry -= add << (2 * S.shift);
+                        sums_add(x >> S.shift, add);
+                    }
+                }
+            } else if (++j == S.bpp) {
                 j = 0;
                 if (in) {
                     const u8 *s = S.up + i + 1 - S.bpp;

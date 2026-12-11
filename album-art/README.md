@@ -120,9 +120,12 @@ The `event` hook belongs to Update Album Art, below.
 ## Update Album Art
 
 A Settings item after Contrast. Choosing it opens a screen titled Album Art that shows the progress, "Album 3 of 6",
-and then says what happened in sentences, each starting a line: "Found 12 new albums. Added art for 9. 1 has no art.
-Could not read 2.", naming only the counts that are not 0, or, when every album already has an entry, "Every album is
-already checked. 16 have art. 12 have none." from covers.bin's header. Nothing on it is a row: nothing
+and then says what happened in sentences, each starting a line: "12 new albums. Added art for 9. 1 has no art. Could
+not read 2, which the installer on a Mac reads.", naming only the counts that are not 0, or, when every album already
+has an entry, "Every album is already checked. 16 have art. 12 have none.", counting covers.bin's entries, since
+albums can share one picture (ticket 0156). Of the albums it could not read, it says how many the installer on a Mac
+reads: progressive and CMYK JPEGs, interlaced PNGs, and pictures too large for the player's memory or over 16 million
+pixels; the log names each album and why. The screen has six lines, so the formats are named here and in the log. Nothing on it is a row: nothing
 is highlighted, and Select and the wheel do nothing. Nothing runs at any other time. Menu stops it and keeps the albums it finished; a USB connection stops it and
 keeps none (see below). The work is in [`update.c`](update.c), the decoders in
 [`jpeg.c`](jpeg.c) and [`png.c`](png.c).
@@ -154,20 +157,27 @@ the wheel moves nothing. A way out other than Menu, Play/Pause's Now Playing for
 ends. If any of Apple's Views is not as stock, the item is not added and `load.txt` says so.
 
 **Looking.** It reads `iPod_Control\iTunes\iTunesDB` through Apple's file layer and keeps each album and artist pair
-whose key covers.bin lacks, with the first three of its tracks, up to 128 albums a run; past that it says "Run
-again for more." Tracks with no album are left out, as the installer leaves them.
+whose key covers.bin lacks, with its tracks, up to 128 albums and 768 tracks a batch. Tracks with no album are left
+out, as the installer leaves them. With more albums than a batch holds, it makes the batch, writes it to covers.bin
+and looks again from the first track, leaving out the albums it has and the ones it skipped this run, up to 256, so
+albums it cannot read never crowd out the ones after them (ticket 0156); only past 256 skipped albums does it say
+"Run again for more."
 
-**Making.** For each album it opens a track and finds its picture: in an ID3v2.2 to 2.4 tag the front cover, else
-the first picture, from `APIC` or `PIC`; in an MP4 file `moov/udta/meta/ilst/covr/data`. iTunes wrote ID3v2.4 frame
+**Making.** For each album it opens a track and tries each of its pictures until one decodes (ticket 0156): in an
+ID3v2.2 to 2.4 tag the front covers, then the other pictures in the tag's order, from `APIC` or `PIC`, leaving out
+pictures given as a link, `-->`, and reading past a description of any length; in an MP4 file each `data` atom of
+`moov/udta/meta/ilst/covr` in turn. So a broken front cover, or a BMP first in `covr`, no longer hides a good picture
+after it. A track with none that decodes passes to the album's next track, every track of the album in turn, until
+the album has had 8 s of work; songs left untried then, or past the batch's 768 tracks, make the album skipped rather
+than "no art". iTunes wrote ID3v2.4 frame
 sizes as plain integers rather than syncsafe for years; when syncsafe sizes do not step from one frame ID to the
 next, ending at padding or the tag's end, and plain ones do, it reads them plain, as mutagen does (ticket 0155). A track without a picture
 passes to the album's next track, as the installer does. A baseline JPEG is decoded by `jpeg.c` and a PNG by
 `png.c`, cropped to a centred square, averaged to 48 x 48 and dithered with Floyd-Steinberg to the four shades the
 way the installer's converter dithers, and the 576 bytes go to `RainbOS\art\update.tmp`, each at its own place,
 so a write that falls short fails its album and shifts no other. An album none of whose
-tried tracks has a picture gets "no art", and the next run does not look at it again. A progressive JPEG, an
-interlaced PNG, a PNG of 1, 2 or 4 bits a sample, a PNG whose window the heap cannot lend, an unsynchronised ID3
-tag, a song that would not open and any picture the decoders refuse are skipped and counted under "Could not
+tried tracks has a picture gets "no art", and the next run does not look at it again. A progressive or CMYK JPEG,
+an interlaced PNG, a PNG whose window the heap cannot lend, an unsynchronised ID3 tag, a song that would not open and any picture the decoders refuse are skipped and counted under "Could not
 read": they get no entry, so a later run, or the installer, can still make them. The log, `RainbOS\load.txt`, says
 which album and why, such as "Late Cover 4: skipped, a progressive JPEG". A progressive JPEG needs every
 coefficient of the image held until its last scan, hundreds of kilobytes for a large cover, so the player leaves
@@ -228,7 +238,7 @@ averages where the converter scales with Lanczos, so the pictures differ by a fe
 8 x 8 blocks differ by about 3 greys of 255 on average and at most 10.
 
 **The PNG decoder.** Colour types 0, 2, 3, 4 and 6, grey, RGB, palette, grey with alpha and RGBA, at 8 bits, and at
-16 bits by each sample's high byte. Transparency, an alpha channel or a palette's `tRNS`, is put on white, as the
+16 bits by each sample's high byte; grey and palettes also at 1, 2 and 4 bits a pixel, unpacked from each byte. Transparency, an alpha channel or a palette's `tRNS`, is put on white, as the
 installer puts it. It inflates the image data a
 byte at a time, stored, fixed-Huffman and dynamic-Huffman blocks across any number of IDAT chunks, the literal code
 read through a 9-bit table and longer codes a bit at a time. Each byte undoes its row's filter, none, sub, up,
@@ -361,7 +371,9 @@ played and paused, every open the extension tried failed, so these runs play onl
 hard cases, made by [`pictures.py`](pictures.py) from generated pixels and by `testlib jpeg`: fourteen 1,400-pixel
 JPEGs, so the run lasts about 22 s; a PNG and a JPEG 1 pixel square; two songs whose ID3v2.4 tag has plain
 frame sizes, files made here that the test points the database at; a JPEG cut off, which it skips; a white PNG of
-1,600 pixels decoded at 1/4; a half-transparent RGBA PNG; and an Adobe RGB JPEG. It checks each picture's 8 x 8 block means
+1,600 pixels decoded at 1/4; a half-transparent RGBA PNG; an Adobe RGB JPEG; two songs whose front cover is cut off and whose second picture is
+good; two whose picture has a 380-byte description; and an album of four songs whose first three hold no picture,
+made by giving a second case's songs its name. It checks the result's sentence counts the albums. It checks each picture's 8 x 8 block means
 against the source's, within the same tolerance. The disk also holds Hold Menu and a whole `covers.new` made from an
 older `covers.bin`: the test checks the installer's file keeps every entry, and that holding Menu mid-run, which
 leaves without Menu's handler, then choosing Update Album Art again shows the run at its album and one run's result.
@@ -379,5 +391,8 @@ that fails at boot and once more, one that never opens, none at all, a newer ver
 over `covers.bin` cut short and finished at the next boot, and disk mode unmounting inside the write; ticket 0155's
 pictures (ID3v2.4 with plain and syncsafe sizes, JPEGs cut off or without an end marker, separate scans, a white
 3,200-pixel PNG at 1/8, transparency by alpha at 8 and 16 bits and by `tRNS`, RGB JPEGs, a short write to
-`update.tmp`), each compared with the source's block means; and a bounded fuzz run of 3,000 mutations of each of nine seed files
+`update.tmp`), each compared with the source's block means; ticket 0156's (each picture in a file tried, front
+cover first, past a broken one, a link, a BMP or a progressive JPEG; descriptions of 300 to 1,500 bytes; albums
+whose first 3 or 19 songs hold no picture; 140 albums it skips before 3 it can make, all in one run; the result's
+counts and how they fit the screen; PNGs of 1, 2 and 4 bits); and a bounded fuzz run of 3,000 mutations of each of nine seed files
 through the tag readers and decoders. It takes a few seconds and needs only clang.

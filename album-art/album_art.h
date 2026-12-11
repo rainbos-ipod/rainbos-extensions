@@ -122,6 +122,8 @@ const u8 *window_get(u32 offset, u32 n);
 #define JPEG_UNSUPPORTED 4
 /* More pixels than MAX_PIXELS: refused, so a huge picture never decodes for minutes. */
 #define PICTURE_TOO_LARGE 7
+/* Four components: CMYK, which the installer reads. */
+#define JPEG_CMYK 8
 #define MAX_PIXELS (4096u * 4096u)
 /* Reads the headers up to the first scan of the luminance. */
 int jpeg_start(u32 offset, u32 end);
