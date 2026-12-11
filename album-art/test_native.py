@@ -7,6 +7,8 @@ harness.c includes album_art.c and update.c and links jpeg.c and png.c, over fil
 made here from generated pixels by pictures.py, so nothing here holds Apple's bytes. The cases:
 
 - Damaged pictures and tags, ticket 0153: each crash or hang the decoders' audit found, and a bounded fuzz run.
+- Pictures that come out right, ticket 0155: iTunes' ID3v2.4 tags with plain frame sizes, cut-off JPEGs, a white
+  PNG decoded at 1/8, a short write to update.tmp, transparency, and RGB JPEGs, each compared with a correct decode.
 - Keeping the art, ticket 0154: whole runs of Update Album Art over a volume in memory, with an open of covers.bin
   that fails, a covers.bin of a newer version, a covers.new left over, and disk mode unmounting during the write.
 
@@ -264,6 +266,121 @@ class KeepingTheArt(unittest.TestCase):
         self.assertIn("open files: 0", printed)
         self.assertEqual(said(printed), ["Stopped for a USB connection."])
         self.assertEqual((after / "RainbOS/art/covers.bin").read_bytes(), P.covers_file(OLD))
+
+
+def decode(name, data, kind="decode"):
+    """What the harness says of a picture or song, and the picture it made as greys, or None."""
+    path = put(name, data)
+    out = WORK / (name + ".out")
+    out.unlink(missing_ok=True)
+    printed = harness(kind, path, out) if kind == "song" else harness("decode", path)
+    if kind == "decode" and printed.startswith("ART"):
+        printed = harness("song", put(name + ".mp3", P.id3([("APIC", P.apic(data))])), out)
+    return printed.strip(), (P.shades_to_greys(out.read_bytes()) if out.exists() else None)
+
+
+class PicturesComeOutRight(unittest.TestCase):
+    """Ticket 0155: a cover read is a picture that looks like the cover."""
+
+    def assert_like(self, greys, source, ycbcr=False):
+        self.assertIsNotNone(greys)
+        ours, want = P.block_means(greys), P.expected_means(source, ycbcr=ycbcr)
+        diffs = [abs(a - b) for a, b in zip(ours, want)]
+        self.assertLessEqual(sum(diffs) / len(diffs), MEAN_TOLERANCE, (sum(diffs) / len(diffs), max(diffs)))
+        self.assertLessEqual(max(diffs), MAX_TOLERANCE, (sum(diffs) / len(diffs), max(diffs)))
+
+    def test_an_id3v2_4_tag_with_plain_frame_sizes_gives_the_whole_picture(self):
+        source = P.gradient(96, 96, colour=False)
+        cover = P.png(source, colour="grey")
+        self.assertGreater(len(cover), 127, "a size whose plain and syncsafe readings differ")
+        for name, frames in (("title first", [("TIT2", P.text_frame("t")), ("APIC", P.apic(cover))]),
+                             ("picture first", [("APIC", P.apic(cover)), ("TIT2", P.text_frame("t" * 200))])):
+            for plain in (False, True):
+                with self.subTest(name, plain=plain):
+                    said_, greys = decode(f"v24-{name}-{plain}", P.id3(frames, version=4, plain_sizes=plain,
+                                                                       padding=64), "song")
+                    self.assertTrue(said_.startswith("ART png 96x96"), said_)
+                    self.assert_like(greys, source)
+
+    def test_a_jpeg_cut_off_or_without_its_end_marker_is_broken_not_art(self):
+        source = P.gradient(64, 64)
+        whole = P.jpeg(source)
+        for name, data in (("half", whole[:len(whole) // 2]), ("no-eoi", whole[:-2]),
+                           ("restarts-half", P.jpeg(source, restart=2)[:len(whole) // 2])):
+            with self.subTest(name):
+                self.assertEqual(harness("decode", put(f"cut-{name}.jpg", data)).strip(), "SKIP jpeg BROKEN")
+        # Whole, and whole with bytes after its end, as a tag's frame may hold, it is art.
+        for name, data in (("whole", whole), ("padded", whole + bytes(16))):
+            with self.subTest(name):
+                said_, greys = decode(f"cut-{name}.jpg", data)
+                self.assertTrue(said_.startswith("ART jpeg"), said_)
+                self.assert_like(greys, source, ycbcr=True)
+
+    def test_a_jpeg_of_separate_scans_ending_in_its_end_marker_is_art(self):
+        # The luminance's scan, then the chrominance's: the decoder stops after the first, and the end marker is
+        # the file's last.
+        source = P.gradient(48, 48)
+        data = P.jpeg(source, separate=True)
+        self.assertEqual(data.count(b"\xff\xda"), 3)
+        said_, greys = decode("one-scan.jpg", data)
+        self.assertTrue(said_.startswith("ART"), said_)
+        self.assert_like(greys, source, ycbcr=True)
+
+    def test_a_white_png_decoded_at_an_eighth_stays_white(self):
+        rows = b"".join(b"\0" + b"\xff" * 3200 for _ in range(3200))
+        ihdr = struct.pack(">IIBBBBB", 3200, 3200, 8, 0, 0, 0, 0)
+        png = (b"\x89PNG\r\n\x1a\n" + P._chunk(b"IHDR", ihdr) + P._chunk(b"IDAT", zlib.compress(rows, 9))
+               + P._chunk(b"IEND", b""))
+        said_, greys = decode("white-3200.png", png)
+        self.assertEqual(said_, "ART png 3200x3200 1/8")
+        self.assertEqual(sum(g != 255 for row in greys for g in row), 0)
+
+    def test_pngs_at_a_half_and_a_quarter_are_as_light_as_the_source(self):
+        for side, scale in ((1000, 2), (2000, 4)):
+            with self.subTest(side):
+                source = [[200 if (x // 50 + y // 50) % 2 else 240 for x in range(side)] for y in range(side)]
+                said_, greys = decode(f"light-{side}.png", P.png(source, colour="grey"))
+                self.assertEqual(said_, f"ART png {side}x{side} 1/{scale}")
+                self.assert_like(greys, source)
+
+    def test_transparent_png_areas_come_out_white(self):
+        half = [[(0, 0, 0, 0 if x < 32 else 255) for x in range(64)] for y in range(64)]
+        grey_alpha = [[(0, 0 if y < 32 else 255) for x in range(64)] for y in range(64)]
+        palette = [[x // 16 for x in range(64)] for y in range(64)]
+        trns = P.png(palette, colour="palette", palette=[(0, 0, 0)] * 4)
+        at = trns.index(b"IDAT") - 4
+        trns = trns[:at] + P._chunk(b"tRNS", bytes([0, 85, 170, 255])) + trns[at:]
+        cases = (("rgba", P.png(half, colour="rgba"), half),
+                 ("rgba16", P.png(half, colour="rgba", depth=16), half),
+                 ("grey-alpha", P.png(grey_alpha, colour="grey-alpha"), grey_alpha),
+                 ("palette-trns", trns, [[(0, 0, 0, (0, 85, 170, 255)[x // 16]) for x in range(64)]
+                                         for y in range(64)]))
+        for name, data, source in cases:
+            with self.subTest(name):
+                said_, greys = decode(f"alpha-{name}.png", data)
+                self.assertTrue(said_.startswith("ART png"), said_)
+                self.assert_like(greys, source)
+
+    def test_an_rgb_jpeg_is_greyed_from_its_colours(self):
+        source = [[(255, 0, 0) if x < 32 else (0, 0, 255) for x in range(64)] for y in range(64)]
+        for name, data in (("adobe", P.jpeg(source, mode="rgb")),
+                           ("ids", P.jpeg(source, mode="rgb").replace(b"\xff\xee\x00\x0eAdobe", b"\xff\xee\x00\x0eXdobe"))):
+            with self.subTest(name):
+                said_, greys = decode(f"rgb-{name}.jpg", data)
+                self.assertTrue(said_.startswith("ART jpeg"), said_)
+                self.assert_like(greys, source)
+
+    def test_a_short_write_to_update_tmp_fails_that_album_and_shifts_no_other(self):
+        black, white = P.flat(64, 64, (0, 0, 0)), P.flat(64, 64, (255, 255, 255))
+        albums = {"A Black": [cover_song((0, 0, 0))], "B White": [cover_song((255, 255, 255))],
+                  "C Black": [cover_song((0, 0, 0))]}
+        printed, after = run_update(make_volume("short-write", albums), "--short-write",
+                                    "RainbOS/art/update.tmp=1")
+        art = P.read_covers((after / "RainbOS/art/covers.bin").read_bytes())
+        self.assertNotIn(P.key("A Black", ARTIST), art, "skipped, so a later run can make it")
+        for album, source in (("B White", white), ("C Black", black)):
+            self.assert_like(P.shades_to_greys(art[P.key(album, ARTIST)]), source)
+        self.assertIn("Could not read 1.", said(printed)[0])
 
 
 if __name__ == "__main__":

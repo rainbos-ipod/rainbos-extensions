@@ -214,9 +214,10 @@ def _category(v):
     return 0 if v == 0 else abs(v).bit_length()
 
 
-def jpeg(picture, mode="ycbcr", quant=2, restart=0, jfif=True):
+def jpeg(picture, mode="ycbcr", quant=2, restart=0, jfif=True, separate=False):
     """A baseline JPEG of the picture, every component at 1 x 1: mode grey (one component), ycbcr, or rgb (the
-    samples as they are, with Adobe's marker saying so, transform 0)."""
+    samples as they are, with Adobe's marker saying so, transform 0); in one interleaved scan, or with separate
+    a scan for each component."""
     h, w = len(picture), len(picture[0])
 
     def planes():
@@ -248,52 +249,64 @@ def jpeg(picture, mode="ycbcr", quant=2, restart=0, jfif=True):
         out += b"\xff\xc4" + struct.pack(">HB", 19 + len(symbols), cls << 4) + bytes(counts) + bytes(symbols)
     if restart:
         out += b"\xff\xdd" + struct.pack(">HH", 4, restart)
-    out += b"\xff\xda" + struct.pack(">HB", 6 + 2 * n, n)
-    for c in range(n):
-        out += bytes([ids[c], 0])
-    out += bytes([0, 63, 0])
-
-    bits = _Bits()
-    pred = [0] * n
     bw, bh = (w + 7) // 8, (h + 7) // 8
-    mcu = 0
-    for by in range(bh):
-        for bx in range(bw):
-            if restart and mcu and mcu % restart == 0:
-                bits.flush()
-                bits.out += bytes([0xff, 0xd0 + (mcu // restart - 1) % 8])
-                pred = [0] * n
-            mcu += 1
-            for c in range(n):
-                plane = comps[c]
-                block = [plane[min(h - 1, by * 8 + y)][min(w - 1, bx * 8 + x)] - 128 for y in range(8) for x in range(8)]
-                coef = _fdct(block)
-                q = [int(round(coef[_ZIGZAG[k]] / quant)) for k in range(64)]
-                diff = q[0] - pred[c]
-                pred[c] = q[0]
-                s = _category(diff)
-                bits.put(*_DC_CODES[s])
-                if s:
-                    bits.put(diff if diff > 0 else diff + (1 << s) - 1, s)
-                run = 0
-                for k in range(1, 64):
-                    v = q[k]
-                    if v == 0:
-                        run += 1
-                        continue
-                    while run > 15:
-                        bits.put(*_AC_CODES[0xf0])
-                        run -= 16
-                    s = _category(v)
-                    if s > 10:
-                        raise ValueError("a coefficient too large for the AC code; raise quant")
-                    bits.put(*_AC_CODES[run << 4 | s])
-                    bits.put(v if v > 0 else v + (1 << s) - 1, s)
-                    run = 0
-                if run:
-                    bits.put(*_AC_CODES[0x00])
-    bits.flush()
-    return bytes(out + bits.out + b"\xff\xd9")
+
+    def scan(members):
+        head = b"\xff\xda" + struct.pack(">HB", 6 + 2 * len(members), len(members))
+        for c in members:
+            head += bytes([ids[c], 0])
+        head += bytes([0, 63, 0])
+        bits = _Bits()
+        pred = [0] * n
+        mcu = 0
+        for by in range(bh):
+            for bx in range(bw):
+                if restart and mcu and mcu % restart == 0:
+                    bits.flush()
+                    bits.out += bytes([0xff, 0xd0 + (mcu // restart - 1) % 8])
+                    pred = [0] * n
+                mcu += 1
+                for c in members:
+                    _block(bits, comps[c], bx, by, w, h, quant, pred, c)
+        bits.flush()
+        return head + bits.out
+
+    if separate:
+        for c in range(n):
+            out += scan([c])
+    else:
+        out += scan(list(range(n)))
+    return bytes(out + b"\xff\xd9")
+
+
+def _block(bits, plane, bx, by, w, h, quant, pred, c):
+    block = [plane[min(h - 1, by * 8 + y)][min(w - 1, bx * 8 + x)] - 128 for y in range(8) for x in range(8)]
+    coef = _fdct(block)
+    q = [int(round(coef[_ZIGZAG[k]] / quant)) for k in range(64)]
+    diff = q[0] - pred[c]
+    pred[c] = q[0]
+    s = _category(diff)
+    bits.put(*_DC_CODES[s])
+    if s:
+        bits.put(diff if diff > 0 else diff + (1 << s) - 1, s)
+    run = 0
+    for k in range(1, 64):
+        v = q[k]
+        if v == 0:
+            run += 1
+            continue
+        while run > 15:
+            bits.put(*_AC_CODES[0xf0])
+            run -= 16
+        s = _category(v)
+        if s > 10:
+            raise ValueError("a coefficient too large for the AC code; raise quant")
+        bits.put(*_AC_CODES[run << 4 | s])
+        bits.put(v if v > 0 else v + (1 << s) - 1, s)
+        run = 0
+    if run:
+        bits.put(*_AC_CODES[0x00])
+
 
 
 def jpeg_size(data, w, h):

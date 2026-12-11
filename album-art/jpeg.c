@@ -45,6 +45,13 @@ static u32 bits;
 static i32 nbits;
 static u32 marker;
 static int broken;
+/* The data ended with no marker: a file cut off (ticket 0155). */
+static int ran_out;
+/* Adobe's APP14 transform, 0xff without one, and whether a JFIF APP0 came; and whether the three components are R,
+ * G and B rather than YCbCr, which mixes them as the PNG decoder does: Rec. 709 in 256ths. */
+static u32 adobe_transform, jfif, rgb;
+static const u8 rgb_weight[3] = {54, 183, 19};
+static u16 mix[64];
 
 /* The luminance at 1/scale: block side `n`, the centred square's offset and side in pixels, a reciprocal for
  * mapping a pixel to its cell, and how many pixels each cell gets along one axis. */
@@ -105,10 +112,12 @@ static void fill(void)
                 while (c == 0xff);
                 if (c != 0) {
                     marker = c < 0 ? 0xd9 : (u32)c;
+                    ran_out |= c < 0;
                     b = 0;
                 }
             } else if (b < 0) {
                 marker = 0xd9;
+                ran_out = 1;
                 b = 0;
             }
         }
@@ -189,15 +198,19 @@ COLD static u32 next_marker(void)
     }
     for (;;) {
         int b = get_byte();
-        if (b < 0)
+        if (b < 0) {
+            ran_out = 1;
             return 0xd9;
+        }
         if (b != 0xff)
             continue;
         do
             b = get_byte();
         while (b == 0xff);
-        if (b < 0)
+        if (b < 0) {
+            ran_out = 1;
             return 0xd9;
+        }
         if (b != 0)
             return (u32)b;
     }
@@ -274,8 +287,9 @@ static i32 coefficient(i32 v)
     return v < -4096 ? -4096 : v > 4096 ? 4096 : v;
 }
 
-/* One block of luminance at x, y in pixels at the scale: the inverse DCT, added to its cells. */
-static void add_block(u32 x0, u32 y0)
+/* One block of component `which` at x, y in pixels at the scale: the inverse DCT, added to its cells; for RGB,
+ * mixed with the MCU's other two first. */
+static void add_block(u32 x0, u32 y0, u32 which)
 {
     u8 px[64];
     if (n == 1) {
@@ -298,6 +312,14 @@ static void add_block(u32 x0, u32 y0)
                 px[y * n + x] = clamp(((s + (1 << 15)) >> 16) + 128);
             }
     }
+    if (rgb) {
+        for (u32 i = 0; i < n * n; i++)
+            mix[i] = (u16)((which ? mix[i] : 0) + px[i] * rgb_weight[which]);
+        if (which != 2)
+            return;
+        for (u32 i = 0; i < n * n; i++)
+            px[i] = (u8)((mix[i] + 128) >> 8);
+    }
     u32 xlo[8], xhi[8];
     int xin[8];
     for (u32 x = 0; x < n; x++)
@@ -316,8 +338,9 @@ static void add_block(u32 x0, u32 y0)
 
 /* One block of component c: the luminance's first n x n coefficients are kept and added at x, y in pixels at the
  * scale, the rest only read past. */
-static void block(struct component *c, int luma, u32 x, u32 y)
+static void block(struct component *c, u32 which, u32 x, u32 y)
 {
+    int luma = which == 0 || rgb;
     const struct huff *dc = &dc_tables[c->td], *ac = &ac_tables[c->ta];
     const u16 *q = quant[c->tq];
     u32 t = decode(dc);
@@ -353,21 +376,21 @@ static void block(struct component *c, int luma, u32 x, u32 y)
         k++;
     }
     if (luma)
-        add_block(x, y);
+        add_block(x, y, which);
 }
 
 /* The scan's next unit: an MCU, or one luminance block in a scan of it alone. */
 static void unit(void)
 {
     if (scan_n == 1) {
-        block(&comps[0], 1, unit_x * n, unit_y * n);
+        block(&comps[0], 0, unit_x * n, unit_y * n);
         return;
     }
     for (u32 i = 0; i < scan_n; i++) {
         struct component *c = &comps[scan_comp[i]];
         for (u32 by = 0; by < c->v; by++)
             for (u32 bx = 0; bx < c->h; bx++)
-                block(c, scan_comp[i] == 0, (unit_x * c->h + bx) * n, (unit_y * c->v + by) * n);
+                block(c, scan_comp[i], (unit_x * c->h + bx) * n, (unit_y * c->v + by) * n);
     }
 }
 
@@ -411,6 +434,12 @@ COLD static int start_scan(void)
         return JPEG_BROKEN;
     if (!has_luma)
         return SCAN_WITHOUT_LUMA;
+    /* RGB needs all three in one scan, each a block an MCU, in order. */
+    rgb = ncomps == 3 && (adobe_transform == 0 ||
+                          (adobe_transform == 0xff && !jfif && comps[0].id == 'R' && comps[1].id == 'G' &&
+                           comps[2].id == 'B'));
+    if (rgb && (ns != 3 || hmax != 1 || vmax != 1 || scan_comp[0] != 0 || scan_comp[1] != 1 || scan_comp[2] != 2))
+        return JPEG_UNSUPPORTED;
     scan_n = (u32)ns;
     struct component *y = &comps[0];
     if (scan_n == 1) {
@@ -533,7 +562,10 @@ int jpeg_start(u32 offset, u32 end)
     restart_interval = 0;
     marker = 0;
     broken = 0;
+    ran_out = 0;
     ncomps = 0;
+    adobe_transform = 0xff;
+    jfif = 0;
     if (get_byte() != 0xff || get_byte() != 0xd8)
         return JPEG_BROKEN;
     for (;;) {
@@ -573,11 +605,41 @@ int jpeg_start(u32 offset, u32 end)
             int len = get16();
             if (len < 2)
                 return JPEG_BROKEN;
-            pos += (u32)len - 2;
+            u32 at = pos;
+            if (m == 0xe0 && len >= 7) {
+                const u8 *a = window_get(at, 5);
+                jfif |= a && a[0] == 'J' && a[1] == 'F' && a[2] == 'I' && a[3] == 'F' && !a[4];
+            } else if (m == 0xee && len >= 14) {
+                const u8 *a = window_get(at, 12);
+                if (a && a[0] == 'A' && a[1] == 'd' && a[2] == 'o' && a[3] == 'b' && a[4] == 'e')
+                    adobe_transform = a[11];
+            }
+            pos = at + (u32)len - 2;
         }
         if (r != JPEG_MORE)
             return r;
     }
+}
+
+/* After the last MCU: the end marker next, or, after a scan of the luminance alone that more scans follow, as the
+ * last two bytes of the data, but for a little padding after it. */
+COLD static int ends_whole(void)
+{
+    u32 m = next_marker();
+    if (ran_out)
+        return 0;
+    if (m == 0xd9)
+        return 1;
+    for (u32 back = 2; back <= 32 && back <= end_pos; back++) {
+        const u8 *p = window_get(end_pos - back, 2);
+        if (!p)
+            return 0;
+        if (p[0] == 0xff && p[1] == 0xd9)
+            return 1;
+        if (p[1])
+            return 0;
+    }
+    return 0;
 }
 
 int jpeg_step(u32 until)
@@ -586,7 +648,8 @@ int jpeg_step(u32 until)
         if (restart_interval && !restart_left)
             restart();
         unit();
-        if (broken)
+        /* Out of data before the last MCU: the file was cut off. */
+        if (broken || ran_out)
             return JPEG_BROKEN;
         restart_left--;
         if (++unit_x == units_wide) {
@@ -596,7 +659,9 @@ int jpeg_step(u32 until)
         if ((i32)(until - NOW_US()) <= 0)
             break;
     }
-    return unit_y < units_high ? JPEG_MORE : JPEG_DONE;
+    if (unit_y < units_high)
+        return JPEG_MORE;
+    return ends_whole() ? JPEG_DONE : JPEG_BROKEN;
 }
 
 void jpeg_picture(u8 *out)

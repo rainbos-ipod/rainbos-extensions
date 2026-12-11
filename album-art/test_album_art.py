@@ -47,6 +47,7 @@ import struct
 import subprocess
 import sys
 import unittest
+import zlib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -775,20 +776,28 @@ def tracks_of(db):
                 yield a2, strings[3][1], strings[2]
 
 
-def retarget(db, album, files):
+def retarget(db, album):
     """Points the album's songs, in order, at other files beside theirs: the path's file name starts with a letter
     from "XYZW" in place of its T, so the database keeps its size. Returns the database and the volume paths."""
-    db, paths, n = bytearray(db), [], 0
+    db, paths = bytearray(db), []
     for _, name, (m, path) in tracks_of(bytes(db)):
         if name != album:
             continue
         at = m + 0x28 + 2 * (path.rindex(":") + 1)
         assert db[at:at + 2] == "T".encode("utf-16-le"), path
-        db[at:at + 2] = "XYZW"[n].encode("utf-16-le")
-        paths.append(path.lstrip(":").replace(":", "/")[:path.rindex(":")] + "/" + "XYZW"[n] + path[path.rindex(":") + 2:])
-        n += 1
-    assert n == len(files), (album, n)
+        letter = "XYZW"[len(paths)]
+        db[at:at + 2] = letter.encode("utf-16-le")
+        parts = path.lstrip(":").split(":")
+        parts[-1] = letter + parts[-1][1:]
+        paths.append("/".join(parts))
     return bytes(db), paths
+
+
+class Songs:
+    """A case whose album's songs are these files, in order, rather than testlib's songs with a cover."""
+
+    def __init__(self, *files):
+        self.files = files
 
 
 def rename_album(db, old, new):
@@ -808,10 +817,23 @@ def rename_album(db, old, new):
 # choose it again.
 RED_1 = [[(200, 30, 30)]]
 SLOW = ("--side", "1400", "--noise", "16", "--restart", "8")
+GRADIENT = P.gradient(96, 96)
+HALF_CLEAR = [[(30, 30, 30, 0 if x < 48 else 255) for x in range(96)] for y in range(96)]
+# White at 1,600 pixels, decoded at 1/4; the native test decodes 3,200 at 1/8, about 20 s of work here.
+WHITE_1600 = (b"\x89PNG\r\n\x1a\n" + P._chunk(b"IHDR", struct.pack(">IIBBBBB", 1600, 1600, 8, 0, 0, 0, 0))
+              + P._chunk(b"IDAT", zlib.compress(b"".join(b"\0" + b"\xff" * 1600 for _ in range(1600)), 9))
+              + P._chunk(b"IEND", b""))
+V24_PLAIN = P.id3([("TIT2", P.text_frame("Late")), ("APIC", P.apic(P.png(GRADIENT), mime="image/png"))], version=4,
+                  plain_sizes=True, padding=256)
 CASE_PICTURES = {
     **{f"slow {n}": SLOW for n in range(1, 15)},
     "png 1x1": P.png(RED_1),
     "jpeg 1x1": P.jpeg(RED_1),
+    "v2.4 plain sizes": Songs(V24_PLAIN, V24_PLAIN),
+    "jpeg cut off": P.jpeg(GRADIENT)[:3000],
+    "white png 1600": WHITE_1600,
+    "transparent png": P.png(HALF_CLEAR, colour="rgba"),
+    "rgb jpeg": P.jpeg(GRADIENT, mode="rgb"),
 }
 # Hold Menu goes to the main menu, Settings highlighted, without Menu's handler, which would stop the run; then
 # Settings and Update Album Art again. While the run's slices hold the event loop the wheel's positions arrive
@@ -820,7 +842,7 @@ CASES_SCRIPT = (ENGLISH + TO_ITEM + "press select\nwait 1500ms\nscreenshot runni
                 "screenshot home.png\npress select\nwait 1s\nturn -80\nwait 500ms\n" + "turn 1\nwait 120ms\n" * 49
                 + "wait 500ms\n"
                 "screenshot item-again.png\npress select\nwait 2500ms\n"
-                "screenshot again.png\nwait 30s\nscreenshot result.png\nwait 10s\n")
+                "screenshot again.png\nwait 45s\nscreenshot result.png\nwait 10s\n")
 
 
 class AuditCasesInEmulator(unittest.TestCase):
@@ -858,19 +880,34 @@ class AuditCasesInEmulator(unittest.TestCase):
         stale = W / "stale-covers.new"
         stale.write_bytes(version_1(cls.covers_before))
         cls.names = list(CASE_PICTURES)
-        late = list(library_args)
+        late, songs = list(library_args), {}
         for i, name in enumerate(cls.names):
             path = W / f"case-{i + 1}.bin"
             made = CASE_PICTURES[name]
             if isinstance(made, tuple):
                 run(TESTLIB, "jpeg", *made, "--out", path)
+            elif isinstance(made, Songs):
+                path.write_bytes(P.png(RED_1))
+                songs[f"Late Cover {i + 1}"] = made.files
             else:
                 path.write_bytes(made)
             late += ["--late-cover", path]
         ext = ("--add", f"RainbOS/ext/album-art.rbx={W / 'album-art.rbx'}",
-               "--add", f"RainbOS/ext/hold-menu.rbx={W / 'hold-menu.rbx'}")
-        run(TESTLIB, *late, *ext, "--add", f"RainbOS/art/covers.bin={covers_bin}", "--add",
-            f"RainbOS/art/covers.new={stale}", "--out", W / "disk.img", "--db", W / "iTunesDB")
+               "--add", f"RainbOS/ext/hold-menu.rbx={W / 'hold-menu.rbx'}",
+               "--add", f"RainbOS/art/covers.bin={covers_bin}", "--add", f"RainbOS/art/covers.new={stale}")
+        run(TESTLIB, *late, *ext, "--out", W / "disk.img", "--db", W / "iTunesDB")
+        # The albums whose songs are files made here: the database points at them, beside testlib's.
+        db, added = (W / "iTunesDB").read_bytes(), []
+        for album, files in songs.items():
+            db, paths = retarget(db, album)
+            assert len(paths) == len(files), (album, paths)
+            for k, (path, data) in enumerate(zip(paths, files)):
+                f = W / f"song-{len(added)}.bin"
+                f.write_bytes(data)
+                added += ["--add", f"{path}={f}"]
+        if added:
+            (W / "iTunesDB").write_bytes(db)
+            run(TESTLIB, *late, *ext, *added, "--itunesdb", W / "iTunesDB", "--out", W / "disk.img")
         (W / "update.txt").write_text(CASES_SCRIPT)
         shutil.rmtree(W / "update", ignore_errors=True)
         (W / "update").mkdir()
@@ -926,6 +963,28 @@ class AuditCasesInEmulator(unittest.TestCase):
         self.assertIn(f"of {len(self.names)} new albums", summaries[0])
         self.assertIsInstance(self.picture("slow 1"), bytes)
         self.assertIsInstance(self.picture("slow 14"), bytes)
+
+    def entry(self, name):
+        n = self.names.index(name) + 1
+        return key(f"Late Cover {n}", LATE_ARTIST) in picture_shades(self.after)
+
+    def test_an_id3v2_4_tag_with_plain_frame_sizes_gives_the_whole_picture(self):
+        self.assert_like("v2.4 plain sizes", GRADIENT)
+
+    def test_a_jpeg_cut_off_is_skipped_not_made_into_half_grey_art(self):
+        self.assertFalse(self.entry("jpeg cut off"))
+        n = self.names.index("jpeg cut off") + 1
+        self.assertIn(f"album-art: Late Cover {n}: skipped, a broken JPEG", self.load)
+
+    def test_a_white_png_decoded_at_a_quarter_stays_white(self):
+        self.assertEqual(self.picture("white png 1600"), bytes(576))
+        self.assertIn("1600 x 1600 PNG at 1/4", self.load)
+
+    def test_transparent_png_areas_come_out_white(self):
+        self.assert_like("transparent png", HALF_CLEAR)
+
+    def test_an_rgb_jpeg_is_greyed_from_its_colours(self):
+        self.assert_like("rgb jpeg", GRADIENT)
 
     def test_a_picture_one_pixel_square_makes_art_of_its_colour(self):
         for name in ("png 1x1", "jpeg 1x1"):

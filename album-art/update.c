@@ -422,6 +422,29 @@ COLD static int picture_in_frame(u32 body, u32 size, int v22, u32 *data, u32 *ki
     return 0;
 }
 
+/* Whether ID3v2.4 frames from `pos` step from one frame ID to the next, ending at padding or the tag's end, with
+ * their sizes read syncsafe or plain. */
+COLD static int frames_step(u32 pos, u32 tag_end, int plain)
+{
+    while (pos + 10 <= tag_end) {
+        const u8 *f = window_get(pos, 10);
+        if (!f)
+            return 0;
+        if (!f[0])
+            return 1;
+        for (u32 i = 0; i < 4; i++)
+            if (!((f[i] >= 'A' && f[i] <= 'Z') || (f[i] >= '0' && f[i] <= '9')))
+                return 0;
+        if (!plain && (f[4] | f[5] | f[6] | f[7]) & 0x80)
+            return 0;
+        u32 next = pos + 10 + (plain ? be32(f + 4) : syncsafe(f + 4));
+        if (next < pos || next > tag_end)
+            return 0;
+        pos = next;
+    }
+    return 1;
+}
+
 /* The front cover in an ID3v2 tag, or its first picture. */
 COLD static int id3_picture(const u8 *h, u32 *at, u32 *end)
 {
@@ -443,11 +466,14 @@ COLD static int id3_picture(const u8 *h, u32 *at, u32 *end)
         pos += skip;
     }
     u32 head = v22 ? 6 : 10;
+    /* iTunes wrote ID3v2.4 frame sizes as plain integers for years: read them so when syncsafe sizes do not step
+     * from frame to frame and plain ones do, as mutagen does (ticket 0155). */
+    int plain = major == 3 || (major == 4 && !frames_step(pos, tag_end, 0) && frames_step(pos, tag_end, 1));
     while (pos + head <= tag_end) {
         const u8 *f = window_get(pos, head);
         if (!f || !f[0])
             break;
-        u32 size = v22 ? (u32)f[3] << 16 | (u32)f[4] << 8 | f[5] : major == 3 ? be32(f + 4) : syncsafe(f + 4);
+        u32 size = v22 ? (u32)f[3] << 16 | (u32)f[4] << 8 | f[5] : plain ? be32(f + 4) : syncsafe(f + 4);
         u32 fflags = v22 ? 0 : f[9], body = pos + head;
         int is_picture = v22 ? f[0] == 'P' && f[1] == 'I' && f[2] == 'C' : le32(f) == 0x43495041;
         if (body + size > tag_end || body + size < body)
@@ -662,7 +688,9 @@ COLD static void make_some(u32 until)
                 close_song();
                 jpeg_picture(window);
                 window_use(-1);
-                if (apple_write(scratch_fd, window, PICTURE_BYTES) == PICTURE_BYTES) {
+                /* Each picture at its place, so a short write fails its album and shifts no other (ticket 0155). */
+                if (apple_seek(scratch_fd, (int)(added * PICTURE_BYTES), FROM_START) == (int)(added * PICTURE_BYTES) &&
+                    apple_write(scratch_fd, window, PICTURE_BYTES) == PICTURE_BYTES) {
                     album_done(ART);
                     continue;
                 }

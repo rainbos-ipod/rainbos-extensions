@@ -3,8 +3,9 @@
  * to jpeg.c's 48 x 48 sums, so it never holds the image: a picture wider than 768 pixels adds each pixel at 1/2,
  * 1/4 or 1/8 of its grey to the pixel it falls in at that scale, which keeps the sums within 16 bits.
  *
- * Colour types 0, 2, 3, 4 and 6 at 8 bits, and 16 by their high bytes; alpha is ignored, as the installer's
- * converter ignores it. Fewer bits a sample, and interlaced files, are refused so the caller can count them.
+ * Colour types 0, 2, 3, 4 and 6 at 8 bits, and 16 by their high bytes. Transparency, an alpha channel or a palette's
+ * tRNS, is put on white, as the installer puts it (ticket 0155). Fewer bits a sample, and interlaced files, are
+ * refused so the caller can count them.
  *
  * Inflate needs the last 32 KiB it wrote, or what the stream's header declares, and undoing the filters needs the
  * row above. Those are borrowed from Apple's heap through the core's alloc, which counts them against the
@@ -16,6 +17,7 @@
 #define T decoder_tables.png
 #define IDAT 0x49444154u
 #define PLTE 0x504c5445u
+#define TRNS 0x74524e53u
 /* The widest row it takes, RGBA at 16 bits 6,144 pixels wide: wider is refused rather than borrowed. */
 #define MAX_ROW (6144 * 8)
 
@@ -39,6 +41,13 @@ static struct {
 COLD static u32 be32(const u8 *b)
 {
     return (u32)b[0] << 24 | (u32)b[1] << 16 | (u32)b[2] << 8 | b[3];
+}
+
+/* A grey at an alpha, on white: 255 - (255 - g) * a / 255, rounded. */
+static u32 on_white(u32 g, u32 a)
+{
+    u32 x = (255 - g) * a + 128;
+    return 255 - ((x + (x >> 8)) >> 8);
 }
 
 /* The next byte of image data where the window does not hold it, stepping from one IDAT chunk to the next; -1 at
@@ -349,6 +358,14 @@ int png_start(u32 offset, u32 end)
             }
             palette = 1;
         }
+        if (type == TRNS && S.colour == 3 && palette) {
+            for (u32 i = 0; i < len && i < 256; i++) {
+                const u8 *a = window_get(S.pos + 8 + i, 1);
+                if (!a)
+                    return JPEG_BROKEN;
+                T.grey[i] = (u8)on_white(T.grey[i], *a);
+            }
+        }
         if (len > end - S.pos)
             return JPEG_BROKEN;
         S.pos += 12 + len;
@@ -391,6 +408,9 @@ int png_step(u32 until)
         if (filter < 0 || filter > 4)
             return JPEG_BROKEN;
         int in = sums_row(S.row >> S.shift);
+        /* At 1/2, 1/4 or 1/8 each pixel adds its share of its grey; what the shift drops goes to the next pixel, so
+         * the picture is not made darker (ticket 0155). */
+        u32 carry = 0;
         /* The row above, left of this byte, as it was before this row replaced it: one pixel's worth. */
         u8 above_left[8];
         for (u32 i = 0, j = 0, x = 0; i < S.rowbytes; i++) {
@@ -409,7 +429,12 @@ int png_step(u32 until)
                             : S.colour >= 2 && S.colour != 4
                                 ? (54 * s[0] + 183 * s[S.sample_bytes] + 19 * s[2 * S.sample_bytes] + 128) >> 8
                                 : s[0];
-                    sums_add(x >> S.shift, g >> (2 * S.shift));
+                    if (S.colour == 4 || S.colour == 6)
+                        g = on_white(g, s[S.bpp - S.sample_bytes]);
+                    carry += g;
+                    u32 v = carry >> (2 * S.shift);
+                    carry -= v << (2 * S.shift);
+                    sums_add(x >> S.shift, v);
                 }
                 x++;
             }

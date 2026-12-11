@@ -158,10 +158,13 @@ whose key covers.bin lacks, with the first three of its tracks, up to 128 albums
 again for more." Tracks with no album are left out, as the installer leaves them.
 
 **Making.** For each album it opens a track and finds its picture: in an ID3v2.2 to 2.4 tag the front cover, else
-the first picture, from `APIC` or `PIC`; in an MP4 file `moov/udta/meta/ilst/covr/data`. A track without a picture
+the first picture, from `APIC` or `PIC`; in an MP4 file `moov/udta/meta/ilst/covr/data`. iTunes wrote ID3v2.4 frame
+sizes as plain integers rather than syncsafe for years; when syncsafe sizes do not step from one frame ID to the
+next, ending at padding or the tag's end, and plain ones do, it reads them plain, as mutagen does (ticket 0155). A track without a picture
 passes to the album's next track, as the installer does. A baseline JPEG is decoded by `jpeg.c` and a PNG by
 `png.c`, cropped to a centred square, averaged to 48 x 48 and dithered with Floyd-Steinberg to the four shades the
-way the installer's converter dithers, and the 576 bytes go to `RainbOS\art\update.tmp`. An album none of whose
+way the installer's converter dithers, and the 576 bytes go to `RainbOS\art\update.tmp`, each at its own place,
+so a write that falls short fails its album and shifts no other. An album none of whose
 tried tracks has a picture gets "no art", and the next run does not look at it again. A progressive JPEG, an
 interlaced PNG, a PNG of 1, 2 or 4 bits a sample, a PNG whose window the heap cannot lend, an unsynchronised ID3
 tag, a song that would not open and any picture the decoders refuse are skipped and counted under "Could not
@@ -210,8 +213,12 @@ layer, every file is closed all the same, and a `covers.new` cut short is either
 `covers.bin` finishes the copy, or not, and nothing copies it. Album Art closes `covers.bin` at the same moment and
 opens it again before the next run, which would otherwise find every album new.
 
-**The decoder.** Baseline JPEG only, 8-bit, greyscale or YCbCr at any sampling, with restart markers, in one scan
-or one scan a component. It decodes only the luminance and only as much of it as the picture needs: at 1/2, 1/4 or
+**The decoder.** Baseline JPEG only, 8-bit, greyscale or YCbCr at any sampling, or RGB, with restart markers, in
+one scan or one scan a component. A JPEG that runs out of data before its last MCU, or has no end marker after its
+scan or as the data's last bytes but for a little padding, is broken, not art, so a cut-off file never makes a
+half-grey picture. An RGB JPEG, Adobe's APP14 with transform 0 or, without it and without JFIF, components named R,
+G and B, has its three components in one scan at 1 x 1 mixed by Rec. 709 weights as the PNG decoder mixes them;
+any other RGB layout is refused. It decodes only the luminance and only as much of it as the picture needs: at 1/2, 1/4 or
 1/8 scale, the smallest that keeps the square at least 48 pixels, each 8 x 8 block becomes 4 x 4, 2 x 2 or 1 x 1
 pixels from the inverse DCT of its first coefficients, and at 1/8 the DC alone. The chrominance is decoded only to
 read past it. The pixels go straight into 48 x 48 sums, so the image is never held; a square over 768 pixels at
@@ -221,13 +228,14 @@ averages where the converter scales with Lanczos, so the pictures differ by a fe
 8 x 8 blocks differ by about 3 greys of 255 on average and at most 10.
 
 **The PNG decoder.** Colour types 0, 2, 3, 4 and 6, grey, RGB, palette, grey with alpha and RGBA, at 8 bits, and at
-16 bits by each sample's high byte. Alpha is ignored, as the converter ignores it. It inflates the image data a
+16 bits by each sample's high byte. Transparency, an alpha channel or a palette's `tRNS`, is put on white, as the
+installer puts it. It inflates the image data a
 byte at a time, stored, fixed-Huffman and dynamic-Huffman blocks across any number of IDAT chunks, the literal code
 read through a 9-bit table and longer codes a bit at a time. Each byte undoes its row's filter, none, sub, up,
 average or Paeth, in place over the row above, and each finished pixel's grey, Rec. 709 as the converter weighs it,
 goes straight into the same 48 x 48 sums the JPEG decoder fills, so the image is never held. A square over 768
 pixels adds each pixel at 1/4, 1/16 or 1/64 of its grey to the pixel it falls in at 1/2, 1/4 or 1/8 scale, which
-keeps the sums in 16 bits; a side over 6,144 pixels is refused. In the test the means of 8 x 8 blocks differ from
+keeps the sums in 16 bits, and carries what the division drops to the next pixel, so a white picture stays white; a side over 6,144 pixels is refused. In the test the means of 8 x 8 blocks differ from
 the installer's by 1.2 to 2.1 greys on average and at most 6.5.
 
 Inflate has to keep the last stretch of what it wrote, up to 32 KiB: a match can copy from that far back. The
@@ -351,7 +359,9 @@ played and paused, every open the extension tried failed, so these runs play onl
 
 `AuditCasesInEmulator` runs Update Album Art once on a 30-song library with a late album for each of the audit's
 hard cases, made by [`pictures.py`](pictures.py) from generated pixels and by `testlib jpeg`: fourteen 1,400-pixel
-JPEGs, so the run lasts about 22 s, and a PNG and a JPEG 1 pixel square. It checks each picture's 8 x 8 block means
+JPEGs, so the run lasts about 22 s; a PNG and a JPEG 1 pixel square; two songs whose ID3v2.4 tag has plain
+frame sizes, files made here that the test points the database at; a JPEG cut off, which it skips; a white PNG of
+1,600 pixels decoded at 1/4; a half-transparent RGBA PNG; and an Adobe RGB JPEG. It checks each picture's 8 x 8 block means
 against the source's, within the same tolerance. The disk also holds Hold Menu and a whole `covers.new` made from an
 older `covers.bin`: the test checks the installer's file keeps every entry, and that holding Menu mid-run, which
 leaves without Menu's handler, then choosing Update Album Art again shows the run at its album and one run's result.
@@ -366,6 +376,8 @@ over files held in memory: `album_art.c` and `update.c` included for their stati
 picture, a Huffman table with too many codes, deflate code lengths that break off after a JPEG left its tables, an
 ID3 frame size that wraps, a huge picture); whole runs over a volume in memory, with an open of `covers.bin`
 that fails at boot and once more, one that never opens, none at all, a newer version, a stale `covers.new`, a copy
-over `covers.bin` cut short and finished at the next boot, and disk mode unmounting inside the write; and a bounded
-fuzz run of 3,000 mutations of each of nine seed files
+over `covers.bin` cut short and finished at the next boot, and disk mode unmounting inside the write; ticket 0155's
+pictures (ID3v2.4 with plain and syncsafe sizes, JPEGs cut off or without an end marker, separate scans, a white
+3,200-pixel PNG at 1/8, transparency by alpha at 8 and 16 bits and by `tRNS`, RGB JPEGs, a short write to
+`update.tmp`), each compared with the source's block means; and a bounded fuzz run of 3,000 mutations of each of nine seed files
 through the tag readers and decoders. It takes a few seconds and needs only clang.
