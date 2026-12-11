@@ -5,7 +5,7 @@ which move right to x 56 to 158 and are centred there. A song whose album has no
 layout. A song whose album arrived after the installer last made the art shows a placeholder in the art's place, so
 a person knows to run Update Album Art. It builds on the findings of
 [ticket 0050](https://github.com/rainbos-ipod/rainbos-4g/blob/main/docs/research/album-art-on-the-4g-mono.md). Update Album Art in Settings makes the
-missing art on the player, with no computer, from JPEG and PNG covers.
+missing art on the player, with no computer, from iOpenPod's thumbnails and JPEG and PNG covers.
 
 ## Where the art comes from
 
@@ -332,9 +332,15 @@ the 256-pixel RGBA PNG's 32 KiB window and 2,048-byte row were the most it borro
 | JPEG only | 24,420 | 14,476 | 39,104 | 2,067,280 |
 | JPEG and PNG | 29,924 | 14,580 | 44,712 | 2,061,684 |
 | The screen of text | 33,752 | 22,776 | 56,788 | 2,046,628 |
+| 1.3, the audit's fixes | 47,624 | 34,624 | 82,456 | 2,021,024 |
 
 The screen of text adds 8,196 bytes of `.bss`, 6,800 of them the copy of Apple's screen container,
-and Apple builds the extra screen at boot.
+and Apple builds the extra screen at boot. Version 1.3 (tickets 0153 to 0157) adds about 14 KB of code, for trying
+every picture and song, batches, RGB JPEGs, low-bit PNGs and thumbnails, and 11,848 bytes of `.bss`: the batch's
+track list, 768 tracks of 11 bytes each with their ArtworkDB links, 8,544; the albums' thumbnails, 1 KB more of the
+album list; and the albums skipped this run, 2,048. The block still comes out of the read-ahead cache's leftover;
+the free heap at the main menu is 25,604 bytes lower than with 1.2's screen of text, and the lowest free heap
+through Now Playing stays within ticket 0050's margin.
 
 The free heap is on the update test's library with its eleven late albums, after choosing English; without the
 extension it is 1,844,824, so Apple's read-ahead cache still gives up the same one block and the extra 5,600 bytes

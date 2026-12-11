@@ -37,8 +37,14 @@ tolerance, and prints the time per album. From the core's report it checks that 
 most it held change while the update runs, that it holds none after, and that the most shows a PNG's borrowed window
 and row (ticket 0100).
 
+AuditCasesInEmulator runs Update Album Art once on the audit's hard cases, tickets 0153 to 0157, each a late album
+whose cover or songs pictures.py or testlib makes, with Hold Menu and a stale covers.new on the disk.
+IOpenPodLibraryInEmulator runs it on a library iOpenPod itself writes, when IOPENPOD_SRC and IOPENPOD_PYTHON name
+its checkout and a Python with its dependencies. test_native.py runs the same code natively under the sanitizers.
+
 Needs what core/test_e2e.py needs, found the same way by core/paths.py, and a release build of rainbow-installer
-with the covers command. Everything it writes goes under build/album-art.
+with the covers command, from the installer's 0155 or later, which puts transparency on white as the player does.
+Everything it writes goes under build/album-art.
 """
 
 import os
