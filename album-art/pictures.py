@@ -343,3 +343,62 @@ def m4a(pictures):
     meta = _atom(b"meta", b"\0\0\0\0" + _atom(b"hdlr", bytes(8) + b"mdirappl" + bytes(13)) + ilst)
     moov = _atom(b"moov", _atom(b"udta", meta))
     return _atom(b"ftyp", b"M4A \0\0\0\0M4A mp42isom") + moov
+
+
+# ---- the player's files ----------------------------------------------------------------------------------------------
+
+def key(album, artist):
+    """covers.bin's key: FNV-1a 64 over the album's UTF-16LE units, a zero unit and the artist's, each cut to 255."""
+    h = 0xcbf29ce484222325
+    for b in album.encode("utf-16-le")[:510] + b"\0\0" + artist.encode("utf-16-le")[:510]:
+        h = ((h ^ b) * 0x100000001b3) & 0xffffffffffffffff
+    return h
+
+
+def _mhod(kind, text):
+    units = text.encode("utf-16-le")
+    return (b"mhod" + struct.pack("<IIIII", 0x18, 0x28 + len(units), kind, 0, 0)
+            + struct.pack("<IIII", 1, len(units), 1, 0) + units)
+
+
+def itunesdb(tracks, mhit_bytes=0x148):
+    """A small iTunesDB as the player reads it: an mhsd of type 1 holding an mhlt of mhits, each (path, album,
+    artist, dbid), path as the database writes it, ":iPod_Control:Music:F00:A.mp3". The mhit's ID at +0x10 counts
+    from 1 and its database ID, a u64, is at +0x70."""
+    mhits = b""
+    for n, (path, album, artist, dbid) in enumerate(tracks):
+        mhods = _mhod(2, path) + _mhod(3, album) + (_mhod(4, artist) if artist else b"")
+        head = bytearray(mhit_bytes)
+        head[0:4] = b"mhit"
+        struct.pack_into("<IIII", head, 4, mhit_bytes, mhit_bytes + len(mhods), 3 if artist else 2, n + 1)
+        struct.pack_into("<Q", head, 0x70, dbid)
+        mhits += bytes(head) + mhods
+    mhlt = b"mhlt" + struct.pack("<II", 0x5c, len(tracks)) + bytes(0x5c - 12)
+    body = mhlt + mhits
+    mhsd = b"mhsd" + struct.pack("<III", 0x60, 0x60 + len(body), 1) + bytes(0x60 - 16) + body
+    return b"mhbd" + struct.pack("<III", 0x68, 0x68 + len(mhsd), 1) + bytes(0x68 - 16) + mhsd
+
+
+def covers_file(entries, version=2):
+    """A covers.bin: entries maps keys to a 576-byte picture or None for no art."""
+    keys = sorted(entries)
+    pictures, index = [], []
+    for k in keys:
+        p = entries[k]
+        if p is None:
+            index.append(0xffffffff)
+        else:
+            index.append(len(pictures))
+            pictures.append(p)
+    head = b"RBA1" + struct.pack("<4H5I", version, 48, 12, 2, len(keys), 32, len(pictures), 32 + 12 * len(keys), 0)
+    return (head + b"".join(struct.pack("<QI", k, i) for k, i in zip(keys, index)) + b"".join(pictures))
+
+
+def read_covers(data):
+    """covers.bin's entries: key to a 576-byte picture, or None for no art."""
+    n, entries, pictures_at = struct.unpack_from("<I", data, 12)[0], 32, struct.unpack_from("<I", data, 24)[0]
+    out = {}
+    for i in range(n):
+        k, index = struct.unpack_from("<QI", data, entries + 12 * i)
+        out[k] = None if index == 0xffffffff else data[pictures_at + 576 * index:pictures_at + 576 * (index + 1)]
+    return out

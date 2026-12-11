@@ -184,6 +184,21 @@ art at once. Until then `covers.bin` is untouched, so a run cut short leaves it 
 rename or delete, so the two files stay behind, empty. Without `covers.bin` the run writes one from nothing, if
 `RainbOS\art` is there.
 
+**Keeping the art** (ticket 0154). Apple's open fails with -12 for a file that is not there, and with -12, -19 or -1
+at times for one that is, so a failed open of `covers.bin` alone does not mean there is none: the run lists
+`RainbOS\art` with `apple_opendir` and `apple_readdir`, and writes from nothing only when `covers.bin` is not in it.
+Otherwise it tries the open again at each of the next four events, then gives up with "Could not read the art file.
+Try again later." and writes nothing. A `covers.bin` of a version it does not know, or not a `covers.bin` at all, it
+leaves alone: "The art file is from a newer Album Art. Update RainbOS." Before it writes `covers.new` it takes
+FNV-1a 64 of the `covers.bin` it read, as it copies it, and keeps that in `RainbOS\art\covers.base`; a whole
+`covers.new` is copied over `covers.bin` only while `covers.bin` still has that print, so one left from a copy cut
+short never replaces a file the installer wrote since. One whose `covers.bin` will not read to check stays for the
+next open; one made from another file is emptied. The installer deletes `covers.new` and `update.tmp` when it
+writes `covers.bin`. Choosing Update Album Art while a run goes on, after leaving its screen another way than Menu,
+shows the run's screen and leaves the run as it is. From disk mode's unmount until the next run or Now Playing
+draw, nothing opens a file: a write of `covers.new` the unmount cuts into ends there, and the run says "Stopped for
+a USB connection."
+
 **A USB connection.** A computer taking the player over USB stops a run where it is. The core calls
 the extension through `on_unmount` just before disk mode unmounts the data volume, which waits while any file on it
 is open: the run closes the song, the iTunesDB, `update.tmp` and `covers.new`, empties `update.tmp`, keeps none of
@@ -335,8 +350,11 @@ while the run borrows, is 0 after it, and at most was a PNG's 32 KiB window and 
 played and paused, every open the extension tried failed, so these runs play only after the update.
 
 `AuditCasesInEmulator` runs Update Album Art once on a 30-song library with a late album for each of the audit's
-hard cases, made by [`pictures.py`](pictures.py) from generated pixels: a PNG and a JPEG 1 pixel square. It checks
-each picture's 8 x 8 block means against the source's, within the same tolerance.
+hard cases, made by [`pictures.py`](pictures.py) from generated pixels and by `testlib jpeg`: fourteen 1,400-pixel
+JPEGs, so the run lasts about 22 s, and a PNG and a JPEG 1 pixel square. It checks each picture's 8 x 8 block means
+against the source's, within the same tolerance. The disk also holds Hold Menu and a whole `covers.new` made from an
+older `covers.bin`: the test checks the installer's file keeps every entry, and that holding Menu mid-run, which
+leaves without Menu's handler, then choosing Update Album Art again shows the run at its album and one run's result.
 
 ```sh
 python3 album-art/test_native.py
@@ -346,5 +364,8 @@ python3 album-art/test_native.py
 over files held in memory: `album_art.c` and `update.c` included for their statics, `jpeg.c` and `png.c` linked.
 `test_native.py` builds it and feeds it files `pictures.py` makes: each defect the decoders' audit found (a 1-pixel
 picture, a Huffman table with too many codes, deflate code lengths that break off after a JPEG left its tables, an
-ID3 frame size that wraps, a huge picture), and a bounded fuzz run of 3,000 mutations of each of nine seed files
+ID3 frame size that wraps, a huge picture); whole runs over a volume in memory, with an open of `covers.bin`
+that fails at boot and once more, one that never opens, none at all, a newer version, a stale `covers.new`, a copy
+over `covers.bin` cut short and finished at the next boot, and disk mode unmounting inside the write; and a bounded
+fuzz run of 3,000 mutations of each of nine seed files
 through the tag readers and decoders. It takes a few seconds and needs only clang.

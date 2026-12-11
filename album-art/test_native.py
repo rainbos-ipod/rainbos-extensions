@@ -7,6 +7,8 @@ harness.c includes album_art.c and update.c and links jpeg.c and png.c, over fil
 made here from generated pixels by pictures.py, so nothing here holds Apple's bytes. The cases:
 
 - Damaged pictures and tags, ticket 0153: each crash or hang the decoders' audit found, and a bounded fuzz run.
+- Keeping the art, ticket 0154: whole runs of Update Album Art over a volume in memory, with an open of covers.bin
+  that fails, a covers.bin of a newer version, a covers.new left over, and disk mode unmounting during the write.
 
 Needs clang. Everything it writes goes under build/album-art-native.
 """
@@ -130,6 +132,138 @@ class DamagedPictures(unittest.TestCase):
         ]
         out = harness("fuzz", 3000, 0x0153, *seeds, timeout=600)
         self.assertIn("fuzzed", out)
+
+
+ARTIST = "Rainbow Native"
+
+
+def song_path(n):
+    return f":iPod_Control:Music:F00:S{n:03}.mp3"
+
+
+def make_volume(name, albums, covers=None, extra=None):
+    """A folder laid out as the player's volume: albums maps each album's name to its songs' files, made by
+    pictures.py; covers is a covers.bin's bytes; extra maps volume paths to bytes."""
+    root = WORK / "volumes" / name
+    shutil.rmtree(root, ignore_errors=True)
+    tracks, n = [], 0
+    for album, songs in albums.items():
+        for data in songs:
+            n += 1
+            path = song_path(n)
+            f = root / path.lstrip(":").replace(":", "/")
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_bytes(data)
+            tracks.append((path, album, ARTIST, 0x1000 + n))
+    db = root / "iPod_Control/iTunes/iTunesDB"
+    db.parent.mkdir(parents=True, exist_ok=True)
+    db.write_bytes(P.itunesdb(tracks))
+    (root / "RainbOS/art").mkdir(parents=True, exist_ok=True)
+    if covers is not None:
+        (root / "RainbOS/art/covers.bin").write_bytes(covers)
+    for path, data in (extra or {}).items():
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        (root / path).write_bytes(data)
+    return root
+
+
+def run_update(volume, *options):
+    """Update Album Art over the volume: what it printed, and the volume as it left it."""
+    out = volume.with_name(volume.name + "-after")
+    shutil.rmtree(out, ignore_errors=True)
+    printed = harness("run", volume, out, *options)
+    return printed, out
+
+
+def said(printed):
+    return [line[len("says: "):] for line in printed.splitlines() if line.startswith("says: ")]
+
+
+def cover_song(colour=(20, 20, 20)):
+    return P.id3([("TALB", P.text_frame("x")), ("APIC", P.apic(P.png(P.flat(64, 64, colour)), mime="image/png"))])
+
+
+PLAIN_SONG = P.id3([("TIT2", P.text_frame("no picture"))])
+# An old album the installer made art for: a picture all of the darkest shade.
+OLD_PICTURE = bytes([0xff]) * 576
+OLD = {P.key("Old Art", ARTIST): OLD_PICTURE, P.key("Old None", ARTIST): None}
+
+
+class KeepingTheArt(unittest.TestCase):
+    """Ticket 0154: the art already made survives everything Update Album Art does."""
+
+    albums = {"Old Art": [cover_song()], "Old None": [PLAIN_SONG], "New Art": [cover_song((240, 240, 240))],
+              "New None": [PLAIN_SONG]}
+
+    def assert_kept_and_added(self, after):
+        new = P.read_covers((after / "RainbOS/art/covers.bin").read_bytes())
+        for k, picture in OLD.items():
+            self.assertIn(k, new)
+            self.assertEqual(new[k], picture)
+        self.assertIsNotNone(new[P.key("New Art", ARTIST)])
+        self.assertIsNone(new[P.key("New None", ARTIST)])
+        self.assertEqual(len(new), 4)
+
+    def test_a_run_finds_the_new_albums_and_keeps_the_old(self):
+        printed, after = run_update(make_volume("plain", self.albums, P.covers_file(OLD)))
+        self.assertEqual(said(printed), ["Found 2 new albums. Added art for 1. 1 has no art."])
+        self.assert_kept_and_added(after)
+        self.assertIn("open files: 0", printed)
+
+    def test_an_open_of_covers_bin_that_fails_at_boot_and_once_more_is_tried_again(self):
+        # The open at boot and the run's first fail; the run tries again at its next event.
+        printed, after = run_update(make_volume("fail-open", self.albums, P.covers_file(OLD)),
+                                    "--fail-open", "RainbOS/art/covers.bin=1:2:-12")
+        self.assertEqual(said(printed), ["Found 2 new albums. Added art for 1. 1 has no art."])
+        self.assert_kept_and_added(after)
+
+    def test_a_covers_bin_that_never_opens_is_left_as_it_is(self):
+        volume = make_volume("never-opens", self.albums, P.covers_file(OLD))
+        printed, after = run_update(volume, "--fail-open", "RainbOS/art/covers.bin=1:100:-19")
+        self.assertEqual(said(printed), ["Could not read the art file. Try again later."])
+        self.assertEqual((after / "RainbOS/art/covers.bin").read_bytes(), P.covers_file(OLD))
+
+    def test_without_covers_bin_a_run_writes_one_from_nothing(self):
+        printed, after = run_update(make_volume("absent", self.albums))
+        self.assertEqual(said(printed), ["Found 4 new albums. Added art for 2. 2 have no art."])
+        self.assertEqual(len(P.read_covers((after / "RainbOS/art/covers.bin").read_bytes())), 4)
+
+    def test_a_covers_bin_of_a_newer_version_is_left_as_it_is(self):
+        newer = bytearray(P.covers_file(OLD))
+        newer[4] = 3
+        printed, after = run_update(make_volume("newer", self.albums, bytes(newer)))
+        self.assertEqual(said(printed), ["The art file is from a newer Album Art. Update RainbOS."])
+        self.assertEqual((after / "RainbOS/art/covers.bin").read_bytes(), bytes(newer))
+        self.assertFalse((after / "RainbOS/art/covers.new").exists())
+
+    def test_a_covers_new_left_whole_never_replaces_a_covers_bin_written_since(self):
+        # covers.new from an older covers.bin, as a copy cut short left it before the installer wrote the art again.
+        stale = P.covers_file({P.key("Gone", ARTIST): OLD_PICTURE})
+        volume = make_volume("stale-new", self.albums, P.covers_file(OLD), {"RainbOS/art/covers.new": stale})
+        printed, after = run_update(volume, "--runs", 0)
+        self.assertIn("covers.new was made from another covers.bin", printed)
+        self.assertEqual((after / "RainbOS/art/covers.bin").read_bytes(), P.covers_file(OLD))
+        self.assertEqual((after / "RainbOS/art/covers.new").read_bytes(), b"")
+
+    def test_a_copy_of_covers_new_cut_short_is_finished_at_the_next_boot(self):
+        # The run's copy over covers.bin fails: the third open of covers.bin, after the one at boot and the one that
+        # checks covers.new was made from it.
+        volume = make_volume("copy-cut", self.albums, P.covers_file(OLD))
+        printed, after = run_update(volume, "--fail-open", "RainbOS/art/covers.bin=3:1:-12")
+        self.assertIn("could not copy covers.new over covers.bin", printed)
+        self.assertEqual((after / "RainbOS/art/covers.bin").read_bytes(), P.covers_file(OLD))
+        printed, again = run_update(after, "--runs", 0)
+        self.assertIn("finished copying covers.new over covers.bin", printed)
+        self.assert_kept_and_added(again)
+        self.assertEqual((again / "RainbOS/art/covers.new").read_bytes(), b"")
+
+    def test_an_unmount_inside_the_write_opens_nothing_after_it_and_keeps_covers_bin(self):
+        volume = make_volume("unmount", self.albums, P.covers_file(OLD))
+        printed, after = run_update(volume, "--unmount-at-write", "RainbOS/art/covers.new=1")
+        self.assertIn("opened after the unmount: 0", printed)
+        self.assertIn("open files: 0", printed)
+        self.assertEqual(said(printed), ["Stopped for a USB connection."])
+        self.assertEqual((after / "RainbOS/art/covers.bin").read_bytes(), P.covers_file(OLD))
 
 
 if __name__ == "__main__":

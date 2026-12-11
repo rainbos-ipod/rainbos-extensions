@@ -19,6 +19,9 @@ extern int apple_read(int fd, void *buf, u32 len);
 extern int apple_write(int fd, const void *buf, u32 len);
 extern int apple_seek(int fd, int offset, int whence);
 extern void apple_close(int fd);
+extern int apple_opendir(int volume, const char *path, int a, int b, int c);
+extern int apple_readdir(int dir, char *buf, u32 chars);
+extern int apple_closedir(int dir);
 
 #define FROM_START (-1)
 #define FROM_END 1
@@ -57,10 +60,33 @@ u32 native_now(void);
 
 extern const struct rainbos_api *rb;
 
+/* Where Update Album Art keeps FNV-1a 64 of covers.bin as it was when covers.new was made from it, 8 bytes, high
+ * word first. A whole covers.new is copied over covers.bin only while covers.bin is still that file. */
+#define BASE_PATH "RainbOS\\art\\covers.base"
+/* Apple's open fails with -12 for a file that is not there, and with -12, -19 or -1 at times for one that is
+ * (core/README.md), so whether a file in RainbOS\\art is there comes from listing the folder: 1 if it is not, 0 if
+ * it is or the folder would not list. */
+int art_file_missing(const char *name);
+
 /* covers.bin as album_art.c has it open, fd -1 without it. */
 extern int covers_fd;
 extern u32 covers_version, covers_entries, covers_pictures, covers_picture_at;
-/* Opens covers.bin and reads its header; first finishes a rewrite cut short. Returns 0, or -1 and logs why. */
+/* What the last covers_open found. */
+#define COVERS_OK 0
+#define COVERS_ABSENT 1
+/* The open or a read failed; it may work at the next try. */
+#define COVERS_UNREAD 2
+/* A file this version does not know: a newer version, or not covers.bin at all. */
+#define COVERS_UNKNOWN 3
+extern int covers_state;
+/* Set from the moment disk mode unmounts the data volume until the next draw or run opens covers.bin again: no
+ * file may be opened meanwhile. */
+extern int volume_gone;
+/* FNV-1a 64 of a whole file, read through the window; of nothing for a file that is not there. 0, or -1 when a read
+ * fails. */
+int file_print(const char *path, u32 *hi, u32 *lo);
+/* Opens covers.bin and reads its header; first finishes a rewrite cut short. Returns covers_state, and logs why when
+ * it is not COVERS_OK. */
 int covers_open(void);
 void covers_close(void);
 void covers_reopen(void);

@@ -73,6 +73,9 @@ static u32 current, tried, saw_skip;
 static int decoding, decoding_png, album_begun;
 static u32 open_tries;
 static const char *skip_reason;
+/* What ends the run before it writes, when something does; and the tries at opening covers.bin. */
+static const char *problem;
+static u32 covers_tries;
 static u32 added, without_art, skipped;
 static u32 run_start, album_start, album_work, slice_mark;
 
@@ -92,6 +95,12 @@ static u32 stack_here(void)
     volatile u32 here = 0;
     return (u32)(unsigned long)&here;
 #endif
+}
+
+/* Opens a file on the data volume, unless disk mode has unmounted it. */
+COLD static int open_file(const char *path, int mode)
+{
+    return volume_gone ? -1 : apple_open(apple_current_volume(), path, mode);
 }
 
 /* ---- text ----------------------------------------------------------------------------------------------------- */
@@ -562,7 +571,7 @@ COLD static int start_track(struct album *a)
     for (char *p = path; *p; p++)
         if (*p == ':')
             *p = '\\';
-    song_fd = apple_open(apple_current_volume(), path, READ);
+    song_fd = open_file(path, READ);
     if (song_fd < 0) {
         if (++open_tries < OPEN_TRIES)
             return TRY_AGAIN;
@@ -690,17 +699,37 @@ COLD static void make_some(u32 until)
     }
 }
 
+/* Fails the run with a sentence for the screen; nothing is written. */
+COLD static void give_up(const char *sentence)
+{
+    problem = sentence;
+    finish();
+}
+
 COLD static void look_some(u32 until)
 {
+    /* A run writes covers.bin from nothing only when there is none: with one that would not open, every album would
+     * count as new and the file written would lose the installer's (ticket 0154). */
+    if (covers_state == COVERS_UNREAD) {
+        if (++covers_tries < OPEN_TRIES) {
+            covers_open();
+            return;
+        }
+        give_up("Could not read the art file. Try again later.");
+        return;
+    }
+    if (covers_state == COVERS_UNKNOWN) {
+        give_up("The art file is from a newer Album Art. Update RainbOS.");
+        return;
+    }
     if (db_fd < 0) {
-        db_fd = apple_open(apple_current_volume(), DB_PATH, READ);
+        db_fd = open_file(DB_PATH, READ);
         if (db_fd < 0 && ++open_tries < OPEN_TRIES)
             return;
         window_use(db_fd);
         if (db_fd < 0 || find_tracks()) {
             say("album-art: could not read the iTunesDB, error %u", db_fd < 0 ? (u32)-db_fd : 0);
-            finish();
-            status("Could not read the music database.");
+            give_up("Could not read the music database.");
             return;
         }
     }
@@ -716,11 +745,10 @@ COLD static void look_some(u32 until)
         finish();
         return;
     }
-    scratch_fd = apple_open(apple_current_volume(), SCRATCH_PATH, WRITE);
+    scratch_fd = open_file(SCRATCH_PATH, WRITE);
     if (scratch_fd < 0) {
         rb->log("album-art: could not write RainbOS\\art\\update.tmp");
-        finish();
-        status("Could not write the art.");
+        give_up("Could not write the art.");
         return;
     }
     state = MAKING;
@@ -737,7 +765,7 @@ static int out_fd = -1, write_failed;
 COLD static void out_flush(void)
 {
     u8 *buf = (u8 *)jpeg_sums;
-    if (staged && apple_write(out_fd, buf, staged) != (int)staged)
+    if (staged && (out_fd < 0 || apple_write(out_fd, buf, staged) != (int)staged))
         write_failed = 1;
     staged = 0;
 }
@@ -761,7 +789,17 @@ COLD static void out_entry(u32 hi, u32 lo, u32 index)
     out_put(e, sizeof e);
 }
 
-/* Copies `bytes` from offset `from` of a file to the new file, through the window. */
+/* FNV-1a 64 of the old covers.bin as its bytes are copied: what covers.base keeps. */
+static u32 print_hi, print_lo;
+
+static void print(const u8 *b, u32 n)
+{
+    for (u32 i = 0; i < n; i++)
+        fnv(&print_hi, &print_lo, b[i]);
+}
+
+/* Copies `bytes` from offset `from` of a file to the new file, through the window; the old covers.bin's go into the
+ * print. */
 COLD static void out_copy(int fd, u32 from, u32 bytes)
 {
     window_use(fd);
@@ -772,6 +810,8 @@ COLD static void out_copy(int fd, u32 from, u32 bytes)
             write_failed = 1;
             return;
         }
+        if (fd == covers_fd)
+            print(p, n);
         out_put(p, n);
         from += n;
         bytes -= n;
@@ -786,6 +826,9 @@ static int before(const struct album *a, u32 hi, u32 lo)
 COLD static int write_covers(void)
 {
     u32 fresh = 0;
+    /* Without covers.bin open, only a covers.bin that is not there is written from nothing. */
+    if (covers_fd < 0 && covers_state != COVERS_ABSENT)
+        return -1;
     /* The finished albums with an entry to add first, in key order. */
     for (u32 i = 0; i < nalbums; i++)
         if (albums[i].result == ART || albums[i].result == NOTHING)
@@ -812,15 +855,23 @@ COLD static int write_covers(void)
     put_le32(h + 20, pictures);
     put_le32(h + 24, HEADER_BYTES + entries * ENTRY_BYTES);
 
-    out_fd = apple_open(apple_current_volume(), NEW_PATH, WRITE);
+    out_fd = open_file(NEW_PATH, WRITE);
     if (out_fd < 0)
         return -1;
     staged = 0;
     write_failed = 0;
+    print_hi = FNV_HI;
+    print_lo = FNV_LO;
     out_put(h, sizeof h);
     u32 k = 0;
-    if (covers_fd >= 0)
+    if (covers_fd >= 0) {
         window_use(covers_fd);
+        const u8 *old = window_get(0, HEADER_BYTES);
+        if (!old)
+            write_failed = 1;
+        else
+            print(old, HEADER_BYTES);
+    }
     for (u32 i = 0; i < old_entries && !write_failed; i++) {
         const u8 *e = window_get(HEADER_BYTES + i * ENTRY_BYTES, ENTRY_BYTES);
         if (!e) {
@@ -828,6 +879,7 @@ COLD static int write_covers(void)
             break;
         }
         u32 lo = le32(e), hi = le32(e + 4), index = le32(e + 8);
+        print(e, ENTRY_BYTES);
         for (; k < fresh && before(&albums[k], hi, lo); k++)
             out_entry(albums[k].hi, albums[k].lo,
                       albums[k].result == ART ? old_pictures + albums[k].picture : NO_ART);
@@ -839,7 +891,7 @@ COLD static int write_covers(void)
         out_copy(covers_fd, covers_picture_at, old_pictures * PICTURE_BYTES);
     if (added) {
         apple_close(scratch_fd);
-        scratch_fd = apple_open(apple_current_volume(), SCRATCH_PATH, READ);
+        scratch_fd = open_file(SCRATCH_PATH, READ);
         if (scratch_fd < 0)
             write_failed = 1;
         else
@@ -849,9 +901,20 @@ COLD static int write_covers(void)
     if (out_fd >= 0)
         apple_close(out_fd);
     out_fd = -1;
+    if (!write_failed) {
+        /* The print of the covers.bin it was made from, so a covers.new left whole never replaces another. */
+        u8 b[8];
+        int f = open_file(BASE_PATH, WRITE);
+        put_le32(b, print_hi);
+        put_le32(b + 4, print_lo);
+        if (f < 0 || apple_write(f, b, sizeof b) != sizeof b)
+            write_failed = 1;
+        if (f >= 0)
+            apple_close(f);
+    }
     if (write_failed) {
         /* Empty covers.new, so nothing copies it. */
-        int f = apple_open(apple_current_volume(), NEW_PATH, WRITE);
+        int f = open_file(NEW_PATH, WRITE);
         if (f >= 0)
             apple_close(f);
         return -1;
@@ -875,7 +938,7 @@ COLD static void finish(void)
     scratch_fd = -1;
     if (added) {
         /* Empty the scratch file. */
-        int f = apple_open(apple_current_volume(), SCRATCH_PATH, WRITE);
+        int f = open_file(SCRATCH_PATH, WRITE);
         if (f >= 0)
             apple_close(f);
     }
@@ -885,11 +948,16 @@ COLD static void finish(void)
     covers_changed();
     state = DONE;
     u32 now = NOW_US();
-    say("album-art: Update Album Art: %u added, %u without art, %u skipped, of %u new albums%s; %u ms%s%u%s",
+    say("album-art: Update Album Art: %u added, %u without art, %u skipped, of %u new albums%s; %u ms%s",
         added, without_art, skipped, nalbums, more_left ? " and more" : "", udiv(now - run_start, 1000),
-        wrote ? ", covers.bin written in " : failed ? ", covers.bin NOT written" : "", wrote ? udiv(now - start, 1000) : 0,
-        wrote ? " ms" : "");
-    if (failed) {
+        failed ? ", covers.bin NOT written" : "");
+    if (wrote)
+        say("album-art: covers.bin written in %u ms", udiv(now - start, 1000));
+    if (volume_gone) {
+        /* Disk mode stopped it inside this slice; stop_for_unmount said so. */
+    } else if (problem) {
+        status(problem);
+    } else if (failed) {
         status("Could not write the art.");
     } else if (!nalbums) {
         /* Every album has an entry, with art or without; covers.bin's header counts them. */
@@ -940,7 +1008,11 @@ extern void apple_clear_key(u32 controller, u32 group, u32 code);
 extern void apple_list_header(u32 list, u32 view);
 extern u32 apple_resource(u32 type, int id);
 
+#ifdef NATIVE_TEST
+#define SCOPE 0u
+#else
 #define SCOPE (*(volatile u32 *)0x1041bab4)
+#endif
 #define NIL 0x80000001u
 #define NATIVE_OBJECT 0x2c
 #define FUNCTION_CODE 0x34
@@ -1171,6 +1243,10 @@ static int ignore(u32 receiver, u32 nargs, u32 *argv, u32 *result)
 COLD static void begin(void)
 {
     covers_reopen();
+    if (covers_fd < 0)
+        covers_open();
+    covers_tries = 1;
+    problem = 0;
     nalbums = more_left = added = without_art = skipped = 0;
     have_last = 0;
     decoding = 0;
@@ -1187,7 +1263,13 @@ COLD static int start(u32 receiver, u32 nargs, u32 *argv, u32 *result)
     u32 controller = native(G_CONTROLLER);
     if (!controller)
         return 1;
-    begin();
+    /* Chosen again while a run goes on, after leaving its screen another way than Menu: the screen shows it. */
+    if (state == LOOKING || state == MAKING) {
+        rb->log("album-art: Update Album Art chosen while it runs; its screen shows the run");
+        text_dirty = 1;
+    } else {
+        begin();
+    }
     apple_title_save(controller, TITLE_ELEMENT);
     apple_title(controller, TITLE_ELEMENT, title_id, TITLE_PROVIDER);
     /* Saved on Settings, as the core's lists save them: Menu back to it binds them as they were. */
@@ -1247,6 +1329,7 @@ static void stop_for_unmount(void)
         apple_close(db_fd);
     out_fd = scratch_fd = db_fd = -1;
     if (making) {
+        /* The last file it touches before the unmount, which volume_gone would refuse. */
         int f = apple_open(apple_current_volume(), SCRATCH_PATH, WRITE);
         if (f >= 0)
             apple_close(f);

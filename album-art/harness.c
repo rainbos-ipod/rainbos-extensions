@@ -7,8 +7,10 @@
  *   harness run <volume> <out> [options]        Update Album Art over a folder laid out as the player's volume
  *   harness fuzz <runs> <seed> <file>...        mutations of each file through the song and picture readers
  *
- * run's options: --fail-open <path>=<count>:<error> fails that many opens of a volume path; --short-write
- * <path>=<n> makes the n-th write to it fall short; --stop-after <n> stops after n slices as Menu would. */
+ * run's options: --fail-open <path>=<first>:<count>:<error> fails <count> opens of a volume path from its <first>th,
+ * counting from 1 and the open at boot; --short-write <path>=<n> makes the n-th write to it fall short;
+ * --unmount-at-write <path>=<n> has disk mode unmount the volume inside the n-th write to it; --stop-after <n>
+ * stops after n slices as Menu would; --runs <n> runs it n times, 0 for a boot alone. */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,6 +18,8 @@
 #include <strings.h>
 #include <dirent.h>
 #include <sys/stat.h>
+
+#include "album_art.h"
 
 /* ---- time ------------------------------------------------------------------------------------------------------- */
 
@@ -30,13 +34,12 @@ unsigned native_now(void)
 
 #define MAX_FILES 512
 #define MAX_HANDLES 64
-#define NOT_FOUND_ERROR (-2)
 
 struct file {
     char path[256];
     unsigned char *data;
     unsigned size, cap;
-    int present, fail_opens, fail_error, short_write;
+    int present, opens, fail_first, fail_count, fail_error, short_write, unmount_at;
 };
 static struct file files[MAX_FILES];
 static int nfiles;
@@ -45,6 +48,9 @@ static struct {
     unsigned pos;
 } handles[MAX_HANDLES];
 static int opens_now;
+/* Disk mode has unmounted the volume: every open from then on is counted as a fault. */
+static int unmounted, opened_after_unmount;
+static void unmount(void);
 
 static void normalise(char *out, const char *in)
 {
@@ -98,12 +104,14 @@ int apple_open(int volume, const char *path, int mode)
 {
     (void)volume;
     struct file *f = find_file(path);
-    if (f && f->fail_opens) {
-        f->fail_opens--;
-        return f->fail_error;
+    if (unmounted) {
+        opened_after_unmount++;
+        printf("harness: opened %s after the unmount\n", path);
     }
+    if (f && ++f->opens >= f->fail_first && f->opens < f->fail_first + f->fail_count)
+        return f->fail_error;
     if (mode == 1 && (!f || !f->present))
-        return NOT_FOUND_ERROR;
+        return -12;
     if (mode == 2) {
         f = add_file(path);
         f->size = 0;
@@ -123,6 +131,8 @@ int apple_open(int volume, const char *path, int mode)
 static int handle(int fd)
 {
     int h = fd - 3;
+    if (fd < 0)
+        return -1;
     if (h < 0 || h >= MAX_HANDLES || !handles[h].used) {
         fprintf(stderr, "harness: a call on fd %d, which is not open\n", fd);
         exit(3);
@@ -133,6 +143,8 @@ static int handle(int fd)
 int apple_read(int fd, void *buf, unsigned len)
 {
     int h = handle(fd);
+    if (h < 0)
+        return -1;
     struct file *f = &files[handles[h].file];
     if (handles[h].pos >= f->size)
         return -1;
@@ -145,9 +157,15 @@ int apple_read(int fd, void *buf, unsigned len)
 int apple_write(int fd, const void *buf, unsigned len)
 {
     int h = handle(fd);
+    if (h < 0)
+        return -1;
     struct file *f = &files[handles[h].file];
     if (f->short_write && !--f->short_write && len > 1)
         len /= 2;
+    if (f->unmount_at && !--f->unmount_at) {
+        unmount();
+        return -1;
+    }
     put_bytes(f, handles[h].pos, buf, len);
     handles[h].pos += len;
     return (int)len;
@@ -156,6 +174,8 @@ int apple_write(int fd, const void *buf, unsigned len)
 int apple_seek(int fd, int offset, int whence)
 {
     int h = handle(fd);
+    if (h < 0)
+        return -1;
     struct file *f = &files[handles[h].file];
     long to = whence == 1 ? (long)f->size + offset : offset;
     if (to < 0 || to > (long)f->size)
@@ -167,8 +187,47 @@ int apple_seek(int fd, int offset, int whence)
 void apple_close(int fd)
 {
     int h = handle(fd);
+    if (h < 0)
+        return;
     handles[h].used = 0;
     opens_now--;
+}
+
+/* A folder's listing: the handle is the folder's index in a table of paths, and where the listing has got to. */
+static char dir_path[8][256];
+static int dir_next[8], dir_used[8];
+
+int apple_opendir(int volume, const char *path, int a, int b, int c)
+{
+    (void)volume, (void)a, (void)b, (void)c;
+    for (int d = 0; d < 8; d++)
+        if (!dir_used[d]) {
+            dir_used[d] = 1;
+            dir_next[d] = 0;
+            normalise(dir_path[d], path);
+            return d;
+        }
+    return -1;
+}
+
+int apple_readdir(int dir, char *buf, unsigned chars)
+{
+    size_t n = strlen(dir_path[dir]);
+    while (dir_next[dir] < nfiles) {
+        struct file *f = &files[dir_next[dir]++];
+        if (f->present && !strncasecmp(f->path, dir_path[dir], n) && f->path[n] == '\\' &&
+            !strchr(f->path + n + 1, '\\')) {
+            snprintf(buf, chars, "%s", f->path + n + 1);
+            return 0;
+        }
+    }
+    return -1;
+}
+
+int apple_closedir(int dir)
+{
+    dir_used[dir] = 0;
+    return 0;
 }
 
 /* ---- Apple's interface, which the run never reaches here ------------------------------------------------------- */
@@ -226,6 +285,14 @@ static int h_on_unmount(void (*f)(void))
     return 0;
 }
 static struct rainbos_api api;
+
+/* Disk mode's unmount, as the core runs it: each extension's handler, then the volume is gone. */
+static void unmount(void)
+{
+    for (int i = 0; i < unmount_count; i++)
+        unmount_handlers[i]();
+    unmounted = 1;
+}
 
 static void init_api(void)
 {
@@ -375,6 +442,7 @@ static void load_tree(const char *root, const char *rel)
 
 static void save_tree(const char *out)
 {
+    mkdir(out, 0755);
     for (int i = 0; i < nfiles; i++) {
         char host[2048], *p;
         if (!files[i].present)
@@ -397,12 +465,16 @@ static int cmd_run(int argc, char **argv)
     load_tree(volume, "");
     for (int i = 2; i < argc; i++) {
         char path[256];
-        int count, err;
+        int first, count, err;
         if (!strcmp(argv[i], "--fail-open") && i + 1 < argc &&
-            sscanf(argv[++i], "%255[^=]=%d:%d", path, &count, &err) == 3) {
+            sscanf(argv[++i], "%255[^=]=%d:%d:%d", path, &first, &count, &err) == 4) {
             struct file *f = add_file(path);
-            f->fail_opens = count;
+            f->fail_first = first;
+            f->fail_count = count;
             f->fail_error = err;
+        } else if (!strcmp(argv[i], "--unmount-at-write") && i + 1 < argc &&
+                   sscanf(argv[++i], "%255[^=]=%d", path, &count) == 2) {
+            add_file(path)->unmount_at = count;
         } else if (!strcmp(argv[i], "--short-write") && i + 1 < argc &&
                    sscanf(argv[++i], "%255[^=]=%d", path, &count) == 2) {
             add_file(path)->short_write = count;
@@ -417,6 +489,8 @@ static int cmd_run(int argc, char **argv)
     }
     rainbos_init(&api);
     for (int r = 0; r < runs; r++) {
+        /* Unplugged: the volume is back. */
+        unmounted = 0;
         begin();
         while (state == LOOKING || state == MAKING) {
             on_event(0);
@@ -437,6 +511,7 @@ static int cmd_run(int argc, char **argv)
     }
     covers_close();
     printf("open files: %d\n", opens_now);
+    printf("opened after the unmount: %d\n", opened_after_unmount);
     save_tree(out);
     return 0;
 }

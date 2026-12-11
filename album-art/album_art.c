@@ -44,7 +44,7 @@ extern void apple_copybits(const void *src, const void *dst, const int *src_rect
 #define LEFT_ART 56
 #define LINES_RIGHT 158
 
-int covers_fd = -1;
+int covers_fd = -1, covers_state = COVERS_ABSENT, volume_gone;
 u32 covers_version, covers_entries, covers_picture_at, covers_pictures;
 static u32 provider;
 /* The key last looked up, and what its album shows: stock, its art in `picture`, or the placeholder. */
@@ -315,6 +315,7 @@ void on_text_drawn(u32 *r)
  * computer may replace the file, so Now Playing opens it again, whichever it is then, the next time it draws. */
 static void on_unmount(void)
 {
+    volume_gone = 1;
     if (covers_fd >= 0) {
         covers_close();
         closed_for_disk_mode = 1;
@@ -325,10 +326,78 @@ static void on_unmount(void)
  * Art's next run, which would otherwise find every album new. */
 void covers_reopen(void)
 {
+    volume_gone = 0;
     if (closed_for_disk_mode) {
         closed_for_disk_mode = 0;
         covers_open();
     }
+}
+
+int art_file_missing(const char *name)
+{
+    char found[64];
+    int dir = apple_opendir(apple_current_volume(), "RainbOS\\art", 0, 0, 0), seen = 0;
+    if (dir < 0)
+        return 0;
+    while (apple_readdir(dir, found, sizeof found) >= 0) {
+        u32 i = 0;
+        while (name[i] && (found[i] | 0x20) == (name[i] | 0x20))
+            i++;
+        seen |= !name[i] && !found[i];
+    }
+    apple_closedir(dir);
+    return !seen;
+}
+
+int file_print(const char *path, u32 *hi, u32 *lo)
+{
+    int f = apple_open(apple_current_volume(), path, READ), size, ok = 0;
+    *hi = FNV_HI;
+    *lo = FNV_LO;
+    if (f < 0)
+        return art_file_missing(path + sizeof "RainbOS\\art") ? 0 : -1;
+    size = apple_seek(f, 0, FROM_END);
+    if (size >= 0) {
+        window_use(f);
+        ok = 1;
+        for (u32 at = 0; at < (u32)size && ok;) {
+            u32 n = (u32)size - at < WINDOW_BYTES / 2 ? (u32)size - at : WINDOW_BYTES / 2;
+            const u8 *p = window_get(at, n);
+            if (!p)
+                ok = 0;
+            for (u32 i = 0; ok && i < n; i++)
+                fnv(hi, lo, p[i]);
+            at += n;
+        }
+        window_use(-1);
+    }
+    apple_close(f);
+    return ok ? 0 : -1;
+}
+
+/* Whether covers.new was made from covers.bin as it is now, by the print Update Album Art kept: 1, 0 if not or if
+ * there is no print, or -1 when a file would not read, which may pass. */
+COLD static int new_is_current(void)
+{
+    u32 hi, lo;
+    u8 b[8];
+    int f = apple_open(apple_current_volume(), BASE_PATH, READ), got;
+    if (f < 0)
+        return art_file_missing("covers.base") ? 0 : -1;
+    got = apple_read(f, b, sizeof b);
+    apple_close(f);
+    if (got != sizeof b)
+        return 0;
+    if (file_print(COVERS_PATH, &hi, &lo))
+        return -1;
+    return le32(b) == hi && le32(b + 4) == lo;
+}
+
+COLD static void empty(const char *path)
+{
+    int f = apple_open(apple_current_volume(), path, WRITE);
+    if (f >= 0)
+        apple_close(f);
 }
 
 /* A covers.bin whose size is what its header says. */
@@ -376,46 +445,74 @@ void covers_close(void)
     looked_up = 0;
 }
 
+/* Logs why covers.bin is not open and notes what was found. */
+COLD static int not_open(int state, const char *why)
+{
+    char line[120];
+    covers_close();
+    covers_state = state;
+    covers_entries = covers_pictures = 0;
+    if (why) {
+        u32 o = 0;
+        for (const char *t = "album-art: "; *t; t++)
+            line[o++] = *t;
+        for (; *why && o + 1 < sizeof line; why++)
+            line[o++] = *why;
+        line[o] = 0;
+        rb->log(line);
+    }
+    return state;
+}
+
 int covers_open(void)
 {
     u8 h[HEADER_BYTES];
     covers_close();
+    if (volume_gone)
+        return not_open(COVERS_UNREAD, 0);
     /* Update Album Art writes covers.new whole, then copies it over covers.bin, then empties it. A whole covers.new
-     * means the copy did not finish. */
+     * means the copy did not finish; it is finished only if covers.bin is still the file covers.new was made from,
+     * not one the installer wrote since (ticket 0154). */
     if (complete(NEW_PATH)) {
-        if (copy_file(NEW_PATH, COVERS_PATH) == 0) {
-            int f = apple_open(apple_current_volume(), NEW_PATH, WRITE);
-            if (f >= 0)
-                apple_close(f);
+        int current = new_is_current();
+        if (current < 0) {
+            rb->log("album-art: could not check covers.new against covers.bin; left both for now");
+        } else if (!current) {
+            empty(NEW_PATH);
+            rb->log("album-art: covers.new was made from another covers.bin; left covers.bin as it is");
+        } else if (copy_file(NEW_PATH, COVERS_PATH) == 0) {
+            empty(NEW_PATH);
             rb->log("album-art: finished copying covers.new over covers.bin");
         } else {
             rb->log("album-art: could not copy covers.new over covers.bin");
         }
     }
     covers_fd = apple_open(apple_current_volume(), COVERS_PATH, READ);
+    if (covers_fd < 0 && art_file_missing("covers.bin"))
+        return not_open(COVERS_ABSENT, "no RainbOS\\art\\covers.bin; Now Playing shows no art");
     if (covers_fd < 0) {
-        rb->log("album-art: no RainbOS\\art\\covers.bin; Now Playing shows no art");
-        return -1;
+        static char why[] = "could not open covers.bin, error -00; Now Playing shows no art until it opens";
+        u32 e = (u32)-covers_fd, tens = udiv(e, 10);
+        why[34] = (char)('0' + tens - udiv(tens, 10) * 10);
+        why[35] = (char)('0' + e - tens * 10);
+        return not_open(COVERS_UNREAD, why);
     }
-    if (apple_read(covers_fd, h, sizeof h) != sizeof h || le32(h) != MAGIC || le16(h + 4) < 1 ||
-        le16(h + 4) > VERSION || le16(h + 6) != SIDE || le16(h + 8) != ROWBYTES || le16(h + 10) != 2 ||
-        le32(h + 16) != HEADER_BYTES) {
-        rb->log("album-art: covers.bin is not a version 1 or 2 file of 48-pixel pictures; Now Playing shows no art");
-        covers_close();
-        return -1;
-    }
+    if (apple_read(covers_fd, h, sizeof h) != sizeof h)
+        return not_open(COVERS_UNREAD, "could not read covers.bin; Now Playing shows no art until it opens");
+    if (le32(h) != MAGIC || le16(h + 4) < 1 || le16(h + 4) > VERSION || le16(h + 6) != SIDE ||
+        le16(h + 8) != ROWBYTES || le16(h + 10) != 2 || le32(h + 16) != HEADER_BYTES)
+        return not_open(COVERS_UNKNOWN,
+                        "covers.bin is not a version 1 or 2 file of 48-pixel pictures; Now Playing shows no art");
     covers_version = le16(h + 4);
     covers_entries = le32(h + 12);
     covers_pictures = le32(h + 20);
     covers_picture_at = le32(h + 24);
     /* Check the seek before relying on it: back to the start, the magic again. */
-    if (read_at(0, h, 4) || le32(h) != MAGIC) {
-        rb->log("album-art: seeking in covers.bin does not work; Now Playing shows no art");
-        covers_close();
-        return -1;
-    }
+    if (read_at(0, h, 4) || le32(h) != MAGIC)
+        return not_open(COVERS_UNREAD, "seeking in covers.bin does not work; Now Playing shows no art");
     logged_error = 0;
-    return 0;
+    covers_state = COVERS_OK;
+    return COVERS_OK;
 }
 
 void rainbos_init(const struct rainbos_api *api)

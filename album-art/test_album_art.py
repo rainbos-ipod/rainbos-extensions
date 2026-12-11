@@ -803,18 +803,30 @@ def rename_album(db, old, new):
     return bytes(db)
 
 
-# The cases: each a late album's cover file, or "songs", the files of its two songs made here; and what Update Album
-# Art should make of it, a picture to compare with, None for no art, or "skip" for no entry.
+# The cases: each a late album's cover file, made here by pictures.py or by testlib, in the order Update Album Art
+# makes them. Fourteen 1,400-pixel JPEGs come first, about 1.5 s each, so the run lasts long enough to leave it and
+# choose it again.
 RED_1 = [[(200, 30, 30)]]
+SLOW = ("--side", "1400", "--noise", "16", "--restart", "8")
 CASE_PICTURES = {
+    **{f"slow {n}": SLOW for n in range(1, 15)},
     "png 1x1": P.png(RED_1),
     "jpeg 1x1": P.jpeg(RED_1),
 }
-CASES_SCRIPT = ENGLISH + TO_ITEM + "press select\nwait 20s\nscreenshot result.png\nwait 10s\n"
+# Hold Menu goes to the main menu, Settings highlighted, without Menu's handler, which would stop the run; then
+# Settings and Update Album Art again. While the run's slices hold the event loop the wheel's positions arrive
+# together and Apple's acceleration moves the list further, so that wheel turns one position at a time.
+CASES_SCRIPT = (ENGLISH + TO_ITEM + "press select\nwait 1500ms\nscreenshot running.png\nhold menu 1500ms\nwait 1s\n"
+                "screenshot home.png\npress select\nwait 1s\nturn -80\nwait 500ms\n" + "turn 1\nwait 120ms\n" * 49
+                + "wait 500ms\n"
+                "screenshot item-again.png\npress select\nwait 2500ms\n"
+                "screenshot again.png\nwait 30s\nscreenshot result.png\nwait 10s\n")
 
 
 class AuditCasesInEmulator(unittest.TestCase):
-    """Update Album Art on the audit's hard cases, each a late album of two songs."""
+    """Update Album Art on the audit's hard cases, each a late album of two songs, tickets 0153 to 0157. The disk
+    also holds Hold Menu, and a whole covers.new made from an older covers.bin, as a copy cut short left it before
+    the installer wrote the art again."""
 
     @classmethod
     def setUpClass(cls):
@@ -824,7 +836,8 @@ class AuditCasesInEmulator(unittest.TestCase):
         W = CASES_WORK
         W.mkdir(parents=True, exist_ok=True)
         run(sys.executable, CORE / "build.py", "--stock", STOCK, "--out", W / "core")
-        run(sys.executable, CORE / "build_ext.py", "--stock", STOCK, "--out", W, HERE)
+        for extension in (HERE, HERE.parent / "hold-menu"):
+            run(sys.executable, CORE / "build_ext.py", "--stock", STOCK, "--out", W, extension)
         stock_area = W / "stock-area.bin"
         stock_area.write_bytes(STOCK.read_bytes().ljust(AREA_BYTES, b"\0"))
         base = W / "base.bin"
@@ -841,16 +854,23 @@ class AuditCasesInEmulator(unittest.TestCase):
         run(TESTLIB, "export", W / "library.img", volume)
         run(INSTALLER, "covers", "--volume", volume)
         covers_bin = volume / "RainbOS/art/covers.bin"
+        cls.covers_before = covers_bin.read_bytes()
+        stale = W / "stale-covers.new"
+        stale.write_bytes(version_1(cls.covers_before))
         cls.names = list(CASE_PICTURES)
         late = list(library_args)
         for i, name in enumerate(cls.names):
             path = W / f"case-{i + 1}.bin"
-            path.write_bytes(CASE_PICTURES[name])
+            made = CASE_PICTURES[name]
+            if isinstance(made, tuple):
+                run(TESTLIB, "jpeg", *made, "--out", path)
+            else:
+                path.write_bytes(made)
             late += ["--late-cover", path]
-        ext = ("--add", f"RainbOS/ext/album-art.rbx={W / 'album-art.rbx'}")
-        run(TESTLIB, *late, *ext, "--add", f"RainbOS/art/covers.bin={covers_bin}", "--out", W / "disk.img",
-            "--db", W / "iTunesDB")
-        cls.covers_before = covers_bin.read_bytes()
+        ext = ("--add", f"RainbOS/ext/album-art.rbx={W / 'album-art.rbx'}",
+               "--add", f"RainbOS/ext/hold-menu.rbx={W / 'hold-menu.rbx'}")
+        run(TESTLIB, *late, *ext, "--add", f"RainbOS/art/covers.bin={covers_bin}", "--add",
+            f"RainbOS/art/covers.new={stale}", "--out", W / "disk.img", "--db", W / "iTunesDB")
         (W / "update.txt").write_text(CASES_SCRIPT)
         shutil.rmtree(W / "update", ignore_errors=True)
         (W / "update").mkdir()
@@ -865,6 +885,10 @@ class AuditCasesInEmulator(unittest.TestCase):
             return r.stdout if r.returncode == 0 else b""
         cls.load = cat("RainbOS/load.txt").decode(errors="replace")
         cls.after = cat("RainbOS/art/covers.bin")
+        cls.new_after = cat("RainbOS/art/covers.new")
+
+    def shot(self, png):
+        return [row[:160] for row in png_pixels((CASES_WORK / "update" / png).read_bytes())[:128]]
 
     def picture(self, name):
         n = self.names.index(name) + 1
@@ -884,6 +908,24 @@ class AuditCasesInEmulator(unittest.TestCase):
         self.assertIn("end of script", self.log)
         self.assertIn("album-art: the screen says:", self.load)
         self.assertTrue(header_whole(self.after), self.load)
+
+    def test_a_covers_new_left_from_an_older_covers_bin_does_not_replace_the_installer_s(self):
+        self.assertIn("album-art: covers.new was made from another covers.bin; left covers.bin as it is", self.load)
+        old, new = covers(self.covers_before), covers(self.after)
+        self.assertTrue(any(p is None for p in old.values()), "the installer's file has no-art entries")
+        for k, picture in old.items():
+            self.assertEqual(new[k], picture)
+        self.assertEqual(self.new_after, b"")
+
+    def test_choosing_update_album_art_again_mid_run_shows_the_run_going_on(self):
+        # The run's screen, its text where Settings' rows were, and the run not started again.
+        self.assertNotEqual(self.shot("item-again.png")[20:], self.shot("again.png")[20:], "the screen shows")
+        self.assertIn("album-art: Update Album Art chosen while it runs; its screen shows the run", self.load)
+        summaries = re.findall(r"album-art: Update Album Art: .*", self.load)
+        self.assertEqual(len(summaries), 1, summaries)
+        self.assertIn(f"of {len(self.names)} new albums", summaries[0])
+        self.assertIsInstance(self.picture("slow 1"), bytes)
+        self.assertIsInstance(self.picture("slow 14"), bytes)
 
     def test_a_picture_one_pixel_square_makes_art_of_its_colour(self):
         for name in ("png 1x1", "jpeg 1x1"):
