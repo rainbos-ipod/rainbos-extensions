@@ -12,7 +12,7 @@ you want. To change them later, open the installer again.
 
 | Feature | What it does |
 |---|---|
-| Album Art | Shows each album's cover beside the song on Now Playing. |
+| Album Art | Shows the album's cover beside the song on Now Playing. The installer makes small grey copies of your covers ahead of time, so songs start as quickly as before. See [how album art works](https://github.com/rainbos-ipod/rainbos-ipod-installer#album-art). |
 | Album Artists | Browse by album artist, so compilations and guest spots stop cluttering Artists. |
 | Album Mix | With Shuffle set to Albums, plays the albums in a random order and shuffles each album's songs. |
 | Chapters | Hold Select on a podcast episode or audiobook to list its chapters and play from one. Now Playing shows the chapter, such as Ch 3 of 12. |
@@ -40,7 +40,7 @@ never commit Apple's firmware.
 
 | Folder | What it does |
 |---|---|
-| [`album-art`](album-art/) | Shows the playing album's art on Now Playing from a file the installer converts, and makes the art for albums synced since on the player with Update Album Art in Settings. |
+| [`album-art`](album-art/) | Shows the playing album's art on Now Playing from small pictures the installer makes ahead of time, and makes pictures for albums synced since with Update Album Art in Settings. |
 | [`album-artists`](album-artists/) | Adds Album Artists to the Music menu, which lists the library by the album artist tag. |
 | [`album-mix`](album-mix/) | Adds Album Mix to Settings, which with Shuffle set to Albums plays each album together with its songs shuffled. |
 | [`chapters`](chapters/) | Adds Chapters to a hold of Select on an episode, book or song with chapters, and shows the playing chapter in Now Playing's counter, "Ch 3 of 12". |
