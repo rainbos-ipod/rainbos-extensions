@@ -32,7 +32,7 @@ unsigned native_now(void)
 
 /* ---- files ------------------------------------------------------------------------------------------------------ */
 
-#define MAX_FILES 512
+#define MAX_FILES 2048
 #define MAX_HANDLES 64
 
 struct file {

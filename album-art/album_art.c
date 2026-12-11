@@ -405,13 +405,13 @@ COLD static void empty(const char *path)
         apple_close(f);
 }
 
-/* A covers.bin whose size is what its header says. */
+/* A covers.bin whose size is what its header says: 1, 0 for one that is not, or -1 when it would not open. */
 COLD static int complete(const char *path)
 {
     u8 h[HEADER_BYTES];
     int f = apple_open(apple_current_volume(), path, READ), ok = 0;
     if (f < 0)
-        return 0;
+        return -1;
     if (apple_read(f, h, sizeof h) == sizeof h && le32(h) == MAGIC && le16(h + 6) == SIDE) {
         int size = apple_seek(f, 0, FROM_END);
         ok = size >= HEADER_BYTES && (u32)size == le32(h + 24) + le32(h + 20) * PICTURE_BYTES;
@@ -478,8 +478,11 @@ int covers_open(void)
     /* Update Album Art writes covers.new whole, then copies it over covers.bin, then empties it. A whole covers.new
      * means the copy did not finish; it is finished only if covers.bin is still the file covers.new was made from,
      * not one the installer wrote since (ticket 0154). */
-    if (complete(NEW_PATH)) {
+    if (complete(NEW_PATH) == 1) {
         int current = new_is_current();
+        /* A covers.bin that is not whole is one a copy left partway: covers.new is the only whole art. */
+        if (current == 0 && complete(COVERS_PATH) == 0)
+            current = 1;
         if (current < 0) {
             rb->log("album-art: could not check covers.new against covers.bin; left both for now");
         } else if (!current) {
@@ -490,6 +493,8 @@ int covers_open(void)
             rb->log("album-art: finished copying covers.new over covers.bin");
         } else {
             rb->log("album-art: could not copy covers.new over covers.bin");
+            if (complete(COVERS_PATH) != 1)
+                return not_open(COVERS_UNREAD, "covers.bin is not whole; the next open copies covers.new again");
         }
     }
     covers_fd = apple_open(apple_current_volume(), COVERS_PATH, READ);

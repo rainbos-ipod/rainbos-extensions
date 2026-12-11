@@ -112,6 +112,14 @@ class DamagedPictures(unittest.TestCase):
         out = harness("song", put("id3-wrap.mp3", song), timeout=20)
         self.assertEqual(out.split()[0], "NONE")
 
+    def test_an_id3v2_4_frame_size_that_wraps_ends_the_tag(self):
+        # Not syncsafe, so the plain sizes are tried, where 10 + 0xfffffff6 wraps back to the frame.
+        frame = b"APIC" + struct.pack(">I", 0xfffffff6) + b"\0\0"
+        body = frame + bytes(100)
+        song = b"ID3\x04\0\0" + P.syncsafe(len(body)) + body
+        out = harness("song", put("id3-wrap-24.mp3", song), timeout=20)
+        self.assertEqual(out.split()[0], "NONE")
+
     def test_a_huge_picture_cut_short_is_refused_at_once(self):
         small = P.jpeg(P.gradient(16, 16, colour=False), mode="grey")
         # 5,000 pixels square of black, which deflate holds in 25 KB.
@@ -275,6 +283,30 @@ class KeepingTheArt(unittest.TestCase):
         self.assertIn("finished copying covers.new over covers.bin", printed)
         self.assert_kept_and_added(again)
         self.assertEqual((again / "RainbOS/art/covers.new").read_bytes(), b"")
+
+    def test_a_copy_over_covers_bin_that_fails_partway_is_finished_at_the_next_boot(self):
+        volume = make_volume("copy-partway", self.albums, P.covers_file(OLD))
+        printed, after = run_update(volume, "--short-write", "RainbOS/art/covers.bin=1")
+        self.assertEqual(said(printed), ["Could not write the art."])
+        printed, again = run_update(after, "--runs", 0)
+        self.assertIn("finished copying covers.new over covers.bin", printed)
+        self.assert_kept_and_added(again)
+
+    def test_a_failed_write_of_a_batch_writes_each_album_once_when_the_run_ends(self):
+        # A batch full of skipped albums and one made; the batch's write of covers.new fails, and the run's end
+        # writes it.
+        skip = P.id3([("APIC", P.apic(progressive(P.jpeg(P.gradient(16, 16)))))])
+        albums = {f"Skip {n:03}": [skip] for n in range(127)}
+        albums.update({"Made": [cover_song()], "Later": [cover_song()]})
+        # The opens at boot and at the run's start look for a covers.new left whole; the batch's write is the third.
+        printed, after = run_update(make_volume("batch-write", albums), "--fail-open",
+                                    "RainbOS/art/covers.new=3:1:-12")
+        self.assertIn("album-art: could not write the batch; the run ends", printed)
+        data = (after / "RainbOS/art/covers.bin").read_bytes()
+        n = struct.unpack_from("<I", data, 12)[0]
+        keys = [struct.unpack_from("<Q", data, 32 + 12 * i)[0] for i in range(n)]
+        self.assertEqual(keys, sorted(set(keys)), "each album once")
+        self.assertEqual(len(data), 32 + 12 * n + 576 * struct.unpack_from("<I", data, 20)[0])
 
     def test_an_unmount_inside_the_write_opens_nothing_after_it_and_keeps_covers_bin(self):
         volume = make_volume("unmount", self.albums, P.covers_file(OLD))
@@ -469,6 +501,14 @@ class FindingEveryCover(unittest.TestCase):
         self.assertEqual(said(printed), ["143 new albums. Added art for 3. Could not read 140, which the installer "
                                          "on a Mac reads."])
 
+    def test_albums_past_a_full_track_list_are_made_in_a_later_batch(self):
+        albums = {f"Album {n:03}": [cover_song()] * 8 for n in range(110)}
+        printed, after = run_update(make_volume("full-pool", albums))
+        art = P.read_covers((after / "RainbOS/art/covers.bin").read_bytes())
+        self.assertEqual(len(art), 110)
+        self.assertTrue(all(p is not None for p in art.values()))
+        self.assertEqual(said(printed), ["110 new albums. Added art for 110."])
+
     def test_after_a_run_the_albums_with_art_are_counted_not_the_pictures(self):
         same = bytes([0x55]) * 576
         covers = P.covers_file({P.key("One", ARTIST): same, P.key("Two", ARTIST): same,
@@ -565,6 +605,18 @@ class IOpenPodThumbnails(unittest.TestCase):
         (art / "ArtworkDB").write_bytes(P.artworkdb([(100, 0x9999, [(1060, 1, 0, 320, 320, 640)]),
                                                      (101, 0x1001, [(1060, 1, 204800, 320, 320, 320)])]))
         (art / "F1060_1.ithmb").write_bytes(P.rgb565(stripes(0)) * 2)
+        printed, after = run_update(volume)
+        self.assert_like(self.art(after, "Mine"), P.flat(8, 8, 0))
+
+    def test_a_damaged_artworkdb_ends_its_reading(self):
+        volume = make_volume("damaged-adb", {"Mine": [cover_song((0, 0, 0))]})
+        art = volume / "iPod_Control/Artwork"
+        art.mkdir(parents=True)
+        adb = bytearray(P.artworkdb([(100, 0x1001, [(1060, 1, 0, 320, 320, 640)])]))
+        # The first section's lengths zeroed, and its type not the images'.
+        adb[0x84 + 4:0x84 + 12] = bytes(8)
+        adb[0x84 + 12] = 2
+        (art / "ArtworkDB").write_bytes(bytes(adb))
         printed, after = run_update(volume)
         self.assert_like(self.art(after, "Mine"), P.flat(8, 8, 0))
 

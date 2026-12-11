@@ -173,7 +173,8 @@ the wheel moves nothing. A way out other than Menu, Play/Pause's Now Playing for
 ends. If any of Apple's Views is not as stock, the item is not added and `load.txt` says so.
 
 **Looking.** It reads `iPod_Control\iTunes\iTunesDB` through Apple's file layer and keeps each album and artist pair
-whose key covers.bin lacks, with its tracks, up to 128 albums and 768 tracks a batch. Tracks with no album are left
+whose key covers.bin lacks, with its tracks, up to 128 albums and 768 tracks a batch; an album that arrives once
+either is full waits for the next batch. Tracks with no album are left
 out, as the installer leaves them. With more albums than a batch holds, it makes the batch, writes it to covers.bin
 and looks again from the first track, leaving out the albums it has and the ones it skipped this run, up to 256, so
 albums it cannot read never crowd out the ones after them (ticket 0156); only past 256 skipped albums does it say
@@ -235,7 +236,9 @@ leaves alone: "The art file is from a newer Album Art. Update RainbOS." Before i
 FNV-1a 64 of the `covers.bin` it read, as it copies it, and keeps that in `RainbOS\art\covers.base`; a whole
 `covers.new` is copied over `covers.bin` only while `covers.bin` still has that print, so one left from a copy cut
 short never replaces a file the installer wrote since. One whose `covers.bin` will not read to check stays for the
-next open; one made from another file is emptied. The installer deletes `covers.new` and `update.tmp` when it
+next open; one made from another file is emptied. A `covers.bin` whose size is not what its header says is one a
+copy left partway, so `covers.new` is copied over it whatever its print, and until a copy finishes `covers.bin` is
+not opened. The installer deletes `covers.new` and `update.tmp` when it
 writes `covers.bin`. Choosing Update Album Art while a run goes on, after leaving its screen another way than Menu,
 shows the run's screen and leaves the run as it is. From disk mode's unmount until the next run or Now Playing
 draw, nothing opens a file: a write of `covers.new` the unmount cuts into ends there, and the run says "Stopped for
@@ -332,14 +335,14 @@ the 256-pixel RGBA PNG's 32 KiB window and 2,048-byte row were the most it borro
 | JPEG only | 24,420 | 14,476 | 39,104 | 2,067,280 |
 | JPEG and PNG | 29,924 | 14,580 | 44,712 | 2,061,684 |
 | The screen of text | 33,752 | 22,776 | 56,788 | 2,046,628 |
-| 1.3, the audit's fixes | 47,624 | 34,624 | 82,456 | 2,021,024 |
+| 1.3, the audit's fixes | 47,960 | 34,624 | 82,792 | 2,020,460 |
 
 The screen of text adds 8,196 bytes of `.bss`, 6,800 of them the copy of Apple's screen container,
 and Apple builds the extra screen at boot. Version 1.3 (tickets 0153 to 0157) adds about 14 KB of code, for trying
 every picture and song, batches, RGB JPEGs, low-bit PNGs and thumbnails, and 11,848 bytes of `.bss`: the batch's
 track list, 768 tracks of 11 bytes each with their ArtworkDB links, 8,544; the albums' thumbnails, 1 KB more of the
 album list; and the albums skipped this run, 2,048. The block still comes out of the read-ahead cache's leftover;
-the free heap at the main menu is 25,604 bytes lower than with 1.2's screen of text, and the lowest free heap
+the free heap at the main menu is 26,168 bytes lower than with 1.2's screen of text, and the lowest free heap
 through Now Playing stays within ticket 0050's margin.
 
 The free heap is on the update test's library with its eleven late albums, after choosing English; without the

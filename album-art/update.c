@@ -405,7 +405,8 @@ COLD static int look_at_track(void)
         if (a < 0) {
             int found = was_skipped(hi, lo) ? 1 : covers_fd < 0 ? 0 : covers_find(hi, lo, &index);
             if (found == 0) {
-                if (nalbums == MAX_ALBUMS) {
+                /* A full batch, or a full track list, leaves the album to the next batch. */
+                if (nalbums == MAX_ALBUMS || pool_used == POOL) {
                     more_left = 1;
                 } else {
                     struct album *n = &albums[nalbums];
@@ -525,7 +526,8 @@ COLD static int frames_step(u32 pos, u32 tag_end, int plain)
         if (!plain && (f[4] | f[5] | f[6] | f[7]) & 0x80)
             return 0;
         u32 next = pos + 10 + (plain ? be32(f + 4) : syncsafe(f + 4));
-        if (next < pos || next > tag_end)
+        /* A size that wraps lands back on the frame or before it. */
+        if (next <= pos || next > tag_end)
             return 0;
         pos = next;
     }
@@ -888,6 +890,7 @@ COLD static void batch_done(void)
         return;
     }
     if (batch_has_entries() && write_covers()) {
+        rb->log("album-art: could not write the batch; the run ends");
         finish();
         return;
     }
@@ -1166,7 +1169,7 @@ COLD static int read_artwork(u32 until)
         art_left = 0;
         while (at && at + 16 <= end) {
             const u8 *d = window_get(at, 16);
-            if (!d || le32(d) != TAG('m', 'h', 's', 'd') || le32(d + 8) < le32(d + 4))
+            if (!d || le32(d) != TAG('m', 'h', 's', 'd') || le32(d + 8) < le32(d + 4) || le32(d + 8) < 16)
                 break;
             if (le16(d + 12) == 1) {
                 u32 list = at + le32(d + 4);
@@ -1287,6 +1290,9 @@ COLD static int write_covers(void)
     for (u32 i = 0; i < nalbums; i++)
         if (albums[i].result == ART || albums[i].result == NOTHING)
             albums[fresh++] = albums[i];
+    /* The rest are written already or never: a second write, after this one fails, must not count them again. */
+    for (u32 i = fresh; i < nalbums; i++)
+        albums[i].result = PENDING;
     for (u32 i = 1; i < fresh; i++) {
         struct album a = albums[i];
         u32 j = i;
