@@ -17,6 +17,22 @@ picture index, then the 576-byte pictures in the screen's own format. The key is
 units, a zero unit and the artist's, each cut to 255 units, so a compilation gets one entry per track artist. The
 format is documented in the installer's `album-art` crate. Without the file the extension does nothing.
 
+An album's picture comes from the first of these that one of its songs has, on the computer and on the player alike
+(ticket 0157):
+
+1. A thumbnail iOpenPod wrote. For a player without native artwork, as the 4G mono is, iOpenPod keeps each song's
+   cover as a 320 x 320 RGB565 thumbnail, format F1060, in `iPod_Control\Artwork\F1060_1.ithmb`, listed in
+   `iPod_Control\Artwork\ArtworkDB`. It makes the thumbnail from the song's embedded cover or a folder image such as
+   `cover.jpg`, and an edit of the art in iOpenPod changes only the thumbnail, so the thumbnail is what iOpenPod shows
+   and the file's cover can be stale; the files it converts hold no cover at all. The first song of the album, in the
+   iTunesDB's order, that has one gives the picture. Another RGB565 layout in ArtworkDB is read the same way when a
+   song has no F1060.
+2. A picture embedded in a song: the front cover, then the others, as the installer and Update Album Art each try
+   them. Songs synced by Apple's software have no thumbnails, so they always take this.
+
+Folder images are not on the player; they reach it only through iOpenPod's thumbnails. covers.bin keeps one picture
+for each album and artist.
+
 Version 2 of the file gives every album and artist pair the installer scanned an entry: an album without art gets
 picture index `0xffffffff`, "no art". So Now Playing has three cases:
 
@@ -188,6 +204,19 @@ of more than 16 million pixels, 4,096 x 4,096, is refused before it decodes, so 
 A JPEG Huffman table with more codes of a length than fit, a deflate block whose code lengths break off, or a
 coefficient beyond what 8-bit samples give marks the picture broken, and a picture 1 pixel wide or high decodes as
 any other. A tag frame whose size runs past the tag, or wraps past the end of memory, ends the tag.
+
+**iOpenPod's thumbnails** (ticket 0157). Looking keeps each track's link to ArtworkDB as iOpenPod's reader follows
+it: the image ID at the `mhit`'s +0x160 when its header reaches that far and it is not 0, else its database ID at
++0x70 (the 4G mono's `mhit` is 0x148 bytes, so the database ID). Before making, it reads ArtworkDB once a batch:
+`mhfd`, its `mhsd` of type 1 (u16 at +0x0c), whose `mhli` counts at +8 the `mhii` after it; an `mhii` has its image
+ID at +0x10 and its track's database ID at +0x14, and an `mhod` of type 2 for each picture, holding an `mhni` with
+the format at +0x10, the offset in the file at +0x14, the length at +0x18 and the height and width at +0x20 and
++0x22, and under it an `mhod` of type 3 naming the file, `:F1060_1.ithmb`, in UTF-16. It takes F1060, else the
+largest layout whose length is its height times rows of 2 x width to 2 x width + 64 bytes. An album with a thumbnail
+reads it a row at a time into the same 48 x 48 sums, about 0.2 s of work in the emulator, with no decoder; a
+thumbnail that will not read gives way to the album's embedded covers. Without ArtworkDB in `iPod_Control\Artwork`
+it reads none; with one that will not open, it tries again at the next four events and then stops the run with
+"Could not read the thumbnails. Try again later.", rather than make art from covers that may be stale.
 
 **Writing.** At the end, or when Menu stops it, it writes the whole new file once: the header, the old entries and
 the new merged in key order, the old pictures, then the new ones, to `RainbOS\art\covers.new`. Then it copies that
@@ -373,7 +402,15 @@ JPEGs, so the run lasts about 22 s; a PNG and a JPEG 1 pixel square; two songs w
 frame sizes, files made here that the test points the database at; a JPEG cut off, which it skips; a white PNG of
 1,600 pixels decoded at 1/4; a half-transparent RGBA PNG; an Adobe RGB JPEG; two songs whose front cover is cut off and whose second picture is
 good; two whose picture has a 380-byte description; and an album of four songs whose first three hold no picture,
-made by giving a second case's songs its name. It checks the result's sentence counts the albums. It checks each picture's 8 x 8 block means
+made by giving a second case's songs its name; and three albums with thumbnails in an ArtworkDB laid out as
+iOpenPod writes it, linked by testlib's database IDs: one whose files hold no cover, one whose files hold another,
+stale cover, and one whose thumbnail is on its second song. It checks the result's sentence counts the albums.
+
+`IOpenPodLibraryInEmulator` runs Update Album Art on a library iOpenPod's own library API writes for a 4G mono,
+[`iopenpod_library.py`](iopenpod_library.py): its iTunesDB, ArtworkDB, `F1060_1.ithmb` and songs, four albums whose
+art is only in the thumbnails, one with a stale cover in its files. It checks every song's album gets its
+thumbnail's picture. It needs an iOpenPod checkout in `IOPENPOD_SRC` and a Python with its dependencies, Pillow and
+mutagen, in `IOPENPOD_PYTHON`, and is skipped without them. It checks each picture's 8 x 8 block means
 against the source's, within the same tolerance. The disk also holds Hold Menu and a whole `covers.new` made from an
 older `covers.bin`: the test checks the installer's file keeps every entry, and that holding Menu mid-run, which
 leaves without Menu's handler, then choosing Update Album Art again shows the run at its album and one run's result.
@@ -394,5 +431,7 @@ pictures (ID3v2.4 with plain and syncsafe sizes, JPEGs cut off or without an end
 `update.tmp`), each compared with the source's block means; ticket 0156's (each picture in a file tried, front
 cover first, past a broken one, a link, a BMP or a progressive JPEG; descriptions of 300 to 1,500 bytes; albums
 whose first 3 or 19 songs hold no picture; 140 albums it skips before 3 it can make, all in one run; the result's
-counts and how they fit the screen; PNGs of 1, 2 and 4 bits); and a bounded fuzz run of 3,000 mutations of each of nine seed files
+counts and how they fit the screen; PNGs of 1, 2 and 4 bits); ticket 0157's thumbnails (linked by database ID
+and by image ID, over a stale embedded cover, on a second song, an `.ithmb` cut short, another track's `mhii`, a
+layout whose size is not RGB565's, and an F1017 layout alone); and a bounded fuzz run of 3,000 mutations of each of nine seed files
 through the tag readers and decoders. It takes a few seconds and needs only clang.

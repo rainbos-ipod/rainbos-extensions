@@ -15,6 +15,8 @@
  *    JPEGs, interlaced PNGs or anything else the decoders refuse is skipped, with no entry, so the installer or a
  *    later version can make it. The result counts these as "Could not read". A skipped album is remembered for the
  *    run, so when a batch is full the run writes it and looks again for the albums after it.
+ *    An album some of whose tracks have a thumbnail in ArtworkDB, as iOpenPod writes for a player without native
+ *    artwork (F1060, 320 x 320 RGB565), takes the first of those rather than any embedded cover (ticket 0157).
  * 3. Writing: when every album is done, or Menu stops the run, it writes the whole new file once, the old entries
  *    and the new merged in key order, the old pictures and then the new, to RainbOS\art\covers.new, and has
  *    album_art.c copy that over covers.bin. covers.bin is untouched until then, so a run cut short leaves it whole,
@@ -31,6 +33,9 @@
 
 #define DB_PATH "iPod_Control\\iTunes\\iTunesDB"
 #define SCRATCH_PATH "RainbOS\\art\\update.tmp"
+#define ARTWORK_FOLDER "iPod_Control\\Artwork"
+#define ARTWORK_DB ARTWORK_FOLDER "\\ArtworkDB"
+#define TAG(a, b, c, d) ((u32)(a) | (u32)(b) << 8 | (u32)(c) << 16 | (u32)(d) << 24)
 #define LABEL "Update Album Art"
 #define TITLE "Album Art"
 
@@ -59,17 +64,28 @@
 enum { IDLE, LOOKING, MAKING, DONE };
 enum { PENDING, ART, NOTHING, SKIPPED };
 
-/* An album: its key, its tracks as a list in the pool, what it came to, and whether it had tracks past the pool. */
+/* An album: its key, its tracks as a list in the pool, what it came to, and whether it had tracks past the pool; and
+ * the thumbnail of its first track that has one, NO_TRACK at thumb_p for none: in F<format>_<file>.ithmb at `at`,
+ * width x height RGB565 with rows of `stride` bytes. */
 struct album {
     u32 hi, lo;
     u16 first, last;
-    u8 result, picture, more;
+    u8 result, picture, more, thumb_file;
+    u16 thumb_p, thumb_format, thumb_w, thumb_h, thumb_stride;
+    u32 thumb_at;
 };
 
 static struct album albums[MAX_ALBUMS];
 static u32 pool_mhit[POOL];
 static u16 pool_next[POOL];
 static u32 pool_used;
+/* Each pooled track's album, and what links it to an ArtworkDB mhii: its database ID's low word, or with its bit in
+ * pool_by_image, the image ID the mhit names at +0x160. */
+static u8 pool_album[POOL];
+static u32 pool_link[POOL], pool_by_image[(POOL + 31) / 32];
+/* Reading ArtworkDB: its file, the next mhii and how many are left, the tries at opening it, and whether it is read. */
+static int art_fd = -1;
+static u32 art_at, art_left, art_tries, art_read;
 static u32 skipped_hi[MAX_SKIPPED], skipped_lo[MAX_SKIPPED], nskipped_keys;
 /* This batch's albums, and whether the iTunesDB has more past them; the run's totals before this batch. */
 static u32 nalbums, more_left, found_before, added_before;
@@ -83,7 +99,7 @@ static int last_album, have_last;
 
 /* Making: the album, the track being tried, as a pool index, and its picture; what the tried ones had. */
 static u32 current, track_at, picture_n, saw_skip, saw_installer;
-static int decoding, decoding_png, album_begun;
+static int decoding, decoding_png, decoding_thumb, try_thumb, album_begun;
 static u32 open_tries;
 static const char *skip_reason;
 /* What ends the run before it writes, when something does; and the tries at opening covers.bin. */
@@ -162,6 +178,14 @@ COLD static void vformat(char *out, u32 size, const char *f, va_list ap)
         }
     }
     out[o] = 0;
+}
+
+COLD static void format(char *out, u32 size, const char *f, ...)
+{
+    va_list ap;
+    va_start(ap, f);
+    vformat(out, size, f, ap);
+    va_end(ap);
 }
 
 COLD static void say(const char *f, ...)
@@ -366,6 +390,7 @@ COLD static int look_at_track(void)
     const u8 *h = window_get(mhit, 12);
     if (!h || le32(h) != 0x7469686d || le32(h + 8) < le32(h + 4))
         return -1;
+    u32 head = le32(h + 4);
     next_track += le32(h + 8);
     tracks_left--;
     if (track_key(mhit, &hi, &lo))
@@ -386,7 +411,7 @@ COLD static int look_at_track(void)
                     struct album *n = &albums[nalbums];
                     n->hi = hi;
                     n->lo = lo;
-                    n->first = n->last = NO_TRACK;
+                    n->first = n->last = n->thumb_p = NO_TRACK;
                     n->more = 0;
                     n->result = PENDING;
                     a = (int)nalbums++;
@@ -406,6 +431,18 @@ COLD static int look_at_track(void)
             u32 p = pool_used++;
             pool_mhit[p] = mhit;
             pool_next[p] = NO_TRACK;
+            pool_album[p] = (u8)a;
+            /* The link iOpenPod's reader follows: the image ID at +0x160 when the header has it and it is not 0,
+             * else the database ID at +0x70. */
+            const u8 *id = head >= 0x164 ? window_get(mhit + 0x160, 4) : 0;
+            pool_by_image[p >> 5] &= ~(1u << (p & 31));
+            if (id && le32(id)) {
+                pool_link[p] = le32(id);
+                pool_by_image[p >> 5] |= 1u << (p & 31);
+            } else {
+                id = head >= 0x78 ? window_get(mhit + 0x70, 4) : 0;
+                pool_link[p] = id ? le32(id) : 0;
+            }
             if (al->first == NO_TRACK)
                 al->first = (u16)p;
             else
@@ -630,7 +667,7 @@ COLD static int song_picture(u32 n, u32 *at, u32 *end)
 
 COLD static void stop_decoding(void)
 {
-    decoding = 0;
+    decoding = decoding_thumb = 0;
     png_stop();
 }
 
@@ -647,6 +684,77 @@ COLD static void close_song(void)
 #define DECODING 1
 #define TRY_AGAIN 2
 #define NEXT_PICTURE 3
+
+/* A thumbnail: the row being read, its first byte's offset and the scale's shift. */
+static u32 thumb_row, thumb_base, thumb_shift;
+
+/* Opens the album's thumbnail's .ithmb file as the song and starts reading it. DECODING, TRY_AGAIN, or NEXT_TRACK to
+ * fall back on the embedded covers. */
+COLD static int start_thumb(const struct album *a)
+{
+    char path[48];
+    say("album-art: %s: a thumbnail, F%u_%u.ithmb at %u", album_name, a->thumb_format, a->thumb_file, a->thumb_at);
+    format(path, sizeof path, ARTWORK_FOLDER "\\F%u_%u.ithmb", a->thumb_format, a->thumb_file);
+    song_fd = open_file(path, READ);
+    if (song_fd < 0) {
+        if (++open_tries < OPEN_TRIES)
+            return TRY_AGAIN;
+        say("album-art: %s: could not open %s, error %u; trying its songs' covers", album_name, path, (u32)-song_fd);
+        return NEXT_TRACK;
+    }
+    int size = apple_seek(song_fd, 0, FROM_END);
+    u32 need = a->thumb_at + (u32)a->thumb_stride * a->thumb_h;
+    if (size < 0 || (u32)size < need || need < a->thumb_at) {
+        say("album-art: %s: %s is shorter than its thumbnail; trying its songs' covers", album_name, path);
+        close_song();
+        return NEXT_TRACK;
+    }
+    window_use(song_fd);
+    jpeg_width = a->thumb_w;
+    jpeg_height = a->thumb_h;
+    u32 side = jpeg_width < jpeg_height ? jpeg_width : jpeg_height;
+    for (thumb_shift = 0; (side >> thumb_shift) > 16 * SIDE; thumb_shift++)
+        ;
+    if (sums_start(thumb_shift)) {
+        close_song();
+        return NEXT_TRACK;
+    }
+    thumb_row = 0;
+    thumb_base = a->thumb_at;
+    decoding_thumb = 1;
+    return DECODING;
+}
+
+/* Rows of RGB565 little-endian pixels into the sums, as png.c adds them, until the counter passes `until`. */
+COLD static int thumb_step(u32 until)
+{
+    const struct album *a = &albums[current];
+    while (thumb_row < jpeg_height) {
+        if (sums_row(thumb_row >> thumb_shift)) {
+            u32 carry = 0, row = thumb_base + thumb_row * a->thumb_stride;
+            for (u32 x0 = 0; x0 < jpeg_width; x0 += 128) {
+                u32 n = jpeg_width - x0 < 128 ? jpeg_width - x0 : 128;
+                const u8 *p = window_get(row + 2 * x0, 2 * n);
+                if (!p)
+                    return JPEG_BROKEN;
+                for (u32 i = 0; i < n; i++) {
+                    u32 v = p[2 * i] | p[2 * i + 1] << 8, r = v >> 11, g = v >> 5 & 63, b = v & 31;
+                    r = r << 3 | r >> 2;
+                    g = g << 2 | g >> 4;
+                    b = b << 3 | b >> 2;
+                    carry += (54 * r + 183 * g + 19 * b + 128) >> 8;
+                    u32 add = carry >> (2 * thumb_shift);
+                    carry -= add << (2 * thumb_shift);
+                    sums_add((x0 + i) >> thumb_shift, add);
+                }
+            }
+        }
+        thumb_row++;
+        if ((i32)(until - NOW_US()) <= 0)
+            break;
+    }
+    return thumb_row < jpeg_height ? JPEG_MORE : JPEG_DONE;
+}
 
 /* Opens the album's track if it is not open, and starts decoding its picture picture_n. TRY_AGAIN at the next event
  * when the song would not open. */
@@ -727,7 +835,8 @@ COLD static void album_done(u32 result)
     if (result == ART) {
         a->picture = (u8)added++;
         say("album-art: %s: %u x %u %s at 1/%u in %u ms of work, %u ms in all", album_name, jpeg_width,
-            jpeg_height, decoding_png ? "PNG" : "JPEG", jpeg_scale, udiv(album_work, 1000), udiv(now - album_start, 1000));
+            jpeg_height, decoding_thumb ? "thumbnail" : decoding_png ? "PNG" : "JPEG", jpeg_scale,
+            udiv(album_work, 1000), udiv(now - album_start, 1000));
     } else if (result == NOTHING) {
         without_art++;
         say("album-art: %s: no picture", album_name);
@@ -758,6 +867,8 @@ COLD static void start_album(void)
     album_begun = 1;
     track_at = a->first;
     picture_n = 0;
+    /* iOpenPod's thumbnail first: it holds the person's edits, where a file's cover can be stale (ticket 0157). */
+    try_thumb = a->thumb_p != NO_TRACK;
     album_start = slice_mark = NOW_US();
     album_work = 0;
     status("Album %u of %u", found_before + current + 1, found_before + nalbums);
@@ -793,10 +904,10 @@ COLD static void make_some(u32 until)
 {
     while ((i32)(until - NOW_US()) > 0 && !stop_asked) {
         if (decoding) {
-            int r = decoding_png ? png_step(until) : jpeg_step(until);
+            int r = decoding_thumb ? thumb_step(until) : decoding_png ? png_step(until) : jpeg_step(until);
             if (r == JPEG_MORE)
                 return;
-            stop_decoding();
+            int thumb = decoding_thumb;
             if (r == JPEG_DONE) {
                 jpeg_picture(window);
                 window_use(-1);
@@ -806,9 +917,19 @@ COLD static void make_some(u32 until)
                     album_done(ART);
                     continue;
                 }
+                stop_decoding();
                 skip_reason = "the picture could not be written";
                 saw_skip = 1;
-                next_song();
+                if (thumb)
+                    close_song();
+                else
+                    next_song();
+                continue;
+            }
+            stop_decoding();
+            if (thumb) {
+                say("album-art: %s: its thumbnail would not read; trying its songs' covers", album_name);
+                close_song();
                 continue;
             }
             skip_reason = decoding_png ? "a broken PNG" : "a broken JPEG";
@@ -823,6 +944,16 @@ COLD static void make_some(u32 until)
         struct album *a = &albums[current];
         if (!album_begun)
             start_album();
+        if (try_thumb) {
+            int r = start_thumb(a);
+            if (r == TRY_AGAIN)
+                return;
+            open_tries = 0;
+            try_thumb = 0;
+            if (r == DECODING)
+                decoding = 1;
+            continue;
+        }
         if (track_at != NO_TRACK && album_work + (NOW_US() - slice_mark) < ALBUM_BUDGET_US) {
             int r = start_picture();
             if (r == TRY_AGAIN)
@@ -851,6 +982,8 @@ COLD static void give_up(const char *sentence)
     problem = sentence;
     finish();
 }
+
+static int read_artwork(u32 until);
 
 COLD static void look_some(u32 until)
 {
@@ -891,6 +1024,14 @@ COLD static void look_some(u32 until)
         finish();
         return;
     }
+    int art = read_artwork(until);
+    if (art < 0) {
+        give_up("Could not read the thumbnails. Try again later.");
+        return;
+    }
+    if (!art)
+        return;
+    window_use(db_fd);
     if (pool_used == POOL)
         rb->log("album-art: more tracks than a batch holds; their albums try the first");
     scratch_fd = open_file(SCRATCH_PATH, WRITE);
@@ -905,10 +1046,164 @@ COLD static void look_some(u32 until)
     status("Album %u of %u", found_before + 1, found_before + nalbums);
 }
 
+/* ---- iOpenPod's thumbnails ---------------------------------------------------------------------------------- */
+
+
+/* An mhni's .ithmb file name, ":F1060_1.ithmb" in UTF-16 or bytes: its format and file numbers, or -1. */
+COLD static int ithmb_name(u32 mhod, u32 *format, u32 *file)
+{
+    const u8 *m = window_get(mhod, 0x24);
+    if (!m || le32(m) != TAG('m', 'h', 'o', 'd') || le16(m + 12) != 3)
+        return -1;
+    u32 bytes = le32(m + 0x18), wide = m[0x1c] == 2, step = wide ? 2 : 1, n = 0, value = 0;
+    u32 numbers[2];
+    const u8 *t = bytes <= 64 ? window_get(mhod + 0x24, bytes) : 0;
+    if (!t)
+        return -1;
+    /* ":F", digits, "_", digits, ".ithmb". */
+    u32 i = 0;
+    if (bytes < 4 * step || t[0] != ':' || t[step] != 'F')
+        return -1;
+    for (i = 2 * step; i < bytes && n < 2; i += step) {
+        u32 c = t[i];
+        if (c >= '0' && c <= '9' && value < 100000) {
+            value = value * 10 + c - '0';
+        } else if ((c == '_' && n == 0) || (c == '.' && n == 1)) {
+            numbers[n++] = value;
+            value = 0;
+        } else {
+            return -1;
+        }
+    }
+    if (n != 2 || numbers[1] > 255)
+        return -1;
+    *format = numbers[0];
+    *file = numbers[1];
+    return 0;
+}
+
+/* One mhii: each pooled track it belongs to whose album has no earlier track's thumbnail takes its best picture,
+ * F1060 or else the largest that is RGB565 by its size. Its length, or 0 when it is not an mhii. */
+COLD static u32 read_mhii(u32 at)
+{
+    const u8 *m = window_get(at, 0x1c);
+    if (!m || le32(m) != TAG('m', 'h', 'i', 'i') || le32(m + 8) < le32(m + 4) || le32(m + 8) < 0x1c)
+        return 0;
+    u32 head = le32(m + 4), total = le32(m + 8), end = at + total, image = le32(m + 0x10), dbid = le32(m + 0x14);
+    u32 wanted = 0;
+    for (u32 p = 0; p < pool_used; p++) {
+        u32 by_image = pool_by_image[p >> 5] >> (p & 31) & 1;
+        if (pool_link[p] == (by_image ? image : dbid) && pool_link[p] && p < albums[pool_album[p]].thumb_p)
+            wanted = 1;
+    }
+    if (!wanted)
+        return total;
+    u32 best_format = 0, best_file = 0, best_at = 0, best_w = 0, best_h = 0, best_stride = 0;
+    for (u32 c = at + head; c + 0x18 <= end;) {
+        const u8 *o = window_get(c, 0x18);
+        if (!o || le32(o) != TAG('m', 'h', 'o', 'd') || le32(o + 8) < 0x18 || c + le32(o + 8) > end)
+            break;
+        u32 next = c + le32(o + 8);
+        if (le16(o + 12) == 2) {
+            u32 ni = c + le32(o + 4);
+            const u8 *n = window_get(ni, 0x24);
+            if (n && le32(n) == TAG('m', 'h', 'n', 'i')) {
+                u32 format = le32(n + 0x10), offset = le32(n + 0x14), size = le32(n + 0x18), h = le16(n + 0x20),
+                    w = le16(n + 0x22), file, fmt;
+                u32 stride = h ? udiv(size, h) : 0;
+                int fits = w && h && w <= 2048 && h <= 2048 && stride * h == size && stride >= 2 * w &&
+                           stride <= 2 * w + 64;
+                if (fits && !ithmb_name(ni + le32(n + 4), &fmt, &file) && fmt == format &&
+                    (best_format != 1060 && (format == 1060 || w * h > best_w * best_h))) {
+                    best_format = format;
+                    best_file = file;
+                    best_at = offset;
+                    best_w = w;
+                    best_h = h;
+                    best_stride = stride;
+                }
+            }
+        }
+        c = next;
+    }
+    if (!best_format)
+        return total;
+    for (u32 p = 0; p < pool_used; p++) {
+        u32 by_image = pool_by_image[p >> 5] >> (p & 31) & 1;
+        struct album *a = &albums[pool_album[p]];
+        if (pool_link[p] == (by_image ? image : dbid) && pool_link[p] && p < a->thumb_p) {
+            a->thumb_p = (u16)p;
+            a->thumb_format = (u16)best_format;
+            a->thumb_file = (u8)best_file;
+            a->thumb_at = best_at;
+            a->thumb_w = (u16)best_w;
+            a->thumb_h = (u16)best_h;
+            a->thumb_stride = (u16)best_stride;
+        }
+    }
+    return total;
+}
+
+/* Reads ArtworkDB's images for the batch's tracks until the counter passes `until`: 1 when it is read, or there is
+ * none, 0 for more, -1 when it is there and would not open. */
+COLD static int read_artwork(u32 until)
+{
+    if (art_read)
+        return 1;
+    if (art_fd < 0) {
+        art_fd = open_file(ARTWORK_DB, READ);
+        if (art_fd < 0) {
+            if (file_listed(ARTWORK_FOLDER, "ArtworkDB") <= 0) {
+                art_read = 1;
+                return 1;
+            }
+            return ++art_tries < OPEN_TRIES ? 0 : -1;
+        }
+        /* mhfd, then its mhsd sections; type 1, the images, holds an mhli whose +8 counts the mhii after it. */
+        window_use(art_fd);
+        const u8 *h = window_get(0, 12);
+        u32 at = h && le32(h) == TAG('m', 'h', 'f', 'd') ? le32(h + 4) : 0, end = h ? le32(h + 8) : 0;
+        art_left = 0;
+        while (at && at + 16 <= end) {
+            const u8 *d = window_get(at, 16);
+            if (!d || le32(d) != TAG('m', 'h', 's', 'd') || le32(d + 8) < le32(d + 4))
+                break;
+            if (le16(d + 12) == 1) {
+                u32 list = at + le32(d + 4);
+                const u8 *l = window_get(list, 12);
+                if (l && le32(l) == TAG('m', 'h', 'l', 'i')) {
+                    art_at = list + le32(l + 4);
+                    art_left = le32(l + 8);
+                }
+                break;
+            }
+            at += le32(d + 8);
+        }
+    }
+    window_use(art_fd);
+    while (art_left && (i32)(until - NOW_US()) > 0 && !stop_asked) {
+        u32 total = read_mhii(art_at);
+        if (!total) {
+            rb->log("album-art: ArtworkDB ends inside an image; read no further");
+            art_left = 0;
+            break;
+        }
+        art_at += total;
+        art_left--;
+    }
+    if (art_left)
+        return 0;
+    apple_close(art_fd);
+    art_fd = -1;
+    window_use(db_fd);
+    art_read = 1;
+    return 1;
+}
+
 /* A batch's looking from the iTunesDB's first track, with covers.bin as the last batch left it. */
 COLD static void begin_batch(void)
 {
-    nalbums = more_left = pool_used = added = current = 0;
+    nalbums = more_left = pool_used = added = current = art_read = art_tries = 0;
     have_last = album_begun = 0;
     state = LOOKING;
     window_use(db_fd);
@@ -1128,7 +1423,9 @@ COLD static void finish(void)
     }
     if (db_fd >= 0)
         apple_close(db_fd);
-    db_fd = -1;
+    if (art_fd >= 0)
+        apple_close(art_fd);
+    db_fd = art_fd = -1;
     covers_changed();
     state = DONE;
     u32 now = NOW_US();
@@ -1436,7 +1733,7 @@ COLD static void begin(void)
         covers_open();
     covers_tries = 1;
     problem = 0;
-    found_before = added_before = nskipped_keys = installer_reads = pool_used = current = 0;
+    found_before = added_before = nskipped_keys = installer_reads = pool_used = current = art_read = art_tries = 0;
     nalbums = more_left = added = without_art = skipped = 0;
     have_last = 0;
     decoding = 0;
@@ -1517,7 +1814,9 @@ static void stop_for_unmount(void)
         apple_close(scratch_fd);
     if (db_fd >= 0)
         apple_close(db_fd);
-    out_fd = scratch_fd = db_fd = -1;
+    if (art_fd >= 0)
+        apple_close(art_fd);
+    out_fd = scratch_fd = db_fd = art_fd = -1;
     if (making) {
         /* The last file it touches before the unmount, which volume_gone would refuse. */
         int f = apple_open(apple_current_volume(), SCRATCH_PATH, WRITE);

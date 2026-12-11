@@ -12,6 +12,9 @@ made here from generated pixels by pictures.py, so nothing here holds Apple's by
 - Finding every cover, ticket 0156: every picture in a file tried, front cover first; every song of an album, within
   a time; long descriptions; skipped albums remembered so later ones get their turn; albums counted, not pictures;
   PNGs of 1, 2 and 4 bits.
+- iOpenPod's thumbnails, ticket 0157: an album takes its songs' F1060 thumbnail first and its embedded covers only
+  when none of its songs has one, by the database ID or the mhit's image ID, with an ArtworkDB laid out as iOpenPod
+  writes it.
 - Keeping the art, ticket 0154: whole runs of Update Album Art over a volume in memory, with an open of covers.bin
   that fails, a covers.bin of a newer version, a covers.new left over, and disk mode unmounting during the write.
 
@@ -146,23 +149,34 @@ def song_path(n):
     return f":iPod_Control:Music:F00:S{n:03}.mp3"
 
 
-def make_volume(name, albums, covers=None, extra=None):
+def make_volume(name, albums, covers=None, extra=None, thumbnails=None, by_image=False):
     """A folder laid out as the player's volume: albums maps each album's name to its songs' files, made by
-    pictures.py; covers is a covers.bin's bytes; extra maps volume paths to bytes."""
+    pictures.py; covers is a covers.bin's bytes; extra maps volume paths to bytes. thumbnails maps an album's name to
+    a picture for each of its songs, or None, which iOpenPod's ArtworkDB and F1060_1.ithmb hold; by_image links them
+    by the image ID at the mhit's +0x160, in a longer mhit, rather than by its database ID."""
     root = WORK / "volumes" / name
     shutil.rmtree(root, ignore_errors=True)
-    tracks, n = [], 0
+    tracks, images, ithmb, n = [], [], b"", 0
     for album, songs in albums.items():
-        for data in songs:
+        for k, data in enumerate(songs):
             n += 1
             path = song_path(n)
             f = root / path.lstrip(":").replace(":", "/")
             f.parent.mkdir(parents=True, exist_ok=True)
             f.write_bytes(data)
-            tracks.append((path, album, ARTIST, 0x1000 + n))
+            thumb = (thumbnails or {}).get(album, [None] * len(songs))[k]
+            image_id = 100 + n if thumb is not None else 0
+            tracks.append((path, album, ARTIST, 0x1000 + n) + ((image_id,) if by_image else ()))
+            if thumb is not None:
+                images.append((image_id, 0 if by_image else 0x1000 + n, [(1060, 1, len(ithmb), 320, 320, 640)]))
+                ithmb += P.rgb565(thumb)
     db = root / "iPod_Control/iTunes/iTunesDB"
     db.parent.mkdir(parents=True, exist_ok=True)
-    db.write_bytes(P.itunesdb(tracks))
+    db.write_bytes(P.itunesdb(tracks, mhit_bytes=0x184 if by_image else 0x148))
+    if images:
+        (root / "iPod_Control/Artwork").mkdir(parents=True, exist_ok=True)
+        (root / "iPod_Control/Artwork/ArtworkDB").write_bytes(P.artworkdb(images))
+        (root / "iPod_Control/Artwork/F1060_1.ithmb").write_bytes(ithmb)
     (root / "RainbOS/art").mkdir(parents=True, exist_ok=True)
     if covers is not None:
         (root / "RainbOS/art/covers.bin").write_bytes(covers)
@@ -488,6 +502,81 @@ class FindingEveryCover(unittest.TestCase):
                     ours, expected = P.block_means(greys), P.expected_means(want)
                     diffs = [abs(a - b) for a, b in zip(ours, expected)]
                     self.assertLessEqual(sum(diffs) / len(diffs), MEAN_TOLERANCE)
+
+
+def stripes(n, side=320):
+    """A thumbnail whose album is told by the height of its black band, as the iOpenPod checks draw them."""
+    return [[0 if y < side * (n + 1) // 6 else 255 for x in range(side)] for y in range(side)]
+
+
+class IOpenPodThumbnails(unittest.TestCase):
+    """Ticket 0157: songs synced by iOpenPod get their art from its thumbnails first."""
+
+    def art(self, after, album):
+        return P.read_covers((after / "RainbOS/art/covers.bin").read_bytes()).get(P.key(album, ARTIST), "missing")
+
+    def assert_like(self, picture, source):
+        self.assertIsInstance(picture, bytes)
+        ours, want = P.block_means(P.shades_to_greys(picture)), P.expected_means(source)
+        diffs = [abs(a - b) for a, b in zip(ours, want)]
+        self.assertLessEqual(sum(diffs) / len(diffs), MEAN_TOLERANCE)
+        self.assertLessEqual(max(diffs), MAX_TOLERANCE)
+
+    def library(self, name, **options):
+        stale = P.id3([("APIC", P.apic(P.png(stripes(4, 64), colour="grey")))])
+        albums = {"Stripped": [PLAIN_SONG, PLAIN_SONG], "Edited": [stale, stale],
+                  "Second Song": [PLAIN_SONG, PLAIN_SONG], "Apple Synced": [cover_song((0, 0, 0))],
+                  "No Art": [PLAIN_SONG]}
+        thumbnails = {"Stripped": [stripes(0), stripes(0)], "Edited": [stripes(1), stripes(1)],
+                      "Second Song": [None, stripes(2)]}
+        return run_update(make_volume(name, albums, thumbnails=thumbnails, **options))
+
+    def check(self, after):
+        self.assert_like(self.art(after, "Stripped"), stripes(0))
+        self.assert_like(self.art(after, "Edited"), stripes(1))
+        self.assert_like(self.art(after, "Second Song"), stripes(2))
+        self.assert_like(self.art(after, "Apple Synced"), P.flat(8, 8, 0))
+        self.assertIsNone(self.art(after, "No Art"))
+
+    def test_thumbnails_come_first_and_embedded_covers_only_for_albums_without_one(self):
+        printed, after = self.library("thumbnails")
+        self.check(after)
+        self.assertIn("album-art: Edited: 320 x 320 thumbnail at 1/1", printed)
+        self.assertEqual(said(printed), ["5 new albums. Added art for 4. 1 has no art."])
+
+    def test_the_mhit_s_image_id_links_a_track_to_its_thumbnail(self):
+        printed, after = self.library("by-image", by_image=True)
+        self.check(after)
+
+    def test_a_thumbnail_that_will_not_read_falls_back_on_the_embedded_cover(self):
+        volume = make_volume("short-ithmb", {"Edited": [cover_song((0, 0, 0))]},
+                             thumbnails={"Edited": [stripes(1)]})
+        ithmb = volume / "iPod_Control/Artwork/F1060_1.ithmb"
+        ithmb.write_bytes(ithmb.read_bytes()[:1000])
+        printed, after = run_update(volume)
+        self.assertIn("is shorter than its thumbnail; trying its songs' covers", printed)
+        self.assert_like(self.art(after, "Edited"), P.flat(8, 8, 0))
+
+    def test_an_mhii_for_another_track_or_a_layout_that_is_not_rgb565_is_left_alone(self):
+        volume = make_volume("others", {"Mine": [cover_song((0, 0, 0))]})
+        art = volume / "iPod_Control/Artwork"
+        art.mkdir(parents=True)
+        # Another track's thumbnail, then this one's in a layout whose size is not RGB565's.
+        (art / "ArtworkDB").write_bytes(P.artworkdb([(100, 0x9999, [(1060, 1, 0, 320, 320, 640)]),
+                                                     (101, 0x1001, [(1060, 1, 204800, 320, 320, 320)])]))
+        (art / "F1060_1.ithmb").write_bytes(P.rgb565(stripes(0)) * 2)
+        printed, after = run_update(volume)
+        self.assert_like(self.art(after, "Mine"), P.flat(8, 8, 0))
+
+    def test_another_layout_is_read_when_there_is_no_f1060(self):
+        volume = make_volume("f1017", {"Small": [PLAIN_SONG]})
+        art = volume / "iPod_Control/Artwork"
+        art.mkdir(parents=True)
+        small = [[0 if y < 60 else 255 for x in range(140)] for y in range(140)]
+        (art / "ArtworkDB").write_bytes(P.artworkdb([(100, 0x1001, [(1017, 1, 0, 140, 140, 280 + 8)])]))
+        (art / "F1017_1.ithmb").write_bytes(P.rgb565(small, stride=288))
+        printed, after = run_update(volume)
+        self.assert_like(self.art(after, "Small"), small)
 
 
 if __name__ == "__main__":

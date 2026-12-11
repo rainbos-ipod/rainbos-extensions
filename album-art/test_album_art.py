@@ -41,6 +41,7 @@ Needs what core/test_e2e.py needs, found the same way by core/paths.py, and a re
 with the covers command. Everything it writes goes under build/album-art.
 """
 
+import os
 import re
 import shutil
 import struct
@@ -91,11 +92,12 @@ def u32(b, at):
 
 
 def children(db, at, end):
-    """The chunks from `at` to `end`: each a tag, header length at +4 and total length at +8, except mhlt and mhlp,
-    which are headers only and whose children follow them."""
+    """The chunks from `at` to `end`: each a tag, header length at +4 and total length at +8, except the lists, mhlt,
+    mhlp, mhla and mhli, which are headers only, their +8 a count, and whose children follow them. iOpenPod's
+    databases hold the album list, mhla, and the artist list, mhli."""
     while at < end:
         tag, header = db[at:at + 4], u32(db, at + 4)
-        total = header if tag in (b"mhlt", b"mhlp") else u32(db, at + 8)
+        total = header if tag in (b"mhlt", b"mhlp", b"mhla", b"mhli") else u32(db, at + 8)
         yield tag, at, header, total
         at += total
 
@@ -750,6 +752,26 @@ class UpdateAlbumArtInEmulator(unittest.TestCase):
 
 # ---- The audit's cases, tickets 0153 to 0157 -------------------------------------------------------------------------
 
+def firmware_area(work):
+    """Builds the core, Album Art and Hold Menu into `work`, and the firmware area with the core."""
+    run(sys.executable, CORE / "build.py", "--stock", STOCK, "--out", work / "core")
+    for extension in (HERE, HERE.parent / "hold-menu"):
+        run(sys.executable, CORE / "build_ext.py", "--stock", STOCK, "--out", work, extension)
+    stock_area = work / "stock-area.bin"
+    stock_area.write_bytes(STOCK.read_bytes().ljust(AREA_BYTES, b"\0"))
+    base = work / "base.bin"
+    for p in (base, base.with_name(base.name + ".json")):
+        p.unlink(missing_ok=True)
+    run(INSTALLER, "backup", "--file", stock_area, "--out", base)
+    area = work / "area.bin"
+    run(INSTALLER, "build", "--stock", STOCK, "--base", base, "--patch", work / "core/rainbos-core.json", "--out",
+        area)
+    return area
+
+
+def library_of(path):
+    return library(Path(path).read_bytes())
+
 sys.path.insert(0, str(HERE))
 import pictures as P  # noqa: E402
 
@@ -797,10 +819,16 @@ def retarget(db, album):
 
 class Songs:
     """A case whose album's songs are these files, in order, rather than testlib's songs with a cover; with joins,
-    its songs take that case's album's name and so join it, after its own songs."""
+    its songs take that case's album's name and so join it, after its own songs; with thumbnails, a picture or None
+    for each song, which an ArtworkDB laid out as iOpenPod writes it holds for the song, linked by its database ID."""
 
-    def __init__(self, *files, joins=None):
-        self.files, self.joins = files, joins
+    def __init__(self, *files, joins=None, thumbnails=None):
+        self.files, self.joins, self.thumbnails = files, joins, thumbnails
+
+
+def band(n, side=320):
+    """A thumbnail whose album is told by the height of its black band: band n + 1 of 6."""
+    return [[0 if y < side * (n + 1) // 6 else 255 for x in range(side)] for y in range(side)]
 
 
 def rename_album(db, old, new):
@@ -831,6 +859,7 @@ PLAIN_SONG = P.id3([("TIT2", P.text_frame("no picture"))])
 COVER_SONG = P.id3([("APIC", P.apic(GOOD_PNG, mime="image/png"))])
 BROKEN_FRONT = P.id3([("APIC", P.apic(P.jpeg(GRADIENT)[:1500])), ("APIC", P.apic(GOOD_PNG, kind=0, mime="image/png"))])
 LONG_DESCRIPTION = P.id3([("APIC", P.apic(GOOD_PNG, mime="image/png", description="A long description " * 20))])
+STALE_SONG = P.id3([("APIC", P.apic(P.png(band(4, 64), colour="grey"), mime="image/png"))])
 V24_PLAIN = P.id3([("TIT2", P.text_frame("Late")), ("APIC", P.apic(P.png(GRADIENT), mime="image/png"))], version=4,
                   plain_sizes=True, padding=256)
 CASE_PICTURES = {
@@ -846,6 +875,9 @@ CASE_PICTURES = {
     "long description": Songs(LONG_DESCRIPTION, LONG_DESCRIPTION),
     "fourth song": Songs(PLAIN_SONG, PLAIN_SONG),
     "fourth song, 3 and 4": Songs(PLAIN_SONG, COVER_SONG, joins="fourth song"),
+    "thumbnails, files stripped": Songs(PLAIN_SONG, PLAIN_SONG, thumbnails=[band(0), band(0)]),
+    "thumbnail over a stale cover": Songs(STALE_SONG, STALE_SONG, thumbnails=[band(1), band(1)]),
+    "thumbnail on the second song": Songs(PLAIN_SONG, PLAIN_SONG, thumbnails=[None, band(2)]),
 }
 # Hold Menu goes to the main menu, Settings highlighted, without Menu's handler, which would stop the run; then
 # Settings and Update Album Art again. While the run's slices hold the event loop the wheel's positions arrive
@@ -869,18 +901,7 @@ class AuditCasesInEmulator(unittest.TestCase):
                 raise unittest.SkipTest(f"{p} is missing; see core/test_e2e.py")
         W = CASES_WORK
         W.mkdir(parents=True, exist_ok=True)
-        run(sys.executable, CORE / "build.py", "--stock", STOCK, "--out", W / "core")
-        for extension in (HERE, HERE.parent / "hold-menu"):
-            run(sys.executable, CORE / "build_ext.py", "--stock", STOCK, "--out", W, extension)
-        stock_area = W / "stock-area.bin"
-        stock_area.write_bytes(STOCK.read_bytes().ljust(AREA_BYTES, b"\0"))
-        base = W / "base.bin"
-        for p in (base, base.with_name(base.name + ".json")):
-            p.unlink(missing_ok=True)
-        run(INSTALLER, "backup", "--file", stock_area, "--out", base)
-        area = W / "area.bin"
-        run(INSTALLER, "build", "--stock", STOCK, "--base", base, "--patch", W / "core/rainbos-core.json", "--out",
-            area)
+        area = firmware_area(W)
         library_args = ("--tracks", 30, "--audio")
         run(TESTLIB, *library_args, "--out", W / "library.img")
         volume = W / "volume"
@@ -909,8 +930,15 @@ class AuditCasesInEmulator(unittest.TestCase):
                "--add", f"RainbOS/art/covers.bin={covers_bin}", "--add", f"RainbOS/art/covers.new={stale}")
         run(TESTLIB, *late, *ext, "--out", W / "disk.img", "--db", W / "iTunesDB")
         # The albums whose songs are files made here: the database points at them, beside testlib's.
-        db, added = (W / "iTunesDB").read_bytes(), []
+        db, added, images, ithmb = (W / "iTunesDB").read_bytes(), [], [], b""
         for album, made in songs.items():
+            if made.thumbnails:
+                mhits = [a for a, name, _ in tracks_of(db) if name == album]
+                for mhit, thumb in zip(mhits, made.thumbnails):
+                    if thumb is not None:
+                        dbid = struct.unpack_from("<Q", db, mhit + 0x70)[0]
+                        images.append((100 + len(images), dbid, [(1060, 1, len(ithmb), 320, 320, 640)]))
+                        ithmb += P.rgb565(thumb)
             db, paths = retarget(db, album)
             assert len(paths) == len(made.files), (album, paths)
             if made.joins:
@@ -919,6 +947,11 @@ class AuditCasesInEmulator(unittest.TestCase):
                 f = W / f"song-{len(added)}.bin"
                 f.write_bytes(data)
                 added += ["--add", f"{path}={f}"]
+        if images:
+            (W / "ArtworkDB").write_bytes(P.artworkdb(images))
+            (W / "F1060_1.ithmb").write_bytes(ithmb)
+            added += ["--add", f"iPod_Control/Artwork/ArtworkDB={W / 'ArtworkDB'}",
+                      "--add", f"iPod_Control/Artwork/F1060_1.ithmb={W / 'F1060_1.ithmb'}"]
         if added:
             (W / "iTunesDB").write_bytes(db)
             run(TESTLIB, *late, *ext, *added, "--itunesdb", W / "iTunesDB", "--out", W / "disk.img")
@@ -1016,10 +1049,80 @@ class AuditCasesInEmulator(unittest.TestCase):
         # The JPEG cut off is the one it could not read, which the installer cannot read either.
         self.assertIn(f"album-art: the screen says: {n} new albums. Added art for {n - 1}. Could not read 1.", self.load)
 
+    def test_iopenpod_s_thumbnails_come_first_and_embedded_covers_only_without_one(self):
+        self.assert_like("thumbnails, files stripped", band(0))
+        self.assert_like("thumbnail over a stale cover", band(1))
+        self.assert_like("thumbnail on the second song", band(2))
+        n = self.names.index("thumbnail over a stale cover") + 1
+        self.assertIn(f"album-art: Late Cover {n}: 320 x 320 thumbnail at 1/1", self.load)
+        # Every other album, as Apple syncs them, has no thumbnail and keeps its embedded cover.
+        self.assert_like("v2.4 plain sizes", GRADIENT)
+
     def test_a_picture_one_pixel_square_makes_art_of_its_colour(self):
         for name in ("png 1x1", "jpeg 1x1"):
             with self.subTest(name):
                 self.assert_like(name, RED_1, ycbcr=name.startswith("jpeg"))
+
+
+# ---- A library iOpenPod wrote, ticket 0157 ---------------------------------------------------------------------------
+
+IOPENPOD_WORK = WORK / "iopenpod"
+
+
+class IOpenPodLibraryInEmulator(unittest.TestCase):
+    """Update Album Art on a library iOpenPod's own library API wrote for a 4G mono, by iopenpod_library.py: four
+    albums whose art is only in iOpenPod's F1060 thumbnails, one of them with a stale cover in its files. Needs an
+    iOpenPod checkout in IOPENPOD_SRC and a Python with its dependencies in IOPENPOD_PYTHON; skipped without them."""
+
+    @classmethod
+    def setUpClass(cls):
+        source, python = os.environ.get("IOPENPOD_SRC"), os.environ.get("IOPENPOD_PYTHON")
+        if not source or not python:
+            raise unittest.SkipTest("IOPENPOD_SRC and IOPENPOD_PYTHON name an iOpenPod checkout and its Python")
+        for p in (STOCK, EMU, INSTALLER, TESTLIB):
+            if not p.exists():
+                raise unittest.SkipTest(f"{p} is missing; see core/test_e2e.py")
+        W = IOPENPOD_WORK
+        shutil.rmtree(W, ignore_errors=True)
+        W.mkdir(parents=True)
+        area = firmware_area(W)
+        library = W / "library"
+        printed = run(python, HERE / "iopenpod_library.py", source, library)
+        cls.bands = {(a, artist): int(n) for a, artist, n in (line.split("|") for line in printed.splitlines()
+                                                                if line.count("|") == 2)}
+        cls.tracks, _ = library_of(library / "iPod_Control/iTunes/iTunesDB")
+        files = [("--add", f"{p.relative_to(library)}={p}") for p in sorted(library.rglob("*")) if p.is_file()
+                 and p.name != "iTunesDB"]
+        (W / "art-folder.txt").write_text("RainbOS/art, without covers.bin\n")
+        run(TESTLIB, "--tracks", 1, "--audio", "--itunesdb", library / "iPod_Control/iTunes/iTunesDB",
+            *[x for f in files for x in f], "--add", f"RainbOS/ext/album-art.rbx={W / 'album-art.rbx'}",
+            "--add", f"RainbOS/art/folder.txt={W / 'art-folder.txt'}", "--out", W / "disk.img")
+        (W / "update.txt").write_text(ENGLISH + TO_ITEM + "press select\nwait 15s\nscreenshot result.png\nwait 10s\n")
+        (W / "update").mkdir()
+        p = subprocess.run([str(EMU), "--firmware", str(area), "--disk", str(W / "disk.img"), "--board", "0x50013",
+                            "--quiet", "--power", "battery", "--script", str(W / "update.txt"), "--out",
+                            str(W / "update"), "--save-disk", str(W / "update.img")],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        cls.log = p.stdout
+        cat = lambda path: subprocess.run([str(TESTLIB), "cat", str(W / "update.img"), path],  # noqa: E731
+                                          capture_output=True).stdout
+        cls.load = cat("RainbOS/load.txt").decode(errors="replace")
+        cls.after = cat("RainbOS/art/covers.bin")
+
+    def test_every_song_s_album_gets_its_thumbnail_s_art(self):
+        self.assertIn("end of script", self.log)
+        art = picture_shades(self.after)
+        self.assertEqual(len(self.tracks), 12)
+        for album, artist in self.tracks.values():
+            with self.subTest(album):
+                picture = art.get(key(album, artist))
+                self.assertIsInstance(picture, bytes, self.load)
+                ours = P.block_means(P.shades_to_greys(picture))
+                want = P.expected_means(band(self.bands[(album, artist)]))
+                diffs = [abs(a - b) for a, b in zip(ours, want)]
+                self.assertLessEqual(sum(diffs) / len(diffs), MEAN_TOLERANCE)
+                self.assertLessEqual(max(diffs), MAX_TOLERANCE)
+        self.assertIn("album-art: the screen says: 4 new albums. Added art for 4.", self.load)
 
 
 if __name__ == "__main__":

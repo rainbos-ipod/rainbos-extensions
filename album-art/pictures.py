@@ -376,15 +376,17 @@ def _mhod(kind, text):
 
 def itunesdb(tracks, mhit_bytes=0x148):
     """A small iTunesDB as the player reads it: an mhsd of type 1 holding an mhlt of mhits, each (path, album,
-    artist, dbid), path as the database writes it, ":iPod_Control:Music:F00:A.mp3". The mhit's ID at +0x10 counts
-    from 1 and its database ID, a u64, is at +0x70."""
+    artist, dbid) and optionally an image ID, path as the database writes it, ":iPod_Control:Music:F00:A.mp3". The
+    mhit's ID at +0x10 counts from 1, its database ID, a u64, is at +0x70, and an image ID at +0x160."""
     mhits = b""
-    for n, (path, album, artist, dbid) in enumerate(tracks):
+    for n, (path, album, artist, dbid, *image_id) in enumerate(tracks):
         mhods = _mhod(2, path) + _mhod(3, album) + (_mhod(4, artist) if artist else b"")
         head = bytearray(mhit_bytes)
         head[0:4] = b"mhit"
         struct.pack_into("<IIII", head, 4, mhit_bytes, mhit_bytes + len(mhods), 3 if artist else 2, n + 1)
         struct.pack_into("<Q", head, 0x70, dbid)
+        if image_id:
+            struct.pack_into("<I", head, 0x160, image_id[0])
         mhits += bytes(head) + mhods
     mhlt = b"mhlt" + struct.pack("<II", 0x5c, len(tracks)) + bytes(0x5c - 12)
     body = mhlt + mhits
@@ -417,3 +419,62 @@ def read_covers(data):
         k, index = struct.unpack_from("<QI", data, entries + 12 * i)
         out[k] = None if index == 0xffffffff else data[pictures_at + 576 * index:pictures_at + 576 * (index + 1)]
     return out
+
+
+# ---- iOpenPod's thumbnails -------------------------------------------------------------------------------------------
+
+def rgb565(picture, stride=None):
+    """A picture as RGB565 little-endian rows of `stride` bytes, as an .ithmb holds a thumbnail."""
+    out = bytearray()
+    for row in picture:
+        line = bytearray()
+        for p in row:
+            r, g, b = (p, p, p) if isinstance(p, int) else p[:3]
+            line += struct.pack("<H", (r >> 3) << 11 | (g >> 2) << 5 | b >> 3)
+        out += line.ljust(stride or len(line), b"\0")
+    return bytes(out)
+
+
+def _chunk_ad(tag, head_bytes, fields, children=b"", total=None):
+    head = bytearray(head_bytes)
+    head[0:4] = tag
+    for at, fmt, value in fields:
+        struct.pack_into(fmt, head, at, value)
+    body = bytes(head) + children
+    struct.pack_into("<I", head, 4, head_bytes)
+    struct.pack_into("<I", head, 8, len(body) if total is None else total)
+    return bytes(head) + children
+
+
+def _string_mhod(kind, text):
+    units = text.encode("utf-16-le")
+    head = bytearray(0x18)
+    head[0:4] = b"mhod"
+    struct.pack_into("<IIH", head, 4, 0x18, 0x24 + len(units), kind)
+    return bytes(head) + struct.pack("<III", len(units), 2, 0) + units
+
+
+def artworkdb(images):
+    """An ArtworkDB laid out as iOpenPod writes one for a player without native artwork (root value 2): images is a
+    list of (image_id, dbid, thumbnails), each thumbnail (format, file number, offset, width, height, row bytes).
+    Each mhii holds an mhod of type 2 for each thumbnail, its mhni naming its .ithmb in an mhod of type 3, then an
+    mhod of type 6 as iOpenPod adds."""
+    mhiis = b""
+    for image_id, dbid, thumbs in images:
+        children = b""
+        for fmt, file, offset, w, h, stride in thumbs:
+            name = _string_mhod(3, f":F{fmt}_{file}.ithmb")
+            mhni = _chunk_ad(b"mhni", 0x4c, [(0x0c, "<I", 1), (0x10, "<I", fmt), (0x14, "<I", offset),
+                                             (0x18, "<I", stride * h), (0x20, "<H", h), (0x22, "<H", w)], name)
+            children += _chunk_ad(b"mhod", 0x18, [(0x0c, "<H", 2)], mhni)
+        children += _chunk_ad(b"mhod", 0x18, [(0x0c, "<H", 6)], bytes(0x60))
+        mhiis += _chunk_ad(b"mhii", 0x98, [(0x0c, "<I", len(thumbs) + 1), (0x10, "<I", image_id),
+                                           (0x14, "<Q", dbid), (0x30, "<I", 750000)], children)
+    mhli = _chunk_ad(b"mhli", 0x5c, [], total=len(images))
+    formats = sorted({(t[0], t[5] * t[4]) for _, _, thumbs in images for t in thumbs})
+    mhifs = b"".join(_chunk_ad(b"mhif", 0x7c, [(0x10, "<I", f), (0x14, "<I", size)]) for f, size in formats)
+    sections = (_chunk_ad(b"mhsd", 0x60, [(0x0c, "<H", 1)], mhli + mhiis)
+                + _chunk_ad(b"mhsd", 0x60, [(0x0c, "<H", 2)], _chunk_ad(b"mhla", 0x5c, [], total=0))
+                + _chunk_ad(b"mhsd", 0x60, [(0x0c, "<H", 3)],
+                            _chunk_ad(b"mhlf", 0x5c, [], total=len(formats)) + mhifs))
+    return _chunk_ad(b"mhfd", 0x84, [(0x10, "<I", 2), (0x14, "<I", 3), (0x1c, "<I", 100 + len(images))], sections)

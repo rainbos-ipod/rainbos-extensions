@@ -67,6 +67,8 @@ extern const struct rainbos_api *rb;
  * (core/README.md), so whether a file in RainbOS\\art is there comes from listing the folder: 1 if it is not, 0 if
  * it is or the folder would not list. */
 int art_file_missing(const char *name);
+/* Whether a folder's listing holds a name: 1, 0, or -1 when the folder would not list. */
+int file_listed(const char *folder, const char *name);
 
 /* covers.bin as album_art.c has it open, fd -1 without it. */
 extern int covers_fd;

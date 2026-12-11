@@ -333,12 +333,12 @@ void covers_reopen(void)
     }
 }
 
-int art_file_missing(const char *name)
+int file_listed(const char *folder, const char *name)
 {
     char found[64];
-    int dir = apple_opendir(apple_current_volume(), "RainbOS\\art", 0, 0, 0), seen = 0;
+    int dir = apple_opendir(apple_current_volume(), folder, 0, 0, 0), seen = 0;
     if (dir < 0)
-        return 0;
+        return -1;
     while (apple_readdir(dir, found, sizeof found) >= 0) {
         u32 i = 0;
         while (name[i] && (found[i] | 0x20) == (name[i] | 0x20))
@@ -346,7 +346,12 @@ int art_file_missing(const char *name)
         seen |= !name[i] && !found[i];
     }
     apple_closedir(dir);
-    return !seen;
+    return seen;
+}
+
+int art_file_missing(const char *name)
+{
+    return file_listed("RainbOS\\art", name) == 0;
 }
 
 int file_print(const char *path, u32 *hi, u32 *lo)
