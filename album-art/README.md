@@ -1,5 +1,13 @@
 # Album Art
 
+Shows the playing album's cover beside the song on Now Playing. The installer makes a small grey copy of each
+album's cover ahead of time, so the iPod never opens a large picture while a song plays. For albums you sync later,
+choose Settings, then Update Album Art on the iPod, or open the installer and click Make album art again. See
+[how album art works](https://github.com/rainbos-ipod/rainbos-ipod-installer#album-art) for where covers come from
+and what to do when one is missing or wrong.
+
+## Now Playing
+
 Now Playing shows the playing album's art, 48 x 48 pixels at (4, 39), beside the title, artist and album lines,
 which move right to x 56 to 158 and are centred there. A song whose album has no art keeps Now Playing's stock
 layout. A song whose album arrived after the installer last made the art shows a placeholder in the art's place, so

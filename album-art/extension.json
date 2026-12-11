@@ -2,7 +2,7 @@
   "name": "album-art",
   "version": "1.3",
   "display_name": "Album Art",
-  "description": "Shows each album's cover beside the song on Now Playing.",
+  "description": "Shows the album's cover beside the song on Now Playing. The installer makes small grey copies of your covers ahead of time; Settings › Update Album Art adds albums synced later.",
   "where": "Now Playing",
   "menu_item": {"menu": "Settings", "after": "Contrast", "label": "Update Album Art"},
   "sources": ["album_art.c", "update.c", "jpeg.c", "png.c"],
