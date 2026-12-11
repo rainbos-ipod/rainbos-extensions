@@ -155,7 +155,8 @@ static i32 extend(u32 v, u32 s)
     return v < (1u << (s - 1)) ? (i32)v - (i32)(1u << s) + 1 : (i32)v;
 }
 
-COLD static void build(struct huff *h, const u8 *counts, const u8 *vals, u32 total)
+/* Builds a table; -1 for one with more codes of a length than fit in it. */
+COLD static int build(struct huff *h, const u8 *counts, const u8 *vals, u32 total)
 {
     u32 code = 0, k = 0;
     for (u32 i = 0; i < (1 << FAST_BITS); i++)
@@ -163,6 +164,8 @@ COLD static void build(struct huff *h, const u8 *counts, const u8 *vals, u32 tot
     for (u32 i = 0; i < total; i++)
         h->vals[i] = vals[i];
     for (u32 l = 1; l <= 16; l++) {
+        if (code + counts[l - 1] > (1u << l))
+            return -1;
         h->valoff[l] = (i32)k - (i32)code;
         for (u32 i = 0; i < counts[l - 1]; i++, k++, code++)
             if (l <= FAST_BITS)
@@ -173,6 +176,7 @@ COLD static void build(struct huff *h, const u8 *counts, const u8 *vals, u32 tot
         h->maxcode[l] = counts[l - 1] ? (i32)code - 1 : -1;
         code <<= 1;
     }
+    return 0;
 }
 
 /* The next marker after the entropy-coded data, for a scan this does not decode, or a restart. */
@@ -205,7 +209,11 @@ static int cells(i32 p, u32 *lo, u32 *hi)
 {
     if (p < 0 || (u32)p >= square)
         return 0;
-    if (square >= SIDE) {
+    if (square == 1) {
+        /* Its reciprocal, 2^32, does not fit in 32 bits. */
+        *lo = 0;
+        *hi = SIDE - 1;
+    } else if (square >= SIDE) {
         *lo = *hi = (u32)(((u64)((u32)p * SIDE) * recip) >> 32);
     } else {
         *lo = (u32)(((u64)((u32)p * SIDE + square - 1) * recip) >> 32);
@@ -223,7 +231,7 @@ int sums_start(u32 shift)
         return -1;
     off_x = ((jpeg_width - side) / 2) >> shift;
     off_y = ((jpeg_height - side) / 2) >> shift;
-    recip = udiv(0xffffffffu, square) + 1;
+    recip = square == 1 ? 0 : udiv(0xffffffffu, square) + 1;
     for (u32 i = 0; i < SIDE; i++)
         cell_count[i] = 0;
     for (u32 p = 0; p < square; p++) {
@@ -259,6 +267,13 @@ static u8 clamp(i32 v)
     return v < 0 ? 0 : v > 255 ? 255 : (u8)v;
 }
 
+/* A coefficient held within what 8-bit samples can give, +-1,024 and some, so a broken file's cannot overflow the
+ * inverse DCT. */
+static i32 coefficient(i32 v)
+{
+    return v < -4096 ? -4096 : v > 4096 ? 4096 : v;
+}
+
 /* One block of luminance at x, y in pixels at the scale: the inverse DCT, added to its cells. */
 static void add_block(u32 x0, u32 y0)
 {
@@ -277,9 +292,9 @@ static void add_block(u32 x0, u32 y0)
             }
         for (u32 y = 0; y < n; y++)
             for (u32 x = 0; x < n; x++) {
-                i32 s = 0;
+                long long s = 0;
                 for (u32 v = 0; v < n; v++)
-                    s += t[y * n + v] * tmp[v * n + x];
+                    s += (long long)t[y * n + v] * tmp[v * n + x];
                 px[y * n + x] = clamp(((s + (1 << 15)) >> 16) + 128);
             }
     }
@@ -310,11 +325,11 @@ static void block(struct component *c, int luma, u32 x, u32 y)
         broken = 1;
         return;
     }
-    c->pred += t ? extend(receive(t), t) : 0;
+    c->pred = coefficient(c->pred + (t ? extend(receive(t), t) : 0));
     if (luma) {
         for (u32 i = 0; i < n * n; i++)
             coef[i] = 0;
-        coef[0] = c->pred * q[0];
+        coef[0] = coefficient(c->pred * q[0]);
     }
     for (u32 k = 1; k < 64;) {
         u32 rs = decode(ac), r = rs >> 4, s = rs & 15;
@@ -333,7 +348,7 @@ static void block(struct component *c, int luma, u32 x, u32 y)
         if (luma) {
             u32 row = zigzag[k] >> 3, col = zigzag[k] & 7;
             if (row < n && col < n)
-                coef[row * n + col] = extend(v, s) * q[k];
+                coef[row * n + col] = coefficient(extend(v, s) * q[k]);
         }
         k++;
     }
@@ -428,6 +443,8 @@ COLD static int start_frame(void)
         return JPEG_BROKEN;
     jpeg_width = (u32)w;
     jpeg_height = (u32)h;
+    if (jpeg_width * jpeg_height > MAX_PIXELS)
+        return PICTURE_TOO_LARGE;
     ncomps = (u32)nf;
     hmax = vmax = 1;
     for (u32 i = 0; i < ncomps; i++) {
@@ -500,7 +517,8 @@ COLD static int define_huff(void)
                 return JPEG_BROKEN;
             vals[i] = (u8)v;
         }
-        build(tc >> 4 ? &ac_tables[tc & 15] : &dc_tables[tc & 15], counts, vals, (u32)total);
+        if (build(tc >> 4 ? &ac_tables[tc & 15] : &dc_tables[tc & 15], counts, vals, (u32)total))
+            return JPEG_BROKEN;
         defined |= tc >> 4 ? DEFINED_AC(tc & 15) : DEFINED_DC(tc & 15);
         len -= 17 + total;
     }

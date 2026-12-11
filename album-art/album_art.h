@@ -41,10 +41,15 @@ extern void apple_close(int fd);
 #define PICTURE_BYTES (SIDE * ROWBYTES)
 #define NO_ART 0xffffffffu
 
-/* The microsecond counter. */
+/* The microsecond counter; test_native.py's harness supplies its own. */
 #define USEC_TIMER 0x60005010
 #ifndef NOW_US
+#ifdef NATIVE_TEST
+u32 native_now(void);
+#define NOW_US() native_now()
+#else
 #define NOW_US() (*(volatile u32 *)USEC_TIMER)
+#endif
 #endif
 
 /* Calls cost a long call each, so the compiler inlines freely; code run once a picture or less stays out of line. */
@@ -89,6 +94,9 @@ const u8 *window_get(u32 offset, u32 n);
 #define JPEG_BROKEN 2
 #define JPEG_PROGRESSIVE 3
 #define JPEG_UNSUPPORTED 4
+/* More pixels than MAX_PIXELS: refused, so a huge picture never decodes for minutes. */
+#define PICTURE_TOO_LARGE 7
+#define MAX_PIXELS (4096u * 4096u)
 /* Reads the headers up to the first scan of the luminance. */
 int jpeg_start(u32 offset, u32 end);
 /* Decodes until the picture is done or the counter passes `until`. */

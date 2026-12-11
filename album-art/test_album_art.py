@@ -745,5 +745,151 @@ class UpdateAlbumArtInEmulator(unittest.TestCase):
         self.assertLess(abs((update[1] - update[0]) - (nothing[1] - nothing[0])), 256)
 
 
+# ---- The audit's cases, tickets 0153 to 0157 -------------------------------------------------------------------------
+
+sys.path.insert(0, str(HERE))
+import pictures as P  # noqa: E402
+
+CASES_WORK = WORK / "cases"
+
+
+def picture_shades(data):
+    """covers.bin's entries by key, each its 576-byte picture, or None for an album without art."""
+    n, entries, pictures_at = u32(data, 12), u32(data, 16), u32(data, 24)
+    out = {}
+    for i in range(n):
+        k, index = struct.unpack_from("<QI", data, entries + 12 * i)
+        out[k] = None if index == NO_ART else data[pictures_at + 576 * index:pictures_at + 576 * (index + 1)]
+    return out
+
+
+def tracks_of(db):
+    """Each song's mhit: its offset, album and the offset and text of its path string."""
+    for tag, at, header, total in children(db, u32(db, 4), len(db)):
+        for t2, a2, h2, n2 in children(db, at + header, at + total):
+            if t2 != b"mhit":
+                continue
+            strings = {u32(db, m + 12): (m, string(db, m)) for t3, m, _, _ in children(db, a2 + h2, a2 + n2)
+                       if t3 == b"mhod" and u32(db, m + 12) in (2, 3, 4)}
+            if 2 in strings and 3 in strings:
+                yield a2, strings[3][1], strings[2]
+
+
+def retarget(db, album, files):
+    """Points the album's songs, in order, at other files beside theirs: the path's file name starts with a letter
+    from "XYZW" in place of its T, so the database keeps its size. Returns the database and the volume paths."""
+    db, paths, n = bytearray(db), [], 0
+    for _, name, (m, path) in tracks_of(bytes(db)):
+        if name != album:
+            continue
+        at = m + 0x28 + 2 * (path.rindex(":") + 1)
+        assert db[at:at + 2] == "T".encode("utf-16-le"), path
+        db[at:at + 2] = "XYZW"[n].encode("utf-16-le")
+        paths.append(path.lstrip(":").replace(":", "/")[:path.rindex(":")] + "/" + "XYZW"[n] + path[path.rindex(":") + 2:])
+        n += 1
+    assert n == len(files), (album, n)
+    return bytes(db), paths
+
+
+def rename_album(db, old, new):
+    """Gives the album's songs another album name of the same length."""
+    assert len(old) == len(new)
+    db = bytearray(db)
+    for a, name, _ in tracks_of(bytes(db)):
+        if name == old:
+            for t3, m, _, _ in children(db, a + u32(db, a + 4), a + u32(db, a + 8)):
+                if t3 == b"mhod" and u32(db, m + 12) == 3:
+                    db[m + 0x28:m + 0x28 + 2 * len(old)] = new.encode("utf-16-le")
+    return bytes(db)
+
+
+# The cases: each a late album's cover file, or "songs", the files of its two songs made here; and what Update Album
+# Art should make of it, a picture to compare with, None for no art, or "skip" for no entry.
+RED_1 = [[(200, 30, 30)]]
+CASE_PICTURES = {
+    "png 1x1": P.png(RED_1),
+    "jpeg 1x1": P.jpeg(RED_1),
+}
+CASES_SCRIPT = ENGLISH + TO_ITEM + "press select\nwait 20s\nscreenshot result.png\nwait 10s\n"
+
+
+class AuditCasesInEmulator(unittest.TestCase):
+    """Update Album Art on the audit's hard cases, each a late album of two songs."""
+
+    @classmethod
+    def setUpClass(cls):
+        for p in (STOCK, EMU, INSTALLER, TESTLIB):
+            if not p.exists():
+                raise unittest.SkipTest(f"{p} is missing; see core/test_e2e.py")
+        W = CASES_WORK
+        W.mkdir(parents=True, exist_ok=True)
+        run(sys.executable, CORE / "build.py", "--stock", STOCK, "--out", W / "core")
+        run(sys.executable, CORE / "build_ext.py", "--stock", STOCK, "--out", W, HERE)
+        stock_area = W / "stock-area.bin"
+        stock_area.write_bytes(STOCK.read_bytes().ljust(AREA_BYTES, b"\0"))
+        base = W / "base.bin"
+        for p in (base, base.with_name(base.name + ".json")):
+            p.unlink(missing_ok=True)
+        run(INSTALLER, "backup", "--file", stock_area, "--out", base)
+        area = W / "area.bin"
+        run(INSTALLER, "build", "--stock", STOCK, "--base", base, "--patch", W / "core/rainbos-core.json", "--out",
+            area)
+        library_args = ("--tracks", 30, "--audio")
+        run(TESTLIB, *library_args, "--out", W / "library.img")
+        volume = W / "volume"
+        shutil.rmtree(volume, ignore_errors=True)
+        run(TESTLIB, "export", W / "library.img", volume)
+        run(INSTALLER, "covers", "--volume", volume)
+        covers_bin = volume / "RainbOS/art/covers.bin"
+        cls.names = list(CASE_PICTURES)
+        late = list(library_args)
+        for i, name in enumerate(cls.names):
+            path = W / f"case-{i + 1}.bin"
+            path.write_bytes(CASE_PICTURES[name])
+            late += ["--late-cover", path]
+        ext = ("--add", f"RainbOS/ext/album-art.rbx={W / 'album-art.rbx'}")
+        run(TESTLIB, *late, *ext, "--add", f"RainbOS/art/covers.bin={covers_bin}", "--out", W / "disk.img",
+            "--db", W / "iTunesDB")
+        cls.covers_before = covers_bin.read_bytes()
+        (W / "update.txt").write_text(CASES_SCRIPT)
+        shutil.rmtree(W / "update", ignore_errors=True)
+        (W / "update").mkdir()
+        p = subprocess.run([str(EMU), "--firmware", str(area), "--disk", str(W / "disk.img"), "--board", "0x50013",
+                            "--quiet", "--power", "battery", "--script", str(W / "update.txt"), "--out",
+                            str(W / "update"), "--save-disk", str(W / "update.img")],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        cls.log = p.stdout
+
+        def cat(path):
+            r = subprocess.run([str(TESTLIB), "cat", str(W / "update.img"), path], capture_output=True)
+            return r.stdout if r.returncode == 0 else b""
+        cls.load = cat("RainbOS/load.txt").decode(errors="replace")
+        cls.after = cat("RainbOS/art/covers.bin")
+
+    def picture(self, name):
+        n = self.names.index(name) + 1
+        return picture_shades(self.after).get(key(f"Late Cover {n}", LATE_ARTIST), "missing")
+
+    def assert_like(self, name, source, ycbcr=False):
+        got = self.picture(name)
+        self.assertIsInstance(got, bytes, name)
+        ours, want = P.block_means(P.shades_to_greys(got)), P.expected_means(source, ycbcr=ycbcr)
+        diffs = [abs(a - b) for a, b in zip(ours, want)]
+        print(f"{name}: 8 x 8 block means differ by {sum(diffs) / len(diffs):.1f} on average, {max(diffs):.1f} "
+              "at most")
+        self.assertLessEqual(sum(diffs) / len(diffs), MEAN_TOLERANCE, name)
+        self.assertLessEqual(max(diffs), MAX_TOLERANCE, name)
+
+    def test_the_run_finishes_and_writes_a_whole_covers_bin(self):
+        self.assertIn("end of script", self.log)
+        self.assertIn("album-art: the screen says:", self.load)
+        self.assertTrue(header_whole(self.after), self.load)
+
+    def test_a_picture_one_pixel_square_makes_art_of_its_colour(self):
+        for name in ("png 1x1", "jpeg 1x1"):
+            with self.subTest(name):
+                self.assert_like(name, RED_1, ycbcr=name.startswith("jpeg"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

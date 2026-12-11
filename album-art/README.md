@@ -170,6 +170,12 @@ which album and why, such as "Late Cover 4: skipped, a progressive JPEG". A prog
 coefficient of the image held until its last scan, hundreds of kilobytes for a large cover, so the player leaves
 it to the installer.
 
+**Damaged files.** Nothing a song holds can crash the player, overrun memory or hold a run (ticket 0153). A picture
+of more than 16 million pixels, 4,096 x 4,096, is refused before it decodes, so a huge picture never takes minutes.
+A JPEG Huffman table with more codes of a length than fit, a deflate block whose code lengths break off, or a
+coefficient beyond what 8-bit samples give marks the picture broken, and a picture 1 pixel wide or high decodes as
+any other. A tag frame whose size runs past the tag, or wraps past the end of memory, ends the tag.
+
 **Writing.** At the end, or when Menu stops it, it writes the whole new file once: the header, the old entries and
 the new merged in key order, the old pictures, then the new ones, to `RainbOS\art\covers.new`. Then it copies that
 over `covers.bin`, empties `covers.new` and `update.tmp`, and opens `covers.bin` again, so Now Playing shows the new
@@ -327,3 +333,18 @@ what it is after the run with nothing to do; and, from the core's report, that t
 while the run borrows, is 0 after it, and at most was a PNG's 32 KiB window and widest row. It prints the time per album for the PNGs and the 300- and
 1,400-pixel JPEGs. In the emulator, once a song of this library has
 played and paused, every open the extension tried failed, so these runs play only after the update.
+
+`AuditCasesInEmulator` runs Update Album Art once on a 30-song library with a late album for each of the audit's
+hard cases, made by [`pictures.py`](pictures.py) from generated pixels: a PNG and a JPEG 1 pixel square. It checks
+each picture's 8 x 8 block means against the source's, within the same tolerance.
+
+```sh
+python3 album-art/test_native.py
+```
+
+[`harness.c`](harness.c) builds the player's code natively with clang's address and undefined-behaviour sanitizers,
+over files held in memory: `album_art.c` and `update.c` included for their statics, `jpeg.c` and `png.c` linked.
+`test_native.py` builds it and feeds it files `pictures.py` makes: each defect the decoders' audit found (a 1-pixel
+picture, a Huffman table with too many codes, deflate code lengths that break off after a JPEG left its tables, an
+ID3 frame size that wraps, a huge picture), and a bounded fuzz run of 3,000 mutations of each of nine seed files
+through the tag readers and decoders. It takes a few seconds and needs only clang.

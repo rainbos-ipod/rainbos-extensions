@@ -133,8 +133,13 @@ COLD static void build(u16 *count, u16 *sym, const u8 *len, u32 n)
     u16 offs[16];
     for (u32 i = 0; i < 16; i++)
         count[i] = 0;
-    for (u32 s = 0; s < n; s++)
+    for (u32 s = 0; s < n; s++) {
+        if (len[s] > 15) {
+            S.broken = 1;
+            return;
+        }
         count[len[s]]++;
+    }
     offs[1] = 0;
     for (u32 l = 1; l < 15; l++)
         offs[l + 1] = offs[l] + count[l];
@@ -200,6 +205,9 @@ COLD static void dynamic_codes(void)
     }
     if (nlit > 286 || ndist > 30)
         S.broken = 1;
+    /* Lengths that broke off leave the rest of T.lengths as another decoder left it. */
+    if (S.broken)
+        return;
     build(T.lit_count, T.lit_sym, l, nlit);
     build(T.dist_count, T.dist_sym, l + nlit, ndist);
 }
@@ -306,6 +314,8 @@ int png_start(u32 offset, u32 end)
     S.rowbytes = width * S.bpp;
     if (S.rowbytes > MAX_ROW)
         return JPEG_UNSUPPORTED;
+    if (width * height > MAX_PIXELS)
+        return PICTURE_TOO_LARGE;
     jpeg_width = width;
     jpeg_height = height;
     u32 side = width < height ? width : height;

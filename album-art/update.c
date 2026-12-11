@@ -84,9 +84,14 @@ static char line[160];
 
 static u32 stack_here(void)
 {
+#ifdef __arm__
     u32 sp;
     __asm__ volatile("mov %0, sp" : "=r"(sp));
     return sp;
+#else
+    volatile u32 here = 0;
+    return (u32)(unsigned long)&here;
+#endif
 }
 
 /* ---- text ----------------------------------------------------------------------------------------------------- */
@@ -423,7 +428,10 @@ COLD static int id3_picture(const u8 *h, u32 *at, u32 *end)
         const u8 *x = window_get(pos, 4);
         if (!x)
             return NONE;
-        pos += major == 4 ? syncsafe(x) : 4 + be32(x);
+        u32 skip = major == 4 ? syncsafe(x) : 4 + be32(x);
+        if (skip > tag_end || skip < 4)
+            return NONE;
+        pos += skip;
     }
     u32 head = v22 ? 6 : 10;
     while (pos + head <= tag_end) {
@@ -433,7 +441,7 @@ COLD static int id3_picture(const u8 *h, u32 *at, u32 *end)
         u32 size = v22 ? (u32)f[3] << 16 | (u32)f[4] << 8 | f[5] : major == 3 ? be32(f + 4) : syncsafe(f + 4);
         u32 fflags = v22 ? 0 : f[9], body = pos + head;
         int is_picture = v22 ? f[0] == 'P' && f[1] == 'I' && f[2] == 'C' : le32(f) == 0x43495041;
-        if (body + size > tag_end)
+        if (body + size > tag_end || body + size < body)
             break;
         pos = body + size;
         if (!is_picture)
@@ -582,6 +590,7 @@ COLD static int start_track(struct album *a)
     skip_reason = r == JPEG_PROGRESSIVE ? "a progressive JPEG"
                   : r == PNG_INTERLACED ? "an interlaced PNG"
                   : r == PNG_NO_MEMORY  ? "a PNG too large for the free memory"
+                  : r == PICTURE_TOO_LARGE ? "a picture of more than 16 million pixels"
                   : r == JPEG_UNSUPPORTED ? (decoding_png ? "a PNG it does not decode" : "a JPEG it does not decode")
                                           : (decoding_png ? "a broken PNG" : "a broken JPEG");
     saw_skip = 1;
@@ -1158,12 +1167,9 @@ static int ignore(u32 receiver, u32 nargs, u32 *argv, u32 *result)
     return 1;
 }
 
-COLD static int start(u32 receiver, u32 nargs, u32 *argv, u32 *result)
+/* A run from the start. */
+COLD static void begin(void)
 {
-    (void)receiver, (void)nargs, (void)argv, (void)result;
-    u32 controller = native(G_CONTROLLER);
-    if (!controller)
-        return 1;
     covers_reopen();
     nalbums = more_left = added = without_art = skipped = 0;
     have_last = 0;
@@ -1173,6 +1179,15 @@ COLD static int start(u32 receiver, u32 nargs, u32 *argv, u32 *result)
     status("Looking for albums");
     state = LOOKING;
     open_tries = 0;
+}
+
+COLD static int start(u32 receiver, u32 nargs, u32 *argv, u32 *result)
+{
+    (void)receiver, (void)nargs, (void)argv, (void)result;
+    u32 controller = native(G_CONTROLLER);
+    if (!controller)
+        return 1;
+    begin();
     apple_title_save(controller, TITLE_ELEMENT);
     apple_title(controller, TITLE_ELEMENT, title_id, TITLE_PROVIDER);
     /* Saved on Settings, as the core's lists save them: Menu back to it binds them as they were. */
