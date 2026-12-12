@@ -185,13 +185,13 @@
       "name": "Quick Scroll",
       "description": "Spin fast through a long list and a big letter shows where you are.",
       "where": "Songs, Artists, Albums, Genres and Composers",
-      "version": "1.0",
+      "version": "1.1",
       "min_api": "1.8",
-      "tag": "quick-scroll/v1.0",
-      "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/quick-scroll/v1.0/quick-scroll.rbx",
-      "sha256": "bc016f5430f5ccdfbf2f7ce61794c7bd10a2cbd6ed3b43e1489391282a6cca51",
-      "size": 4608,
-      "source": "https://github.com/rainbos-ipod/rainbos-extensions/tree/quick-scroll/v1.0/quick-scroll"
+      "tag": "quick-scroll/v1.1",
+      "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/quick-scroll/v1.1/quick-scroll.rbx",
+      "sha256": "8e772e0fdc0a3cc019b2dc74cfe0040973b30832d89f9c0573ad3386ad890c3a",
+      "size": 4756,
+      "source": "https://github.com/rainbos-ipod/rainbos-extensions/tree/quick-scroll/v1.1/quick-scroll"
     },
     {
       "id": "up-next",
