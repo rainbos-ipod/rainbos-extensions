@@ -5,15 +5,17 @@
  *
  * It changes three of Apple's list paths and nothing else. A hook on the list wheel handler sees each wheel event
  * after Apple's acceleration, and follows the timing of Apple's own Quick Scroll on the 5.5G, firmware 1.3. While
- * letter mode is off it lets every event through, and it turns letter mode on, as the 5.5G's 0x23a514 does, when the
- * event's wheel positions times Apple's multiplier reach 64 and the event takes the highlight to another letter. The
- * multiplier, 1 to 32, doubles every 350 ms or so of fast turning and starts again after a pause or a reversal, so
- * this takes about a second and a half of spinning fast, and an event of one position never does it. In letter mode
- * it divides the event's positions, Apple's multiplier undone, by four and keeps the remainder for the next event, and
- * any whole four moves one letter: never more than one a wheel event, however big, as on the 5.5G. Letter mode ends
- * 600 ms after the wheel last moved, since the 4G's wheel may not report the finger lifting, which ends it on the
- * 5.5G, or at an event slower than Apple accelerates. The list's draw method, a vtable word, draws the letter after
- * Apple draws the list, and its event method, another, takes the timer that ends letter mode.
+ * letter mode is off it lets every event through, and it turns letter mode on when Apple's multiplier reaches 8 and
+ * the event takes the highlight to another letter. The multiplier doubles after about half a second of fast turning
+ * and every 350 ms after that, and starts again after a pause or a reversal, so this takes about 1.2 s of spinning
+ * fast, within the 1 to 1.6 s the 5.5G takes. The 5.5G's own test, 0x23a514, asks for an event's positions times its
+ * multiplier to reach 64; that depends on how many positions the wheel reports in an event, which the 4G's wheel may
+ * not match, so a time does the same work here. In letter mode it divides the event's positions, Apple's multiplier
+ * undone, by four and keeps the remainder for the next event, and any whole four moves one letter: never more than
+ * one a wheel event, however big, as on the 5.5G. Letter mode ends 600 ms after the wheel last moved, since the 4G's
+ * wheel may not report the finger lifting, which ends it on the 5.5G, or at an event slower than Apple accelerates.
+ * The list's draw method, a vtable word, draws the letter after Apple draws the list, and its event method, another,
+ * takes the timer that ends letter mode.
  *
  * It keeps no index. The letter of a row comes from the row's text, asked of the list's commander as the list asks for
  * it to draw, by the rules Apple's own sort follows, so the letters run in the list's order: a jump finds the next
@@ -64,8 +66,8 @@ extern void apple_gc_done(u32 *gc, u32 zero);
 #define ACCEL_MULTIPLIER 0xc
 #define ACCEL_MOVED 0x10
 #define ACCEL_SLOWEST 0x28
-/* Letter mode starts when an event's positions times the multiplier reach 64, as the 5.5G's 0x23a514 asks. */
-#define ENTER_MOVEMENT 64
+/* Letter mode starts once Apple has doubled the multiplier three times, after about 1.2 s of fast turning. */
+#define ENTER_MULTIPLIER 8
 /* In letter mode four wheel positions make a letter, as the 5.5G counts them. */
 #define LETTER_POSITIONS 4
 
@@ -358,10 +360,8 @@ void on_wheel(u32 *r)
         leave();
         return;
     }
-    /* The event's wheel positions times Apple's multiplier. */
-    moved = (int)word(accel + ACCEL_MOVED);
     if (!mode.list) {
-        if (!r[5] || (moved < 0 ? -moved : moved) < ENTER_MOVEMENT || !eligible(list, &row_id, &count_id))
+        if (!r[5] || word(accel + ACCEL_MULTIPLIER) < ENTER_MULTIPLIER || !eligible(list, &row_id, &count_id))
             return;
         mode.row_id = row_id;
         mode.count_id = count_id;
@@ -375,7 +375,8 @@ void on_wheel(u32 *r)
         apple_view_invalidate(list);
         return;
     }
-    /* Apple multiplied the positions by a power of two. */
+    /* The event's wheel positions, which Apple multiplied by a power of two. */
+    moved = (int)word(accel + ACCEL_MOVED);
     for (multiplier = word(accel + ACCEL_MULTIPLIER); multiplier > 1; multiplier >>= 1)
         moved = moved < 0 ? -(-moved >> 1) : moved >> 1;
     r[5] = 0;

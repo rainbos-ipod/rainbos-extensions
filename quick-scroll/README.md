@@ -11,13 +11,14 @@ implementation as a RainbOS extension, with no letter index: it reads letters fr
 
 ## How it behaves
 
-- **Starting.** Letter mode starts as it does on the 5.5G: when a wheel event's positions times Apple's multiplier
-  reach 64, the wheel turns faster than Apple accelerates, and the event takes the highlight to another letter. The
-  multiplier starts at 1 and doubles after about half a second of fast turning and every 350 ms after that, up to 32,
-  so it takes about a second and a half of a fast spin: 1.7 s in the emulator at four positions every 10 ms. An event
-  of one position never starts it, however long the spin. That event moves the list as on stock, and the box shows
-  the letter of the row it lands on. Slow scrolling never accelerates, so it never starts letter mode. A spin that
-  reaches the end of a short list before then does not start it either, since no event there reaches another letter.
+- **Starting.** Letter mode starts when Apple's multiplier has reached 8, the wheel turns faster than Apple
+  accelerates, and a wheel event takes the highlight to another letter. The multiplier starts at 1 and doubles after
+  about half a second of fast turning and every 350 ms after that, up to 32, so letter mode takes about 1.2 s of a
+  fast spin, within the 1 to 1.6 s the 5.5G takes. In the emulator it came on 1.2 to 1.3 s into a spin of one
+  position every 10 ms, and 1.25 to 1.34 s into a spin of four positions every 16 ms. A short flick never starts it.
+  That event moves the list as on stock, and the box shows the letter of the row it lands on. Slow scrolling never
+  accelerates, so it never starts letter mode. A spin that reaches the end of a short list before then does not start
+  it either, since no event there reaches another letter.
 - **Steps.** In letter mode every four wheel positions jump a letter, at most one letter a wheel event: an event of 8
   or 16 positions still moves one letter, so a turn of the wheel, 96 positions, moves 24 letters when the events are
   small. Positions short of four carry over to the next event. A jump goes on to the first row of the next letter, or
@@ -40,9 +41,14 @@ measurements in a test harness. Version 1.0 started letter mode at the 4G accele
 second, and moved a letter every five positions, several in one event if it was big enough; that went through the
 letters too quickly.
 
+The 5.5G's test counts positions in an event, and how many positions the 4G's wheel reports in one event during a
+fast spin is not known: the emulator reports one. At one position an event the 5.5G's test never passes, since the
+multiplier stops at 32. So Quick Scroll starts on time instead, at the multiplier's third doubling, which comes after
+about 1.2 s however many positions each event carries, as the 5.5G's start does in practice.
+
 | 5.5G | What it does | Here |
 |---|---|---|
-| `0x23a514`, the test to start | an event's positions times the multiplier, divided by 4, reach 16; the wheel turns faster than the cadence limit; the selection moves into another letter | `accel + 0x10`, the event's positions times the multiplier, reaches 64; Apple's speed test at `accel + 0x28`; the target row's letter differs from the highlighted row's |
+| `0x23a514`, the test to start | an event's positions times the multiplier, divided by 4, reach 16; the wheel turns faster than the cadence limit; the selection moves into another letter | the multiplier at `accel + 0xc` has reached 8; Apple's speed test at `accel + 0x28`; the target row's letter differs from the highlighted row's |
 | the accelerator | multiplier 1 to 32, doubled at most every 350 ms, back to 1 after 200 ms without movement or a reversal | Apple's 4G accelerator `0x3c17c` does the same: `accel + 0xc` the multiplier, `+ 0x1c` its limit, 32 |
 | the letter quantizer | acceleration off; the positions divided by 4 with the remainder kept; any non-zero result one letter | the positions are `accel + 0x10` with the multiplier undone; the remainder carries over in C's signed division, and any whole four moves one letter |
 | ending | the finger leaves the wheel | 600 ms without movement, or an event slower than Apple accelerates |
@@ -98,10 +104,9 @@ Needs what `core/test_e2e.py` needs, and a rainbow-emu whose `turn` takes the po
 2,000-track disk whose names `oddnames.py` gives leading punctuation, digits and "The", and 40 genres, it spins each
 of the six lists into letter mode, steps back past the top and on past the end, and checks every landing against the
 list's own order, which the test extension in `probe/` writes to the disk, and the letter on the screen against the
-row. In Songs it checks that two turns of one-position events and a half-second flick of four-position events leave
-letter mode off, that a fast spin of four-position events starts it after 1 to 1.8 s, that a turn of one-position
-events in letter mode moves 24 letters and never more than one an event, and that an event of 16 positions moves one
-letter. It checks the row goes to the top and the last page stays full, that stopping takes the box away and scrolling
+row. In Genres it checks that a half-second flick leaves letter mode off, that a fast spin starts it after 1 to 1.6 s,
+in events of one position and of four, that a turn of one-position events in letter mode moves 24 letters and never
+more than one an event, and that an event of 16 positions moves one letter. It checks the row goes to the top and the last page stays full, that stopping takes the box away and scrolling
 goes on from the row, and that an extension's list on the same screens scrolls as the core shows it. On a 100-track
 disk it compares slow scrolling and a short list with Apple's firmware, and the core without Quick Scroll with
 Apple's firmware. On 20,000 tracks it times opening Songs and a jump and compares the heap used with the core alone.
