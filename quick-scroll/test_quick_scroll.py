@@ -8,18 +8,23 @@ once:
 
 - songs, artists, album-artists, albums, genres, composers: a 2,000-track testlib disk whose names oddnames.py has
   given leading punctuation, digits and "The ", and 40 genres. Each opens its list, nudges it one row slowly, spins
-  the wheel fast into letter mode, then steps back a letter at a time past the top and on a letter at a time past the
-  end, stops, and nudges it slowly again. The probe writes each list's rows, in the list's own order, to the disk,
-  and the highlighted row, its text, the text of the row above and how far the list has scrolled to fast RAM after
-  every wheel event; the test reads them with probes and takes a screenshot after every step.
+  the wheel fast into letter mode, a position every 18 ms and then eight positions to a wheel event, then steps back
+  a letter at a time past the top and on a letter at a time past the end, stops, and nudges it slowly again. The
+  probe writes each list's rows, in the list's own order, to the disk, and the highlighted row, its text, the text of
+  the row above and how far the list has scrolled to fast RAM after every wheel event; the test reads them with
+  probes and takes a screenshot after every step.
 - extension-list: the same disk; the probe's own list of 40 rows, which the core shows on Artists' screen, spun fast.
+- entry: the same disk's Songs. Two turns of one-position events and a half-second flick of four-position events,
+  each stopped, then a sustained spin of four-position events, with a screenshot every 100 ms to time letter mode
+  coming on. In letter mode it then turns a full turn in one-position events, logging the row at every wheel event,
+  and then turns 16 positions in one event.
 - quick, stock, bare: a 100-track disk, with Quick Scroll on the core, on Apple's firmware, and on the core alone.
   Each scrolls Songs slowly and spins Artists, eight rows, fast; bare and stock also spin Songs fast.
 - big-quick, big-bare, big-stock: a 20,000-track disk, with Quick Scroll, on the core alone and on Apple's firmware.
   Each opens Songs; big-quick and big-bare then spin and step on, big-quick through every letter.
 
-Needs what core/test_e2e.py needs, found the same way by core/paths.py. Everything it writes goes under
-build/quick-scroll-test.
+Needs what core/test_e2e.py needs, found the same way by core/paths.py, and a rainbow-emu whose `turn` takes the
+positions to a wheel event. Everything it writes goes under build/quick-scroll-test.
 """
 
 import re
@@ -61,11 +66,17 @@ BOOT = "wait 12s\npress select\nwait 1s\nturn 4\nwait 300ms\npress select\nwait 
 # row 5.
 LISTS = {"artists": (1, 0x3304), "album-artists": (2, 0x3304), "albums": (3, 0x3302), "songs": (4, 0x3301),
          "genres": (6, 0x3305), "composers": (7, 0x3303)}
-# Turning one position every 10 ms is fast enough for Apple to accelerate; 60 positions take letter mode in.
-SPIN = "turn 60\n"
+# Letter mode comes on when an event's positions times Apple's multiplier reach 64 and the event reaches another
+# letter. A fast spin of four positions every 10 ms reaches 16 after about 1.6 s, by when it has taken a list of 92
+# composers to its end, where no event reaches another letter. So the spin turns a position every 18 ms, which Apple
+# still accelerates, for 1.26 s, by when the multiplier is 8, then eight positions every 10 ms: the first such event
+# that reaches another letter takes letter mode in, and each after it moves a letter. Songs here starts with 800
+# names under #.
+SPIN = "turn 70 1 18ms\nturn 800 8\n"
 STEPS = 32
-# A step, and time for the list to draw it before the screenshot; the wheel keeps its speed over the pause.
-BACK, ON = "turn -5\nwait 20ms\n", "turn 5\nwait 20ms\n"
+# A step of four one-position events, and time for the list to draw it before the screenshot; the wheel keeps its
+# speed over the pause.
+BACK, ON = "turn -4\nwait 20ms\n", "turn 4\nwait 20ms\n"
 STOP = "wait 1s\n"
 SLOW = "turn 5\nwait 500ms\n"
 
@@ -93,6 +104,15 @@ def list_script(row):
 # Probe List, the probe's extension list of 40 rows, ends Music after Audiobooks.
 EXTENSION_LIST = (open_row(9) + SLOW + look("nudge") + SPIN + look("enter")
                   + "".join(ON + look(f"on{i}") for i in range(3)) + STOP + look("stopped"))
+# The handler's entry, where a probe-at reads the row the last wheel event left.
+WHEEL_IN = 0x86670
+SPIN_SHOTS = 20
+ENTRY = (open_row(4) + SLOW
+         + "".join(f"turn 10\nscreenshot one{i}.png\n" for i in range(SPIN_SHOTS)) + STOP
+         + "".join(f"turn 40 4\nscreenshot flick{i}.png\n" for i in range(5)) + STOP
+         + "".join(f"turn 40 4\nscreenshot spin{i}.png\n" for i in range(SPIN_SHOTS))
+         + "turn -400 4\nlog @turn\nprobe m1\n" + f"probe-at {WHEEL_IN:#x} m1\n" + "turn 96\nlog @turned\nprobe m1\n"
+         + "turn 16 16\nlog @big\nprobe m1\n")
 PROBES = "".join(f"probe-define m{i} {MB + 4 * i:#x} w32\n" for i in range(12))
 SLOW_SONGS = open_row(3) + "".join(f"{SLOW}screenshot slow{i}.png\n" for i in range(8))
 # Artists has seven artists and All here, fewer than Quick Scroll's 32 names.
@@ -105,11 +125,12 @@ FAST_SONGS = ("press menu\nwait 2s\n" + open_row(3)
 COMPARE = SLOW_SONGS + FAST_ARTISTS
 # On 20,000 tracks: open Songs, then spin into letter mode and step on through every letter.
 PRESS_SONGS = "turn -40\nwait 300ms\nturn 19\nwait 500ms\nprobe heap\nlog @open\npress select\nwait 20s\n"
-BIG = PRESS_SONGS + SLOW + SPIN + "".join(ON + look(f"on{i}") for i in range(30)) + "wait 1s\nprobe heap\n"
+BIG = (PRESS_SONGS + SLOW + SPIN + "turn -400 4\n" + "".join(ON + look(f"on{i}") for i in range(30))
+       + "wait 1s\nprobe heap\n")
 # The import of 20,000 tracks outlasts the 12 s BOOT waits: 0x31ce0 frees the import's scratch block.
 BIG_BOOT = "run-until 0x31ce0\nwait 5s\npress select\nwait 2s\nturn 4\nwait 300ms\npress select\nwait 1500ms\n"
-# Apple's Songs row text, called once for each row the list draws, and the wheel handler's entry and exit.
-SONGS_ROW_TEXT, WHEEL_IN, WHEEL_OUT = 0x6F7E8, 0x86670, 0x8676C
+# Apple's Songs row text, called once for each row the list draws, and the wheel handler's exit.
+SONGS_ROW_TEXT, WHEEL_OUT = 0x6F7E8, 0x8676C
 
 
 def letter(text, artists):
@@ -242,6 +263,7 @@ class QuickScrollInEmulator(unittest.TestCase):
         big_probes = "".join(f"probe-at {pc:#x} heap\n" for pc in (SONGS_ROW_TEXT, WHEEL_IN, WHEEL_OUT))
         runs = {name: start(name, list_script(row), "odd") for name, (row, _) in LISTS.items()}
         runs["extension-list"] = start("extension-list", EXTENSION_LIST, "odd")
+        runs["entry"] = start("entry", ENTRY, "odd")
         runs["quick"] = start("quick", COMPARE, "small")
         runs["stock"] = start("stock", COMPARE + FAST_SONGS, "bare", STOCK)
         runs["bare"] = start("bare", COMPARE + FAST_SONGS, "bare")
@@ -370,6 +392,54 @@ class QuickScrollInEmulator(unittest.TestCase):
                 self.assertTrue(seen[tag]["text"].startswith("Row "))
                 self.assertIsNone(shown_letter(self.shot("extension-list", tag), self.font))
 
+    def shown(self, prefix, count):
+        return [shown_letter(self.shot("entry", f"{prefix}{i}"), self.font) for i in range(count)]
+
+    def test_one_position_events_and_a_short_flick_never_take_letter_mode_in(self):
+        """Apple's 5.5G takes letter mode in when an event's positions times the multiplier reach 64. The 4G's
+        multiplier stops at 32, so one position at a time never does, and half a second of four keeps it at 2."""
+        self.assertEqual(self.shown("one", SPIN_SHOTS), [None] * SPIN_SHOTS)
+        self.assertEqual(self.shown("flick", 5), [None] * 5)
+
+    def test_a_sustained_fast_spin_takes_letter_mode_in_after_about_a_second_and_a_half(self):
+        """The 5.5G takes 1 to 1.6 s. The 4G's accelerator first doubles after about half a second, not 350 ms, so it
+        reaches 16 a little later."""
+        shown = self.shown("spin", SPIN_SHOTS)
+        on = next((i for i, letter in enumerate(shown) if letter), None)
+        self.assertIsNotNone(on, "the spin never took letter mode in")
+        print(f"\nletter mode came on {(on + 1) * 0.1:.1f} s into a spin of four positions every 10 ms")
+        self.assertGreaterEqual((on + 1) * 0.1, 1.0)
+        self.assertLessEqual((on + 1) * 0.1, 1.8)
+        self.assertNotIn(None, shown[on:])
+
+    def entry_rows(self):
+        """The row after each wheel event of the full turn, and after the 16-position event, by letter."""
+        log = self.logs["entry"]
+        marks = letters(self.rows["songs"], 0x3301)
+        firsts = starts(marks)
+        index = lambda row: sum(1 for s in firsts if s <= row) - 1  # noqa: E731
+        part = lambda a, b: log[log.index(f"] @{a}"):log.index(f"] @{b}")]  # noqa: E731
+        value = r"probe m1 0x[0-9a-f]+ = (0x[0-9a-f]+)"
+        turn = [int(v, 16) for v in re.findall(value, part("turn", "turned"))]
+        turned = [int(v, 16) for v in re.findall(value, part("turned", "big"))]
+        big = int(re.findall(value, log[log.index("] @big"):])[0], 16)
+        # The probe before the turn, then at each event's start the row the last one left, the first twice.
+        return [index(r) for r in turn[:1] + turn[2:] + turned[:1]], index(turned[-1]), index(big)
+
+    def test_in_letter_mode_four_positions_make_a_letter_and_no_event_moves_more_than_one(self):
+        per_event, _, _ = self.entry_rows()
+        self.assertEqual(per_event[0], 0, "the spin back went to the top")
+        # The row before the turn, then the row each of its 96 events left.
+        self.assertEqual(len(per_event), 1 + 96)
+        moves = [b - a for a, b in zip(per_event, per_event[1:])]
+        self.assertTrue(set(moves) <= {0, 1}, moves)
+        self.assertEqual(per_event[-1] - per_event[0], 24, "24 letters to a turn")
+
+    def test_a_big_wheel_event_moves_one_letter(self):
+        per_event, before, after = self.entry_rows()
+        self.assertEqual(before, per_event[-1])
+        self.assertEqual(after, before + 1)
+
     def test_slow_scrolling_and_short_lists_behave_as_on_stock(self):
         shots = [f"slow{i}.png" for i in range(8)] + [f"artists{i}.png" for i in range(6)] + ["artists-stopped.png"]
         for shot in shots:
@@ -408,6 +478,7 @@ class QuickScrollInEmulator(unittest.TestCase):
         # One byte a song would be 20,000; the runs differ by a few bytes of Apple's own scrolling.
         self.assertLess(abs(used["big-quick"] - used["big-bare"]), 64)
         self.assertGreater(len(set(rows)), 20, "letter steps went through the alphabet")
+        self.assertGreater(rows[-1], 15000, "the steps jumped by letter, not by row")
         self.assertLess(longest, 0.005)
 
 if __name__ == "__main__":

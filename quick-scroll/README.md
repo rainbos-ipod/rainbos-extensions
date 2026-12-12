@@ -11,21 +11,41 @@ implementation as a RainbOS extension, with no letter index: it reads letters fr
 
 ## How it behaves
 
-- **Starting.** Apple's wheel code accelerates only while the wheel turns faster than about 17 ms a position, and
-  doubles its multiplier every 350 ms of that. Letter mode starts at the first doubling, where stock starts to skip
-  rows, which takes about half a second of a fast spin. That event moves the list as on stock, and the box shows the
-  letter of the row it lands on. Slow scrolling never accelerates, so it never starts letter mode.
-- **Steps.** In letter mode each five wheel positions, Apple's own row step, jump a letter: on to the first row of
-  the next letter, or back to the first row of this letter, or of the one before when already there. The row goes to
-  the top of the list; on the last page Apple keeps the page full, so the last letter's row shows lower down. The
-  first step back from anywhere in the first letter lands on the first row.
+- **Starting.** Letter mode starts as it does on the 5.5G: when a wheel event's positions times Apple's multiplier
+  reach 64, the wheel turns faster than Apple accelerates, and the event takes the highlight to another letter. The
+  multiplier starts at 1 and doubles after about half a second of fast turning and every 350 ms after that, up to 32,
+  so it takes about a second and a half of a fast spin: 1.7 s in the emulator at four positions every 10 ms. An event
+  of one position never starts it, however long the spin. That event moves the list as on stock, and the box shows
+  the letter of the row it lands on. Slow scrolling never accelerates, so it never starts letter mode. A spin that
+  reaches the end of a short list before then does not start it either, since no event there reaches another letter.
+- **Steps.** In letter mode every four wheel positions jump a letter, at most one letter a wheel event: an event of 8
+  or 16 positions still moves one letter, so a turn of the wheel, 96 positions, moves 24 letters when the events are
+  small. Positions short of four carry over to the next event. A jump goes on to the first row of the next letter, or
+  back to the first row of this letter, or of the one before when already there. The row goes to the top of the
+  list; on the last page Apple keeps the page full, so the last letter's row shows lower down. The first step back
+  from anywhere in the first letter lands on the first row.
 - **Ending.** An event slower than Apple's acceleration speed ends letter mode and scrolls as on stock, and so does
-  600 ms without movement. The box goes and the highlight stays where it is.
+  600 ms without movement. The box goes and the highlight stays where it is. The 5.5G ends letter mode when the finger
+  leaves the wheel; the 4G's wheel may not report that, so the 600 ms stays.
 - **Lists.** Songs only when it lists the whole library by title (Apple's browse order 4, no artist, album, genre or
   composer chosen); an album's or artist's songs keep their album and track order and scroll as on stock. Artists,
   Albums, Genres and Composers, and Album Artists. Lists of fewer than 32 names, not counting All, scroll as on
   stock. An extension's list that the core shows on the same screens, Up Next for one, scrolls as on stock: Quick
   Scroll only takes lists whose rows come from Apple's own row path.
+
+## Timing
+
+Quick Scroll 1.1 follows Apple's own Quick Scroll on the 5.5G, firmware 1.3, from its disassembly and from
+measurements in a test harness. Version 1.0 started letter mode at the 4G accelerator's first doubling, after half a
+second, and moved a letter every five positions, several in one event if it was big enough; that went through the
+letters too quickly.
+
+| 5.5G | What it does | Here |
+|---|---|---|
+| `0x23a514`, the test to start | an event's positions times the multiplier, divided by 4, reach 16; the wheel turns faster than the cadence limit; the selection moves into another letter | `accel + 0x10`, the event's positions times the multiplier, reaches 64; Apple's speed test at `accel + 0x28`; the target row's letter differs from the highlighted row's |
+| the accelerator | multiplier 1 to 32, doubled at most every 350 ms, back to 1 after 200 ms without movement or a reversal | Apple's 4G accelerator `0x3c17c` does the same: `accel + 0xc` the multiplier, `+ 0x1c` its limit, 32 |
+| the letter quantizer | acceleration off; the positions divided by 4 with the remainder kept; any non-zero result one letter | the positions are `accel + 0x10` with the multiplier undone; the remainder carries over in C's signed division, and any whole four moves one letter |
+| ending | the finger leaves the wheel | 600 ms without movement, or an event slower than Apple accelerates |
 
 ## Letters
 
@@ -73,11 +93,15 @@ function and the site.
 python3 quick-scroll/test_quick_scroll.py
 ```
 
-Needs what `core/test_e2e.py` needs. It boots 13 runs in rainbow-emu at once, one to two minutes in all. On a
+Needs what `core/test_e2e.py` needs, and a rainbow-emu whose `turn` takes the positions to a wheel event, as in
+`turn 96 4`; `RAINBOW_EMU` names it. It boots 14 runs in rainbow-emu at once, one to two minutes in all. On a
 2,000-track disk whose names `oddnames.py` gives leading punctuation, digits and "The", and 40 genres, it spins each
 of the six lists into letter mode, steps back past the top and on past the end, and checks every landing against the
 list's own order, which the test extension in `probe/` writes to the disk, and the letter on the screen against the
-row. It checks the row goes to the top and the last page stays full, that stopping takes the box away and scrolling
+row. In Songs it checks that two turns of one-position events and a half-second flick of four-position events leave
+letter mode off, that a fast spin of four-position events starts it after 1 to 1.8 s, that a turn of one-position
+events in letter mode moves 24 letters and never more than one an event, and that an event of 16 positions moves one
+letter. It checks the row goes to the top and the last page stays full, that stopping takes the box away and scrolling
 goes on from the row, and that an extension's list on the same screens scrolls as the core shows it. On a 100-track
 disk it compares slow scrolling and a short list with Apple's firmware, and the core without Quick Scroll with
 Apple's firmware. On 20,000 tracks it times opening Songs and a jump and compares the heap used with the core alone.

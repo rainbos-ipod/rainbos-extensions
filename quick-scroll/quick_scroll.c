@@ -4,11 +4,16 @@
  * ipod-enhanced's Quick Scroll (MIT) showed the way on the same firmware.
  *
  * It changes three of Apple's list paths and nothing else. A hook on the list wheel handler sees each wheel event
- * after Apple's acceleration; while letter mode is off it lets every event through, and it turns letter mode on when
- * Apple's accelerator first doubles its multiplier, after about half a second of turning fast. In letter mode it
- * takes the event's movement, counts it in Apple's own steps of five wheel positions, and moves a letter a step. The
- * list's draw method, a vtable word, draws the letter after Apple draws the list, and its event method, another, takes
- * the timer that ends letter mode when the wheel stops.
+ * after Apple's acceleration, and follows the timing of Apple's own Quick Scroll on the 5.5G, firmware 1.3. While
+ * letter mode is off it lets every event through, and it turns letter mode on, as the 5.5G's 0x23a514 does, when the
+ * event's wheel positions times Apple's multiplier reach 64 and the event takes the highlight to another letter. The
+ * multiplier, 1 to 32, doubles every 350 ms or so of fast turning and starts again after a pause or a reversal, so
+ * this takes about a second and a half of spinning fast, and an event of one position never does it. In letter mode
+ * it divides the event's positions, Apple's multiplier undone, by four and keeps the remainder for the next event, and
+ * any whole four moves one letter: never more than one a wheel event, however big, as on the 5.5G. Letter mode ends
+ * 600 ms after the wheel last moved, since the 4G's wheel may not report the finger lifting, which ends it on the
+ * 5.5G, or at an event slower than Apple accelerates. The list's draw method, a vtable word, draws the letter after
+ * Apple draws the list, and its event method, another, takes the timer that ends letter mode.
  *
  * It keeps no index. The letter of a row comes from the row's text, asked of the list's commander as the list asks for
  * it to draw, by the rules Apple's own sort follows, so the letters run in the list's order: a jump finds the next
@@ -58,10 +63,11 @@ extern void apple_gc_done(u32 *gc, u32 zero);
 /* The wheel accelerator a list keeps. */
 #define ACCEL_MULTIPLIER 0xc
 #define ACCEL_MOVED 0x10
-#define ACCEL_STEP 0x18
 #define ACCEL_SLOWEST 0x28
-/* Letter mode starts when Apple first doubles the multiplier: where stock starts to skip rows. */
-#define ENTER_MULTIPLIER 2
+/* Letter mode starts when an event's positions times the multiplier reach 64, as the 5.5G's 0x23a514 asks. */
+#define ENTER_MOVEMENT 64
+/* In letter mode four wheel positions make a letter, as the 5.5G counts them. */
+#define LETTER_POSITIONS 4
 
 /* The commander answers a row's text through its vtable + 0x68; Apple's own answers are UTF-8 in its + 0x1520. */
 #define COMMANDER_ROW_TEXT 0x68
@@ -104,7 +110,7 @@ static const unsigned short row_ids[] = {0x3367, 0x336a, 0x336b, 0x336c, 0x336d}
 static int on;
 
 /* Letter mode: the list it is on, or 0; the letter showing, or 0 until the next draw reads it; the wheel positions
- * counted towards the next step; and when the wheel last moved. */
+ * left over from the last step, fewer than four either way; and when the wheel last moved. */
 static struct {
     u32 list, row_id, count_id, letter, last_ms;
     int travel;
@@ -326,11 +332,23 @@ static void step(u32 list, int way)
     apple_view_invalidate(list);
 }
 
+/* Whether moving the highlight by `rows` takes it to another letter. */
+static int changes_letter(u32 list, int rows)
+{
+    int first = (int)word(list + LIST_FIRST), end = (int)word(list + LIST_ROWS), row = (int)cursor_row(list);
+    int target = row + rows;
+    if (target >= end)
+        target = end - 1;
+    if (target < first)
+        target = first;
+    return row_letter(list, (u32)target) != row_letter(list, (u32)row);
+}
+
 /* The wheel has moved a list by r[5] rows, Apple's acceleration done, and is about to move it. */
 void on_wheel(u32 *r)
 {
     u32 list = r[4], accel, speed = r[6], row_id, count_id, multiplier;
-    int moved, unit;
+    int moved, sum;
     if (!on || word(list) != LIST_VTABLE || !(accel = word(list + LIST_ACCEL)))
         return;
     if (mode.list && mode.list != list)
@@ -340,39 +358,33 @@ void on_wheel(u32 *r)
         leave();
         return;
     }
+    /* The event's wheel positions times Apple's multiplier. */
+    moved = (int)word(accel + ACCEL_MOVED);
     if (!mode.list) {
-        if (!r[5] || word(accel + ACCEL_MULTIPLIER) < ENTER_MULTIPLIER || !eligible(list, &row_id, &count_id))
+        if (!r[5] || (moved < 0 ? -moved : moved) < ENTER_MOVEMENT || !eligible(list, &row_id, &count_id))
+            return;
+        mode.row_id = row_id;
+        mode.count_id = count_id;
+        if (!changes_letter(list, (int)r[5]))
             return;
         /* This event moves the list as on stock; the letter is the row it lands on, read when the list draws. */
         mode.list = list;
-        mode.row_id = row_id;
-        mode.count_id = count_id;
         mode.letter = 0;
         mode.travel = 0;
         keep_alive(list);
         apple_view_invalidate(list);
         return;
     }
-    multiplier = word(accel + ACCEL_MULTIPLIER);
-    moved = (int)word(accel + ACCEL_MOVED);
-    /* Apple multiplied the movement by a power of two. */
-    for (; multiplier > 1; multiplier >>= 1)
+    /* Apple multiplied the positions by a power of two. */
+    for (multiplier = word(accel + ACCEL_MULTIPLIER); multiplier > 1; multiplier >>= 1)
         moved = moved < 0 ? -(-moved >> 1) : moved >> 1;
-    unit = (int)word(accel + ACCEL_STEP);
-    if (unit <= 0)
-        unit = 5;
     r[5] = 0;
     keep_alive(list);
-    if (!moved)
-        return;
-    if ((moved < 0) != (mode.travel < 0))
-        mode.travel = 0;
-    mode.travel += moved;
-    while (mode.travel >= unit || mode.travel <= -unit) {
-        int way = mode.travel > 0 ? 1 : -1;
-        mode.travel -= way * unit;
-        step(list, way);
-    }
+    /* As the 5.5G does: divide by four, keep the remainder, and move one letter for any whole four, however many. */
+    sum = mode.travel + moved;
+    mode.travel = sum % LETTER_POSITIONS;
+    if (sum / LETTER_POSITIONS)
+        step(list, sum > 0 ? 1 : -1);
 }
 
 static int is_timer_event(u32 list, u32 event)
