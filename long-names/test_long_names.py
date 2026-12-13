@@ -120,19 +120,30 @@ def shift(before, after):
     return None
 
 
+def torn(before, during, after):
+    """Whether a frame caught the LCD partway through drawing the row: its columns left of some column are the next
+    frame's and the rest the frame before's. How the frames fall against the drawing differs between disks."""
+    if during in (before, after) or shift(before, during) is not None or shift(before, after) is None:
+        return False
+    return any(all(d == a[:c] + b[c:] for b, d, a in zip(before, during, after)) for c in range(1, len(during[0])))
+
+
 def stages(bands):
     """The row's text over time as [offset in px, first frame, frames held], with each change a shift left from the
-    one before, or a jump back to the first frame's text, offset 0. None stands for a change that is neither."""
+    one before, or a jump back to the first frame's text, offset 0. None stands for a change that is neither. A
+    frame caught partway through drawing counts as the frame before it."""
     out = [[0, 0, 1]]
+    last = bands[0]
     for i in range(1, len(bands)):
-        if bands[i] == bands[i - 1]:
+        if bands[i] == last or (i + 1 < len(bands) and torn(last, bands[i], bands[i + 1])):
             out[-1][2] += 1
             continue
         if bands[i] == bands[0]:
             out.append([0, i, 1])
-            continue
-        d = shift(bands[i - 1], bands[i])
-        out.append([None if d is None or out[-1][0] is None else out[-1][0] + d, i, 1])
+        else:
+            d = shift(last, bands[i])
+            out.append([None if d is None or out[-1][0] is None else out[-1][0] + d, i, 1])
+        last = bands[i]
     return out
 
 

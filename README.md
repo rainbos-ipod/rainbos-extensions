@@ -87,7 +87,8 @@ rainbow-emu (`RAINBOW_EMU`), the installer's command line (`RAINBOW_INSTALLER`) 
 testlib (`cd tools/testlib && cargo build --release` there). Some need a research probe built in the firmware
 repository as well; each test's docstring says which. Everything a test writes goes under `build/` here.
 `regress.py` runs every test through the firmware repository's `tools/regress.py`, with each test's output in
-`build/regress/`.
+`build/regress/`. `RAINBOW_DISK_FORMAT=hfs python3 regress.py` runs them on Mac-formatted disks, an Apple partition
+map and HFS+, in place of FAT32.
 
 ## Releases and versions
 

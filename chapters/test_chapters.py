@@ -40,7 +40,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from firmware import CORE, ROOT  # noqa: E402
 sys.path.insert(0, str(HERE))
-from paths import EMU, INSTALLER, STOCK, TESTLIB  # noqa: E402
+from paths import DISK_FORMAT, EMU, INSTALLER, STOCK, TESTLIB  # noqa: E402
 from test_e2e import AREA_BYTES, run, screen_rows  # noqa: E402
 from test_audiobooks import now_playing_times  # noqa: E402
 import chapter_disk  # noqa: E402
@@ -70,9 +70,10 @@ TRACK, DATABASE, MANY = 0, 1, 2
 UP_NEXT_ROWS = 3
 
 # The audio object, which Apple makes at boot before the core loads extensions, so at one address on every disk
-# here; its + 0x2778 is the playing position in ms, which the seek 0xa9c14 stores at 0xa9cbc, so the probe after it
-# logs each seek's target. Next and Previous to a chapter seek through the same call.
-AUDIO = 0x11F377D4
+# of a format here; its + 0x2778 is the playing position in ms, which the seek 0xa9c14 stores at 0xa9cbc, so the probe
+# after it logs each seek's target. Next and Previous to a chapter seek through the same call. On HFS+ Apple's file
+# system takes 108,948 more bytes of heap first; that address is r4 at 0xa9cc0, read over GDB.
+AUDIO = {"fat32": 0x11F377D4, "hfs": 0x11F1CE40}[DISK_FORMAT]
 SEEKS = f"probe-define position {AUDIO + 0x2778:#x} w32\nprobe-at 0xa9cc0 position\n"
 
 # Choosing a chapter opens Now Playing; Menu there goes back to the episodes.
@@ -125,11 +126,13 @@ def build(work=WORK):
     named.write_bytes(chapter_disk.add_chapters(book.read_bytes(), chapter_disk.AAC_CHAPTERS))
     many.write_bytes(chapter_disk.add_chapters(book.read_bytes(), chapter_disk.many_chapters()))
     def disk(name, names, extra=()):
-        img = work / f"disk-{name}.img"
-        run(TESTLIB, "--tracks", 10, "--audio", "--seconds", 600, *(("--covers",) if name == "art" else ()),
-            "--add", f"{chapter_disk.CHAPTER_TRACK_PATH}={named}", "--add", f"{chapter_disk.MANY_PATH}={many}",
-            *(a for n in names for a in ("--add", f"RainbOS/ext/{n}.rbx={work / n}.rbx")), *extra, "--out", img)
-        chapter_disk.disk(str(img), named.stat().st_size, many.stat().st_size)
+        img, db = work / f"disk-{name}.img", work / f"iTunesDB-{name}"
+        args = ("--tracks", 10, "--audio", "--seconds", 600, *(("--covers",) if name == "art" else ()),
+                "--add", f"{chapter_disk.CHAPTER_TRACK_PATH}={named}", "--add", f"{chapter_disk.MANY_PATH}={many}",
+                *(a for n in names for a in ("--add", f"RainbOS/ext/{n}.rbx={work / n}.rbx")), *extra)
+        run(TESTLIB, *args, "--db", db, "--out", img)
+        db.write_bytes(chapter_disk.database(db.read_bytes(), named.stat().st_size, many.stat().st_size))
+        run(TESTLIB, *args, "--itunesdb", db, "--out", img)
         return img
 
     disk("chapters", ("chapters", "up-next"))

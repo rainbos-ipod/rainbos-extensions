@@ -2,15 +2,16 @@
 """Chapters in a testlib disk, for the chapters extension's test (ticket 0136).
 
     chapter_disk.py m4b <in.m4b> <out.m4b> named|<count>
-    chapter_disk.py disk <disk.img> <named.m4b> <many.m4b>
+    chapter_disk.py db <in iTunesDB> <out iTunesDB> <named.m4b> <many.m4b>
 
 `m4b` adds a QuickTime chapter track to a `testlib m4b` book, as iTunes writes one: a `tref`/`chap` box in the audio
 trak naming track 2, and a disabled `text` trak whose samples are the chapter titles, each a 16-bit length and the
 text, UTF-8, or UTF-16BE after a byte order mark, followed by an `encd` box. The chapters are AAC_CHAPTERS for `named`, or `count`
 equal ones named "Chapter 1" on.
 
-`disk` rewrites the iTunesDB of a disk testlib built with `--tracks 10 --audio --seconds 600`, which gives MP3s of
-600 s, and with the two books added at CHAPTER_TRACK_PATH and MANY_PATH. It adds a podcast playlist (an `mhsd` of
+`db` rewrites the iTunesDB of a disk testlib built with `--tracks 10 --audio --seconds 600`, which gives MP3s of
+600 s, and with the two books added at CHAPTER_TRACK_PATH and MANY_PATH, as `--db` wrote it; testlib's `--itunesdb`
+puts the result on the same disk again, in either disk format. It adds a podcast playlist (an `mhsd` of
 type 3, as iTunes 4.9 writes), with two shows:
 
 - Rainbow Cast: "Chapter track", the first book (1 h, AAC_CHAPTERS); "Database chapters", the second song with a
@@ -192,20 +193,7 @@ def chapter_mhod(chapters):
     return (b"mhod", struct.pack("<4sIII8x", b"mhod", 0x18, 24 + len(body), 17) + body, [])
 
 
-def rewrite_disk(img):
-    D = bytearray(Path(img).read_bytes())
-    vol = next(lba for lba in range(0, 200000) if D[lba * 512 + 82:lba * 512 + 87] == b"FAT32") * 512
-    bps, spc, rsv, nfat = struct.unpack_from("<HBHB", D, vol + 11)
-    fatsz, cl = u32(D, vol + 36), bps * spc
-    fat0 = vol + rsv * bps
-    data0 = fat0 + nfat * fatsz * bps
-    cpos = lambda c: data0 + (c - 2) * cl
-    ent = D.find(b"ITUNESDB   ")
-    first = struct.unpack_from("<H", D, ent + 20)[0] << 16 | struct.unpack_from("<H", D, ent + 26)[0]
-    size, chain = u32(D, ent + 28), [first]
-    while (n := u32(D, fat0 + 4 * chain[-1]) & 0x0FFFFFFF) < 0x0FFFFFF8:
-        chain.append(n)
-    old = b"".join(D[cpos(c):cpos(c) + cl] for c in chain)[:size]
+def rewrite_db(old):
     db, _ = parse(old, 0)
     tracks_sd = next(k for k in db[2] if u32(k[1], 12) == 1)
     pl_sd = next(k for k in db[2] if u32(k[1], 12) == 2)
@@ -233,12 +221,12 @@ def rewrite_disk(img):
         kids.append(smhod(14, f"About {title}: a short description."))
         mhits[i] = (t[0], bytes(h), kids + list(extra))
 
-    return D, (vol, fat0, fatsz, bps, nfat, cl, cpos, ent, chain), db, tracks_sd, pl_sd, ids, set_track
+    return db, tracks_sd, pl_sd, ids, set_track
 
 
-def disk(img, chapter_bytes, many_bytes):
-    D, fs, db, tracks_sd, pl_sd, ids, set_track = rewrite_disk(img)
-    vol, fat0, fatsz, bps, nfat, cl, cpos, ent, chain = fs
+def database(old, chapter_bytes, many_bytes):
+    """The iTunesDB `old` with the podcast playlist and its episodes."""
+    db, tracks_sd, pl_sd, ids, set_track = rewrite_db(old)
     colon = lambda p: ":" + p.replace("/", ":")
     set_track(0, EPISODES[0], colon(CHAPTER_TRACK_PATH), chapter_bytes)
     set_track(1, EPISODES[1], extra=[chapter_mhod(DB_CHAPTERS)])
@@ -260,23 +248,7 @@ def disk(img, chapter_bytes, many_bytes):
     mhlp = pl_sd[2][0]
     sd3 = (b"mhsd", bytes(sd3_hdr), [(b"mhlp", mhlp[1], list(mhlp[2]) + [(b"mhyp", bytes(hdr), items)])])
     db = (db[0], db[1], [tracks_sd, sd3, pl_sd] + [k for k in db[2] if u32(k[1], 12) not in (1, 2)])
-    new = ser(db)
-    need = (len(new) + cl - 1) // cl
-    c = 3
-    while len(chain) < need:
-        while u32(D, fat0 + 4 * c) & 0x0FFFFFFF:
-            c += 1
-        chain.append(c)
-        c += 1
-    for k in range(nfat):
-        base = fat0 + k * fatsz * bps
-        for a, b in zip(chain, chain[1:] + [0x0FFFFFFF]):
-            struct.pack_into("<I", D, base + 4 * a, b)
-    for i, c in enumerate(chain):
-        blk = new[i * cl:(i + 1) * cl]
-        D[cpos(c):cpos(c) + len(blk)] = blk
-    struct.pack_into("<I", D, ent + 28, len(new))
-    Path(img).write_bytes(D)
+    return ser(db)
 
 
 def main():
@@ -284,9 +256,9 @@ def main():
         src, dst, what = sys.argv[2:5]
         chapters = many_chapters(n=int(what)) if what.isdigit() else AAC_CHAPTERS
         Path(dst).write_bytes(add_chapters(Path(src).read_bytes(), chapters))
-    elif sys.argv[1] == "disk":
-        img = sys.argv[2]
-        disk(img, *(Path(b).stat().st_size for b in sys.argv[3:5]))
+    elif sys.argv[1] == "db":
+        src, dst = sys.argv[2:4]
+        Path(dst).write_bytes(database(Path(src).read_bytes(), *(Path(b).stat().st_size for b in sys.argv[4:6])))
     else:
         raise SystemExit(__doc__)
 

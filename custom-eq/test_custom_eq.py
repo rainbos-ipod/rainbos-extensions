@@ -146,20 +146,6 @@ def design_peak_db(gains):
     return max(design_db(gains, hz) for hz in range(10, RATE // 2, 5))
 
 
-def delete_file(image, short_name):
-    """Deletes a file from a testlib disk's FAT volume as a host would: marks its 8.3 entry and the long-name
-    entries before it free. The clusters stay allocated, which nothing here reads."""
-    data = bytearray(image.read_bytes())
-    at = data.find(short_name)
-    assert at > 0 and at % 32 == 0, short_name
-    data[at] = 0xE5
-    lfn = at - 32
-    while data[lfn + 11] == 0x0F:
-        data[lfn] = 0xE5
-        lfn -= 32
-    image.write_bytes(bytes(data))
-
-
 def preferences_eq(image):
     """The EQ preset Apple's Preferences file on a disk names, or None without the file."""
     r = subprocess.run([str(TESTLIB), "cat", str(image), PREFS], capture_output=True)
@@ -225,7 +211,7 @@ class CustomEqInEmulator(unittest.TestCase):
         cls.logs = emulate(area, runs)
 
         shutil.copy(WORK / "set-1000.img", WORK / "removed-disk.img")
-        delete_file(WORK / "removed-disk.img", b"CUSTOM~1RBX")
+        run(TESTLIB, "rm", WORK / "removed-disk.img", EXT)
         again = (BOOT_SAVED + TO_CUSTOM_EQ + "press select\nwait 1s\n" + ROW * 4 + "wait 500ms\nscreenshot again.png\n"
                  + SHOW_EQ + PLAY)
         cls.logs.update(emulate(area, {"again": ("set-1000.img", again),
