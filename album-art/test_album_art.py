@@ -31,7 +31,7 @@ filter and every kind of deflate block, one wider than 768 pixels; a 300- and a 
 Cover 1's song with the placeholder; update, Update Album Art from Settings with screenshots of its progress and
 result, of the result after Select and a turn of the wheel, which leave it as it is (ticket 0111), then Late Cover 1's song with its new art, made from a PNG; nothing, the same on a disk with nothing to make;
 stop, Menu while the 1,400-pixel cover decodes; again, the next boot of the update run's disk. Three more plug USB
-in during a run (ticket 0126): while it looks, on a library of 3,000 songs, while it makes art, and while its last
+in during a run (ticket 0126): while it looks, on a library of 10,000 songs, while it makes art, and while its last
 slice writes covers.bin; each gets past disk mode's unmount, and after unplugging the last two run it again. It compares the new
 pictures with what the installer makes of the same files, within a
 tolerance, and prints the time per album. From the core's report it checks that the heap the extension holds and the
@@ -429,7 +429,10 @@ STOP_SCRIPT = (ENGLISH + TO_ITEM + "press select\nwait 700ms\npress menu\nwait 1
 AGAIN_SCRIPT = ENGLISH + TO_ITEM + "press select\nwait 4s\nscreenshot again.png\nwait 10s\n"
 # Ticket 0126: a computer takes the player over USB while Update Album Art runs. Disk mode unmounts the data volume
 # about a second after the plug, in the interface task, between two of the run's slices. Looking takes one slice on
-# this library, so that run uses a library of 3,000 songs and no covers.bin. Making: the second cover, 1,400 pixels,
+# this library, so that run uses a library of 10,000 songs without audio and no covers.bin, whose looking lasts
+# 15.7 s on FAT32 and 11.7 s on HFS+ without USB (ticket 0206). 3,000 songs with audio took 3.6 s and 2.5 s, and with
+# the cable in the run's slices come faster: on HFS+ looking ended 1.4 s after the plug, before disk mode began at
+# 1.6 s, and the run stopped while making art. Making: the second cover, 1,400 pixels,
 # decodes. Writing: the computer sets the configuration during the run's last slice, which writes covers.bin,
 # measured with probes at the extension's code; the unmount waits for the slice. After unplugging, back to Settings
 # and Update Album Art again: the wheel's first turn no longer loses positions. Each ends with 10 s for the core to
@@ -513,9 +516,9 @@ class UpdateAlbumArtInEmulator(unittest.TestCase):
         cls.installer = covers(cls.installer_bin)
         run(TESTLIB, *late, *ext, "--add", f"RainbOS/art/covers.bin={installer_bin}", "--out",
             UPDATE / "disk-nothing.img")
-        # 3,000 songs and RainbOS/art with no covers.bin, so that looking takes many slices.
+        # 10,000 songs and RainbOS/art with no covers.bin, so that looking lasts past disk mode's unmount.
         (UPDATE / "art-folder.txt").write_text("RainbOS/art, without covers.bin\n")
-        run(TESTLIB, "--tracks", 3000, "--audio", "--covers", *ext, "--add",
+        run(TESTLIB, "--tracks", 10000, *ext, "--add",
             f"RainbOS/art/folder.txt={UPDATE / 'art-folder.txt'}", "--out", UPDATE / "disk-big.img")
 
         def start(name, disk, script):
@@ -675,7 +678,7 @@ class UpdateAlbumArtInEmulator(unittest.TestCase):
             with self.subTest(name):
                 self.assertIn(f"album-art: Update Album Art stopped for a USB connection while {phase}; kept none "
                               f"of its {albums} albums", self.loads[name])
-        # The 3,000-song library had no covers.bin, and the stopped run made none.
+        # The 10,000-song library had no covers.bin, and the stopped run made none.
         self.assertEqual(self.cat("usb-looking", "RainbOS/art/covers.bin"), b"")
         self.assertEqual(self.cat("usb-looking", "RainbOS/art/covers.new"), b"")
         self.assertEqual(self.cat("usb-making", "RainbOS/art/covers.new"), b"")
