@@ -628,7 +628,7 @@ COLD static int atom(u32 start, u32 end, u32 tag, u32 *body, u32 *body_end)
 /* The n-th picture in an MP4 file's covr, one in each of its data atoms. */
 COLD static int mp4_picture(u32 n, u32 *at, u32 *end)
 {
-    int size = apple_seek(song_fd, 0, FROM_END);
+    int size = file_size(song_fd);
     u32 s = 0, e = size > 0 ? (u32)size : 0, b, be;
     static const u32 path[] = {0x766f6f6d, 0x61746475, 0x6174656d, 0x74736c69, 0x72766f63};
     for (u32 i = 0; i < sizeof path / sizeof path[0]; i++) {
@@ -704,7 +704,7 @@ COLD static int start_thumb(const struct album *a)
         say("album-art: %s: could not open %s, error %u; trying its songs' covers", album_name, path, (u32)-song_fd);
         return NEXT_TRACK;
     }
-    int size = apple_seek(song_fd, 0, FROM_END);
+    int size = file_size(song_fd);
     u32 need = a->thumb_at + (u32)a->thumb_stride * a->thumb_h;
     if (size < 0 || (u32)size < need || need < a->thumb_at) {
         say("album-art: %s: %s is shorter than its thumbnail; trying its songs' covers", album_name, path);
@@ -915,10 +915,7 @@ COLD static void make_some(u32 until)
                 jpeg_picture(window);
                 window_use(-1);
                 /* Each picture at its place, so a short write fails its album and shifts no other (ticket 0155). */
-                u32 at = added * PICTURE_BYTES;
-                int to = apple_seek(scratch_fd, (int)at, FROM_START);
-                /* HFS+ answers any seek in an empty file with 1, and update.tmp is empty only before the first. */
-                if ((to == (int)at || (!at && to == 1)) &&
+                if (!seek_to(scratch_fd, added * PICTURE_BYTES) &&
                     apple_write(scratch_fd, window, PICTURE_BYTES) == PICTURE_BYTES) {
                     album_done(ART);
                     continue;

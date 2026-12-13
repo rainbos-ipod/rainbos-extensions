@@ -243,9 +243,21 @@ notify 1, which posts a message with the volume; its other call, at `0xe73c0`, p
 `sdk/apple.ld` does not name it yet, so the extension calls the address. A Mac-formatted player differs from a FAT32
 one in two more ways the run meets (both found in rainbow-emu): listing a folder that is not there fails on HFS+
 where FAT32 lists it as empty, so a folder that will not list counts as no `covers.bin` when `RainbOS` lists no
-`art`; and on HFS+ any seek in an empty file answers 1, so the first picture's seek in the new `update.tmp` and the
-size of an empty `covers.bin` allow for it. A seek past the end fails on HFS+ (-7), where FAT32 stops at the end;
-the run never seeks past the end.
+`art`; and on HFS+ a seek in an empty file answers 1, which the first picture's seek in the new `update.tmp` meets.
+A seek past the end fails on HFS+ (-7), where FAT32 stops at the end; the run never seeks past the end.
+
+**File sizes on HFS+** (ticket 0204). The empty file is one case of a wider rule, measured in rainbow-emu: Apple's
+HFS+ seek answers 1, not the position, when the target is the end of a file whose size is a whole number of
+allocation blocks, 4,096 bytes on the volumes tested, and the empty file included. It still moves there. Every other
+seek answers the position. Version 1.4 before this ticket took sizes from a seek to the end, so iOpenPod's
+1,024,000-byte `F1060_1.ithmb` read as 1 byte long and its albums fell back on their songs' covers, and the 65th
+picture's seek in `update.tmp`, to 36,864 bytes, nine blocks, failed with every one after it. `file_size()` now
+takes a 1 from the seek to the end as 0, 1 or whole blocks: a seek to 0 answers 1 only in an empty file, and a
+1-byte file will not read at offset 1. For whole blocks it doubles a count of 512-byte sectors until the seek
+answers -7, then halves the gap until it answers 1: at most 25 seeks for a 1 MB file. It does not assume the block
+size, only that it is a whole number of sectors. The `.ithmb`, an MP4 song, `covers.bin` and `covers.new` all take
+their size from it. `seek_to()`, for the picture's place in `update.tmp`, takes 1 as the position when the target is
+a whole number of sectors; on FAT32 a seek answers 1 there only in a file 1 byte long, which Album Art never writes.
 
 **Keeping the art** (ticket 0154). Apple's open fails with -12 for a file that is not there, and with -12, -19 or -1
 at times for one that is, so a failed open of `covers.bin` alone does not mean there is none: the run lists
@@ -365,7 +377,8 @@ album list; and the albums skipped this run, 2,048. The block still comes out of
 the free heap at the main menu is 26,168 bytes lower than with 1.2's screen of text, and the lowest free heap
 through Now Playing stays within ticket 0050's margin. Version 1.4 (ticket 0201) adds 464 bytes of code, an image
 of 48,424 bytes and a loader block of 83,116, for making `RainbOS\art` and for HFS+'s answers to a seek in an empty
-file.
+file. Reading file sizes right on HFS+ (ticket 0204) adds 344 bytes: an image of 48,768 bytes, and a loader block of
+83,600 where the same core gave 83,256 before it.
 
 The free heap is on the update test's library with its eleven late albums, after choosing English; without the
 extension it is 1,844,824, so Apple's read-ahead cache still gives up the same one block and the extra 5,600 bytes
@@ -446,6 +459,13 @@ made by giving a second case's songs its name; and three albums with thumbnails 
 iOpenPod writes it, linked by testlib's database IDs: one whose files hold no cover, one whose files hold another,
 stale cover, and one whose thumbnail is on its second song. It checks the result's sentence counts the albums.
 
+`ManyNewAlbumsInEmulator` (ticket 0204) runs Update Album Art on a 30-song library with the installer's
+`covers.bin` and 70 late albums, each a flat grey 64-pixel PNG, neighbours' greys far apart. 64 pictures fill
+`update.tmp` to nine 4,096-byte blocks, so on HFS+ the 65th picture's seek lands on the end of a file a whole number
+of blocks long. It checks `covers.bin` is whole and every late album has a picture of its own grey. The load log
+stops at 4 KiB, partway through the albums' lines, so the test reads the result from `covers.bin`. The audit cases'
+`F1060_1.ithmb` is 1,024,000 bytes, 250 blocks, so on HFS+ they also read a block-sized thumbnail file.
+
 `IOpenPodLibraryInEmulator` runs Update Album Art on a library iOpenPod's own library API writes for a 4G mono,
 [`iopenpod_library.py`](iopenpod_library.py): its iTunesDB, ArtworkDB, `F1060_1.ithmb` and songs, four albums whose
 art is only in the thumbnails, one with a stale cover in its files. It checks every song's album gets its
@@ -467,7 +487,11 @@ ID3 frame size that wraps, a huge picture); whole runs over a volume in memory, 
 that fails at boot and once more, one that never opens, none at all, a newer version, a stale `covers.new`, a copy
 over `covers.bin` cut short and finished at the next boot, and disk mode unmounting inside the write; ticket 0201's
 volume without `RainbOS\art`, as FAT32 and as HFS+ (`--hfs`: a missing folder will not list, no file opens for
-writing in one, a seek in an empty file answers 1), and an empty `covers.bin` beside a whole `covers.new` on HFS+; ticket 0155's
+writing in one, a seek to the end of a file a whole number of 4,096-byte blocks long, the empty file included,
+answers 1), and an empty `covers.bin` beside a whole `covers.new` on HFS+; ticket 0204's files a whole number of
+blocks long, as FAT32 and as HFS+ (a `covers.bin` beside a stale `covers.new`, a run whose new `covers.bin` comes
+out 8,192 bytes, the same `covers.new` copied at the next boot, an MP4 song, 70 new albums, and iOpenPod's
+1,024,000-byte `.ithmb`); ticket 0155's
 pictures (ID3v2.4 with plain and syncsafe sizes, JPEGs cut off or without an end marker, separate scans, a white
 3,200-pixel PNG at 1/8, transparency by alpha at 8 and 16 bits and by `tRNS`, RGB JPEGs, a short write to
 `update.tmp`), each compared with the source's block means; ticket 0156's (each picture in a file tried, front

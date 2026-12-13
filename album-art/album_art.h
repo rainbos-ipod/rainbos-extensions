@@ -96,9 +96,14 @@ extern int covers_state;
 /* Set from the moment disk mode unmounts the data volume until the next draw or run opens covers.bin again: no
  * file may be opened meanwhile. */
 extern int volume_gone;
-/* A file's size from a seek to its end, or a negative error. HFS+ answers any seek in an empty file with 1, where a
- * file of 1 byte seeks back to 0 (ticket 0201). */
+/* Apple's HFS+ seek moves to the end of a file whose size is a whole number of allocation blocks, the empty file
+ * included, and answers 1, not the position; every other seek answers the position, and one past the end -7
+ * (tickets 0201 and 0204). A block is a whole number of 512-byte sectors, so the checks go by sectors. */
+#define SECTOR_BYTES 512
+/* A file's size, or a negative error; leaves the position anywhere. */
 int file_size(int fd);
+/* Seeks from the start: 0 once the position is `at`, or -1. */
+int seek_to(int fd, u32 at);
 /* FNV-1a 64 of a whole file, read through the window; of nothing for a file that is not there. 0, or -1 when a read
  * fails. */
 int file_print(const char *path, u32 *hi, u32 *lo);

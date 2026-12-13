@@ -19,6 +19,8 @@ made here from generated pixels by pictures.py, so nothing here holds Apple's by
   that fails, a covers.bin of a newer version, a covers.new left over, and disk mode unmounting during the write.
 - No art folder, ticket 0201: a run on a volume without RainbOS/art makes it, with the harness acting as FAT32 and as
   HFS+, and on HFS+ an empty covers.bin beside a whole covers.new is replaced.
+- File sizes on HFS+, ticket 0204: covers.bin, covers.new, an MP4 song and an .ithmb a whole number of 4,096-byte
+  blocks long, whose seek to the end HFS+ answers with 1, and 70 new albums, past update.tmp's 64 pictures in 9 blocks.
 
 Needs clang. Everything it writes goes under build/album-art-native.
 """
@@ -590,14 +592,14 @@ class IOpenPodThumbnails(unittest.TestCase):
         self.assertLessEqual(sum(diffs) / len(diffs), MEAN_TOLERANCE)
         self.assertLessEqual(max(diffs), MAX_TOLERANCE)
 
-    def library(self, name, **options):
+    def library(self, name, *run_options, **options):
         stale = P.id3([("APIC", P.apic(P.png(stripes(4, 64), colour="grey")))])
         albums = {"Stripped": [PLAIN_SONG, PLAIN_SONG], "Edited": [stale, stale],
                   "Second Song": [PLAIN_SONG, PLAIN_SONG], "Apple Synced": [cover_song((0, 0, 0))],
                   "No Art": [PLAIN_SONG]}
         thumbnails = {"Stripped": [stripes(0), stripes(0)], "Edited": [stripes(1), stripes(1)],
                       "Second Song": [None, stripes(2)]}
-        return run_update(make_volume(name, albums, thumbnails=thumbnails, **options))
+        return run_update(make_volume(name, albums, thumbnails=thumbnails, **options), *run_options)
 
     def check(self, after):
         self.assert_like(self.art(after, "Stripped"), stripes(0))
@@ -610,6 +612,15 @@ class IOpenPodThumbnails(unittest.TestCase):
         printed, after = self.library("thumbnails")
         self.check(after)
         self.assertIn("album-art: Edited: 320 x 320 thumbnail at 1/1", printed)
+        self.assertEqual(said(printed), ["5 new albums. Added art for 4. 1 has no art."])
+
+    def test_on_hfs_plus_a_thumbnail_file_a_whole_number_of_blocks_long_is_read(self):
+        # Ticket 0204: five 320-pixel thumbnails make 1,024,000 bytes, 250 blocks of 4,096, as iOpenPod's file was.
+        printed, after = self.library("thumbnails-hfs", "--hfs")
+        ithmb = WORK / "volumes/thumbnails-hfs/iPod_Control/Artwork/F1060_1.ithmb"
+        self.assertEqual(ithmb.stat().st_size, 1024000)
+        self.assertNotIn("is shorter than its thumbnail", printed)
+        self.check(after)
         self.assertEqual(said(printed), ["5 new albums. Added art for 4. 1 has no art."])
 
     def test_the_mhit_s_image_id_links_a_track_to_its_thumbnail(self):
@@ -657,6 +668,90 @@ class IOpenPodThumbnails(unittest.TestCase):
         (art / "F1017_1.ithmb").write_bytes(P.rgb565(small, stride=288))
         printed, after = run_update(volume)
         self.assert_like(self.art(after, "Small"), small)
+
+
+def padded_covers(entries, pictures):
+    """OLD with filler albums, so the file holds this many entries and pictures, each filler's picture its own."""
+    out = dict(OLD)
+    for n in range(entries - len(OLD)):
+        out[P.key(f"Filler {n}", ARTIST)] = bytes([n + 1]) * 576 if n < pictures - 1 else None
+    return P.covers_file(out)
+
+
+class FileSizesOnHfsPlus(unittest.TestCase):
+    """Ticket 0204: on HFS+ a seek to the end of a file whose size is a whole number of blocks answers 1, not the
+    position. Each case runs with the harness acting as FAT32 and as HFS+."""
+
+    albums = KeepingTheArt.albums
+
+    def assert_kept_and_added(self, after, old):
+        new = P.read_covers((after / "RainbOS/art/covers.bin").read_bytes())
+        for k, picture in P.read_covers(old).items():
+            self.assertEqual(new.get(k, "missing"), picture)
+        self.assertIsNotNone(new[P.key("New Art", ARTIST)])
+        self.assertIsNone(new[P.key("New None", ARTIST)])
+        self.assertEqual(len(new), len(P.read_covers(old)) + 2)
+
+    def test_a_covers_bin_a_whole_number_of_blocks_long_is_whole_and_no_stale_covers_new_replaces_it(self):
+        old = padded_covers(56, 13)
+        self.assertEqual(len(old), 8192)
+        stale = P.covers_file({P.key("Gone", ARTIST): OLD_PICTURE})
+        for options in ((), ("--hfs",)):
+            with self.subTest(options):
+                volume = make_volume("blocks-old", self.albums, old, {"RainbOS/art/covers.new": stale})
+                printed, after = run_update(volume, *options)
+                self.assertIn("covers.new was made from another covers.bin", printed)
+                self.assertEqual(said(printed), ["2 new albums. Added art for 1. 1 has no art."])
+                self.assert_kept_and_added(after, old)
+                self.assertEqual((after / "RainbOS/art/covers.new").read_bytes(), b"")
+
+    def test_a_run_whose_covers_bin_comes_out_a_whole_number_of_blocks_long_writes_it(self):
+        old = padded_covers(54, 12)
+        for options in ((), ("--hfs",)):
+            with self.subTest(options):
+                printed, after = run_update(make_volume("blocks-new", self.albums, old), *options)
+                self.assertEqual(len((after / "RainbOS/art/covers.bin").read_bytes()), 8192)
+                self.assertEqual(said(printed), ["2 new albums. Added art for 1. 1 has no art."])
+                self.assert_kept_and_added(after, old)
+                self.assertEqual((after / "RainbOS/art/covers.new").read_bytes(), b"")
+
+    def test_a_whole_covers_new_a_whole_number_of_blocks_long_is_copied_at_the_next_boot(self):
+        old = padded_covers(54, 12)
+        for options in ((), ("--hfs",)):
+            with self.subTest(options):
+                volume = make_volume("blocks-copy", self.albums, old)
+                printed, after = run_update(volume, "--fail-open", "RainbOS/art/covers.bin=3:1:-12", *options)
+                self.assertIn("could not copy covers.new over covers.bin", printed)
+                self.assertEqual(len((after / "RainbOS/art/covers.new").read_bytes()), 8192)
+                printed, again = run_update(after, "--runs", 0, *options)
+                self.assertIn("finished copying covers.new over covers.bin", printed)
+                self.assert_kept_and_added(again, old)
+
+    def test_an_mp4_song_a_whole_number_of_blocks_long_gives_its_cover(self):
+        song = P.m4a([(P.png(P.flat(64, 64, (0, 0, 0))), 14)])
+        # A free atom at the end pads the file to two blocks.
+        pad = 8192 - len(song)
+        song += struct.pack(">I", pad) + b"free" + bytes(pad - 8)
+        self.assertEqual(len(song), 8192)
+        for options in ((), ("--hfs",)):
+            with self.subTest(options):
+                printed, after = run_update(make_volume("blocks-mp4", {"Mp4": [song]}), *options)
+                self.assertEqual(said(printed), ["1 new album. Added art for 1."])
+
+    def test_more_than_64_new_albums_all_get_art(self):
+        # update.tmp holds 64 pictures in 36,864 bytes, nine blocks, so the 65th picture's seek lands on its end.
+        greys = [(n * 73) % 256 for n in range(70)]
+        albums = {f"Album {n:02}": [cover_song((g, g, g))] for n, g in enumerate(greys)}
+        for options in ((), ("--hfs",)):
+            with self.subTest(options):
+                printed, after = run_update(make_volume("many", albums), *options)
+                self.assertEqual(said(printed), ["70 new albums. Added art for 70."])
+                art = P.read_covers((after / "RainbOS/art/covers.bin").read_bytes())
+                for n, g in enumerate(greys):
+                    picture = art.get(P.key(f"Album {n:02}", ARTIST))
+                    self.assertIsInstance(picture, bytes, n)
+                    ours = P.block_means(P.shades_to_greys(picture))
+                    self.assertLessEqual(abs(sum(ours) / len(ours) - g), MEAN_TOLERANCE, n)
 
 
 if __name__ == "__main__":

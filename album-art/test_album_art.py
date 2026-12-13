@@ -39,6 +39,7 @@ and row (ticket 0100).
 
 AuditCasesInEmulator runs Update Album Art once on the audit's hard cases, tickets 0153 to 0157, each a late album
 whose cover or songs pictures.py or testlib makes, with Hold Menu and a stale covers.new on the disk.
+ManyNewAlbumsInEmulator, ticket 0204, runs it on 70 late albums, more than update.tmp's 64 pictures in 9 blocks.
 IOpenPodLibraryInEmulator runs it on a library iOpenPod itself writes, when IOPENPOD_SRC and IOPENPOD_PYTHON name
 its checkout and a Python with its dependencies. NoArtFolderInEmulator, ticket 0201, runs it with no RainbOS/art on
 testlib's FAT32 disk and on the same files in an HFS+ volume behind an Apple partition map, made and read back with
@@ -955,6 +956,7 @@ class AuditCasesInEmulator(unittest.TestCase):
                 f = W / f"song-{len(added)}.bin"
                 f.write_bytes(data)
                 added += ["--add", f"{path}={f}"]
+        cls.ithmb_bytes = len(ithmb)
         if images:
             (W / "ArtworkDB").write_bytes(P.artworkdb(images))
             (W / "F1060_1.ithmb").write_bytes(ithmb)
@@ -1058,6 +1060,9 @@ class AuditCasesInEmulator(unittest.TestCase):
         self.assertIn(f"album-art: the screen says: {n} new albums. Added art for {n - 1}. Could not read 1.", self.load)
 
     def test_iopenpod_s_thumbnails_come_first_and_embedded_covers_only_without_one(self):
+        # Five 320-pixel thumbnails, 1,024,000 bytes: 250 blocks of 4,096, which HFS+ seeks to the end of with 1
+        # (ticket 0204).
+        self.assertEqual(self.ithmb_bytes, 1024000)
         self.assert_like("thumbnails, files stripped", band(0))
         self.assert_like("thumbnail over a stale cover", band(1))
         self.assert_like("thumbnail on the second song", band(2))
@@ -1070,6 +1075,71 @@ class AuditCasesInEmulator(unittest.TestCase):
         for name in ("png 1x1", "jpeg 1x1"):
             with self.subTest(name):
                 self.assert_like(name, RED_1, ycbcr=name.startswith("jpeg"))
+
+
+# ---- More than 64 new albums, ticket 0204 ----------------------------------------------------------------------------
+
+MANY_WORK = WORK / "many"
+# 70 late albums, each a flat grey 64-pixel PNG, neighbours far apart so a picture in another album's place shows.
+# update.tmp holds 64 pictures in 36,864 bytes, nine 4,096-byte blocks, so on HFS+ the 65th picture's seek lands on
+# the end of a file a whole number of blocks long.
+MANY_GREYS = [(n * 73) % 256 for n in range(70)]
+MANY_SCRIPT = ENGLISH + TO_ITEM + "press select\nwait 60s\nscreenshot result.png\nwait 10s\n"
+
+
+class ManyNewAlbumsInEmulator(unittest.TestCase):
+    """Update Album Art on 70 late albums, more than 64, on the disk format RAINBOW_DISK_FORMAT names."""
+
+    @classmethod
+    def setUpClass(cls):
+        for p in (STOCK, EMU, INSTALLER, TESTLIB):
+            if not p.exists():
+                raise unittest.SkipTest(f"{p} is missing; see core/test_e2e.py")
+        W = MANY_WORK
+        W.mkdir(parents=True, exist_ok=True)
+        area = firmware_area(W)
+        library_args = ("--tracks", 30, "--audio")
+        run(TESTLIB, *library_args, "--out", W / "library.img")
+        volume = W / "volume"
+        shutil.rmtree(volume, ignore_errors=True)
+        run(TESTLIB, "export", W / "library.img", volume)
+        run(INSTALLER, "covers", "--volume", volume)
+        cls.before = (volume / "RainbOS/art/covers.bin").read_bytes()
+        late = list(library_args)
+        for n, g in enumerate(MANY_GREYS):
+            path = W / f"grey-{n + 1}.png"
+            path.write_bytes(P.png(P.flat(64, 64, (g, g, g))))
+            late += ["--late-cover", path]
+        run(TESTLIB, *late, "--add", f"RainbOS/ext/album-art.rbx={W / 'album-art.rbx'}",
+            "--add", f"RainbOS/art/covers.bin={volume / 'RainbOS/art/covers.bin'}", "--out", W / "disk.img")
+        (W / "update.txt").write_text(MANY_SCRIPT)
+        shutil.rmtree(W / "update", ignore_errors=True)
+        (W / "update").mkdir()
+        p = subprocess.run([str(EMU), "--firmware", str(area), "--disk", str(W / "disk.img"), "--board", "0x50013",
+                            "--quiet", "--power", "battery", "--script", str(W / "update.txt"), "--out",
+                            str(W / "update"), "--save-disk", str(W / "update.img")],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        cls.log = p.stdout
+
+        def cat(path):
+            r = subprocess.run([str(TESTLIB), "cat", str(W / "update.img"), path], capture_output=True)
+            return r.stdout if r.returncode == 0 else b""
+        cls.load = cat("RainbOS/load.txt").decode(errors="replace")
+        cls.after = cat("RainbOS/art/covers.bin")
+
+    def test_every_new_album_gets_its_own_picture(self):
+        # The load log stops at 4 KiB, partway through the albums' lines, so covers.bin tells the result.
+        self.assertIn("end of script", self.log)
+        self.assertNotIn("could not be written", self.load)
+        self.assertTrue(header_whole(self.after), self.load)
+        art = picture_shades(self.after)
+        self.assertEqual(len(art), len(picture_shades(self.before)) + len(MANY_GREYS))
+        for i, g in enumerate(MANY_GREYS):
+            with self.subTest(album=i + 1):
+                picture = art.get(key(f"Late Cover {i + 1}", LATE_ARTIST))
+                self.assertIsInstance(picture, bytes)
+                greys = P.block_means(P.shades_to_greys(picture))
+                self.assertLessEqual(abs(sum(greys) / len(greys) - g), MEAN_TOLERANCE)
 
 
 # ---- A library iOpenPod wrote, ticket 0157 ---------------------------------------------------------------------------

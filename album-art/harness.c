@@ -11,8 +11,9 @@
  * counting from 1 and the open at boot; --short-write <path>=<n> makes the n-th write to it fall short;
  * --unmount-at-write <path>=<n> has disk mode unmount the volume inside the n-th write to it; --stop-after <n>
  * stops after n slices as Menu would; --runs <n> runs it n times, 0 for a boot alone; --hfs has the files act as
- * 3.1.1's HFS+ driver's do (ticket 0201): a folder that is not there will not list, no file opens for writing in
- * one, any seek in an empty file answers 1 and one past the end fails. */
+ * 3.1.1's HFS+ driver's do (tickets 0201 and 0204): a folder that is not there will not list, no file opens for
+ * writing in one, a seek to the end of a file whose size is a whole number of 4,096-byte blocks, the empty file
+ * included, moves there and answers 1, and one past the end fails. */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -53,6 +54,7 @@ static int opens_now;
 /* The volume's folders, each a path from its root: those loaded and those apple_mkdir made. */
 static char folders[256][256];
 static int nfolders, hfs;
+#define HFS_BLOCK 4096
 /* Disk mode has unmounted the volume: every open from then on is counted as a fault. */
 static int unmounted, opened_after_unmount;
 static void unmount(void);
@@ -221,13 +223,13 @@ int apple_seek(int fd, int offset, int whence)
         return -1;
     struct file *f = &files[handles[h].file];
     long to = whence == 1 ? (long)f->size + offset : offset;
-    if (hfs && !f->size)
-        return 1;
     if (hfs && to > (long)f->size)
         return -7;
     if (to < 0 || to > (long)f->size)
         return -1;
     handles[h].pos = (unsigned)to;
+    if (hfs && to == (long)f->size && f->size % HFS_BLOCK == 0)
+        return 1;
     return (int)to;
 }
 

@@ -366,10 +366,45 @@ int art_folder_make(void)
     return made;
 }
 
+int seek_to(int fd, u32 at)
+{
+    int to = apple_seek(fd, (int)at, FROM_START);
+    return to == (int)at || (to == 1 && at % SECTOR_BYTES == 0) ? 0 : -1;
+}
+
+/* Where a seek to n sectors lands: -1 short of the end, 0 at it, 1 past it, or 2 for an answer HFS+ never gives. */
+static int sectors_vs_end(int fd, u32 n)
+{
+    int to = apple_seek(fd, (int)(n * SECTOR_BYTES), FROM_START);
+    return to == (int)(n * SECTOR_BYTES) ? -1 : to == 1 ? 0 : to < 0 ? 1 : 2;
+}
+
 int file_size(int fd)
 {
-    int size = apple_seek(fd, 0, FROM_END);
-    return size == 1 && apple_seek(fd, 0, FROM_START) == 1 ? 0 : size;
+    u32 byte, below, above;
+    int size = apple_seek(fd, 0, FROM_END), at;
+    if (size != 1)
+        return size;
+    /* 1 byte long, or on HFS+ empty or a whole number of blocks. Empty answers 1 at 0; 1 byte will not read at 1. */
+    if (apple_seek(fd, 0, FROM_START) == 1)
+        return 0;
+    if (apple_seek(fd, 1, FROM_START) != 1 || apple_read(fd, &byte, 1) != 1)
+        return 1;
+    /* Whole blocks: double the sectors until past the end, then halve the gap down to the sector that is the end. */
+    for (below = 0, above = 1; (at = sectors_vs_end(fd, above)) < 0; below = above, above *= 2)
+        if (above >= 0x200000u)
+            return -1;
+    while (at == 1 && above - below > 1) {
+        u32 mid = below + (above - below) / 2;
+        int m = sectors_vs_end(fd, mid);
+        if (m < 0) {
+            below = mid;
+        } else {
+            above = mid;
+            at = m;
+        }
+    }
+    return at == 0 ? (int)(above * SECTOR_BYTES) : -1;
 }
 
 int file_print(const char *path, u32 *hi, u32 *lo)
@@ -431,7 +466,7 @@ COLD static int complete(const char *path)
     if (f < 0)
         return -1;
     if (apple_read(f, h, sizeof h) == sizeof h && le32(h) == MAGIC && le16(h + 6) == SIDE) {
-        int size = apple_seek(f, 0, FROM_END);
+        int size = file_size(f);
         ok = size >= HEADER_BYTES && (u32)size == le32(h + 24) + le32(h + 20) * PICTURE_BYTES;
     }
     apple_close(f);
@@ -445,7 +480,7 @@ COLD static int copy_file(const char *from, const char *to)
     int vol = apple_current_volume(), in = apple_open(vol, from, READ), out, got;
     if (in < 0)
         return -1;
-    int size = apple_seek(in, 0, FROM_END), copied = 0;
+    int size = file_size(in), copied = 0;
     out = size > 0 && apple_seek(in, 0, FROM_START) == 0 ? apple_open(vol, to, WRITE) : -1;
     if (out < 0) {
         apple_close(in);
