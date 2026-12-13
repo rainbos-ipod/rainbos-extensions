@@ -351,7 +351,25 @@ int file_listed(const char *folder, const char *name)
 
 int art_file_missing(const char *name)
 {
-    return file_listed("RainbOS\\art", name) == 0;
+    int listed = file_listed("RainbOS\\art", name);
+    if (listed < 0)
+        return file_listed("RainbOS", "art") == 0;
+    return listed == 0;
+}
+
+int art_folder_make(void)
+{
+    if (file_listed("RainbOS", "art") != 0)
+        return 0;
+    int made = apple_mkdir(apple_current_volume(), "RainbOS\\art", 0);
+    rb->log(made == 0 ? "album-art: made RainbOS\\art" : "album-art: could not make RainbOS\\art");
+    return made;
+}
+
+int file_size(int fd)
+{
+    int size = apple_seek(fd, 0, FROM_END);
+    return size == 1 && apple_seek(fd, 0, FROM_START) == 1 ? 0 : size;
 }
 
 int file_print(const char *path, u32 *hi, u32 *lo)
@@ -361,7 +379,7 @@ int file_print(const char *path, u32 *hi, u32 *lo)
     *lo = FNV_LO;
     if (f < 0)
         return art_file_missing(path + sizeof "RainbOS\\art") ? 0 : -1;
-    size = apple_seek(f, 0, FROM_END);
+    size = file_size(f);
     if (size >= 0) {
         window_use(f);
         ok = 1;

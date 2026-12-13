@@ -40,7 +40,9 @@ and row (ticket 0100).
 AuditCasesInEmulator runs Update Album Art once on the audit's hard cases, tickets 0153 to 0157, each a late album
 whose cover or songs pictures.py or testlib makes, with Hold Menu and a stale covers.new on the disk.
 IOpenPodLibraryInEmulator runs it on a library iOpenPod itself writes, when IOPENPOD_SRC and IOPENPOD_PYTHON name
-its checkout and a Python with its dependencies. test_native.py runs the same code natively under the sanitizers.
+its checkout and a Python with its dependencies. NoArtFolderInEmulator, ticket 0201, runs it with no RainbOS/art on
+testlib's FAT32 disk and on the same files in an HFS+ volume behind an Apple partition map, made and read back with
+macOS's hdiutil. test_native.py runs the same code natively under the sanitizers.
 
 Needs what core/test_e2e.py needs, found the same way by core/paths.py, and a release build of rainbow-installer
 with the covers command, from the installer's 0155 or later, which puts transparency on white as the player does.
@@ -1129,6 +1131,154 @@ class IOpenPodLibraryInEmulator(unittest.TestCase):
                 self.assertLessEqual(sum(diffs) / len(diffs), MEAN_TOLERANCE)
                 self.assertLessEqual(max(diffs), MAX_TOLERANCE)
         self.assertIn("album-art: the screen says: 4 new albums. Added art for 4.", self.load)
+
+
+# ---- No RainbOS/art, on FAT32 and on HFS+, ticket 0201 -------------------------------------------------------------
+
+NO_FOLDER_WORK = WORK / "no-art-folder"
+# The firmware partition's size, and where the map puts it and the volume, in 512-byte blocks, as in the firmware
+# repository's docs/research/hfs-formatted-players.md.
+MAP_BLOCKS, FIRMWARE_BYTES = 64, 32 << 20
+
+
+def apm_disk(hfs, area, out):
+    """A disk laid out as a Mac's restore lays out a 4G: an Apple partition map with 512-byte blocks, the firmware in
+    Apple_MDFW and `hfs`, an HFS+ volume, in Apple_HFS. Returns where the volume starts, in bytes."""
+    volume = hfs.read_bytes()
+    at = MAP_BLOCKS * 512 + FIRMWARE_BYTES
+    total = at + len(volume)
+
+    def entry(name, kind, start, size, status):
+        return struct.pack(">2sHIII32s32sIIII", b"PM", 0, 3, start // 512, size // 512, name, kind, 0, size // 512,
+                           status, 0).ljust(512, b"\0")
+
+    with open(out, "wb") as f:
+        f.truncate(total)
+        f.write(struct.pack(">2sHI", b"ER", 512, total // 512).ljust(512, b"\0"))
+        f.write(entry(b"Apple", b"Apple_partition_map", 512, MAP_BLOCKS * 512 - 512, 3))
+        f.write(entry(b"firmware", b"Apple_MDFW", MAP_BLOCKS * 512, FIRMWARE_BYTES, 0x33))
+        f.write(entry(b"disk", b"Apple_HFS", at, len(volume), 0x40000033))
+        f.seek(MAP_BLOCKS * 512)
+        f.write(area.read_bytes()[:FIRMWARE_BYTES])
+        f.seek(at)
+        f.write(volume)
+    return at
+
+
+def attached(image, *options):
+    """Attaches a disk image read-only through hdiutil and returns its device."""
+    out = run("hdiutil", "attach", "-readonly", "-nobrowse", *options, image)
+    return re.search(r"(/dev/disk\d+)", out).group(1)
+
+
+class NoArtFolderInEmulator(unittest.TestCase):
+    """Update Album Art on a player with no RainbOS/art, on a FAT32 volume and on an HFS+ volume behind an Apple
+    partition map, as a Mac formats a 4G (ticket 0201). The same library and Album Art, with no folder for the art:
+    Late Cover 1, first in Rainbow Test, has a cover, and the other albums none. Each run boots, makes the art from
+    Settings, then plays Late Cover 1's song. Building the HFS+ volume and reading it back needs macOS's hdiutil and
+    fsck_hfs; the test is skipped without them."""
+
+    @classmethod
+    def setUpClass(cls):
+        for p in (STOCK, EMU, INSTALLER, TESTLIB):
+            if not p.exists():
+                raise unittest.SkipTest(f"{p} is missing; see core/test_e2e.py")
+        if not shutil.which("hdiutil") or not Path("/sbin/fsck_hfs").exists():
+            raise unittest.SkipTest("hdiutil and fsck_hfs make and check the HFS+ volume; they come with macOS")
+        W = NO_FOLDER_WORK
+        shutil.rmtree(W, ignore_errors=True)
+        W.mkdir(parents=True)
+        area = firmware_area(W)
+        cover = W / "cover.jpg"
+        run(TESTLIB, "jpeg", "--side", "300", "--noise", "48", "--out", cover)
+        run(TESTLIB, "--tracks", 20, "--audio", "--late-cover", cover, "--add",
+            f"RainbOS/ext/album-art.rbx={W / 'album-art.rbx'}", "--out", W / "fat.img", "--db", W / "iTunesDB")
+        cls.tracks, cls.playlists = library((W / "iTunesDB").read_bytes())
+        volume = W / "volume"
+        run(TESTLIB, "export", W / "fat.img", volume)
+        assert not (volume / "RainbOS/art").exists()
+        mib = sum(p.stat().st_size for p in volume.rglob("*") if p.is_file()) // (1 << 20) + 16
+        run("hdiutil", "create", "-ov", "-fs", "HFS+", "-volname", "iPod", "-layout", "NONE", "-srcfolder", volume,
+            "-format", "UDTO", "-size", f"{mib}m", W / "hfs")
+        cls.hfs_at = apm_disk(W / "hfs.cdr", area, W / "apm.img")
+        script = (ENGLISH + TO_ITEM + "press select\nwait 15s\nscreenshot result.png\npress menu\nwait 1s\n"
+                  + "press menu\nwait 1s\nturn -40\nwait 300ms\n" + PLAY_FIRST + "screenshot after-1.png\nwait 10s\n")
+        (W / "script.txt").write_text(script)
+        runs = {}
+        for name, disk in (("fat", W / "fat.img"), ("hfs", W / "apm.img")):
+            (W / name).mkdir()
+            runs[name] = subprocess.Popen(
+                [str(EMU), "--firmware", str(area), "--disk", str(disk), "--board", "0x50013", "--quiet", "--power",
+                 "battery", "--script", str(W / "script.txt"), "--out", str(W / name), "--save-disk",
+                 str(W / f"{name}-after.img")],
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        cls.logs = {name: p.communicate()[0] for name, p in runs.items()}
+        cls.files = {"fat": {path: subprocess.run([str(TESTLIB), "cat", str(W / "fat-after.img"), path],
+                                                  capture_output=True).stdout for path in cls.READ}}
+        # The volume the run saved, out of the map, checked and then read through macOS's HFS+ driver.
+        hfs = W / "hfs-after.cdr"
+        hfs.write_bytes((W / "hfs-after.img").read_bytes()[cls.hfs_at:])
+        device = attached(hfs, "-nomount")
+        try:
+            check = subprocess.run(["/sbin/fsck_hfs", "-n", "-f", device], capture_output=True, text=True)
+            cls.fsck = check.returncode, check.stdout + check.stderr
+        finally:
+            run("hdiutil", "detach", device)
+        mount = W / "mnt"
+        mount.mkdir()
+        device = attached(hfs, "-mountpoint", mount)
+        try:
+            cls.files["hfs"] = {path: (mount / path).read_bytes() if (mount / path).is_file() else b""
+                                for path in cls.READ}
+        finally:
+            run("hdiutil", "detach", device)
+
+    READ = ("RainbOS/load.txt", "RainbOS/art/covers.bin", "RainbOS/art/covers.new", "RainbOS/art/update.tmp")
+
+    def shot(self, name, png):
+        return [row[:160] for row in png_pixels((NO_FOLDER_WORK / name / png).read_bytes())[:128]]
+
+    def load(self, name):
+        return self.files[name]["RainbOS/load.txt"].decode(errors="replace")
+
+    def test_every_run_finishes_its_script(self):
+        for name, log in self.logs.items():
+            self.assertIn("end of script", log, name)
+
+    def test_at_boot_a_missing_folder_counts_as_no_covers_bin(self):
+        for name in self.logs:
+            with self.subTest(name):
+                self.assertIn("album-art: no RainbOS\\art\\covers.bin; Now Playing shows no art", self.load(name))
+                self.assertNotIn("could not open covers.bin", self.load(name))
+
+    def test_update_album_art_makes_the_folder_and_writes_covers_bin(self):
+        late = key("Late Cover 1", LATE_ARTIST)
+        for name in self.logs:
+            with self.subTest(name):
+                self.assertNotIn("covers.bin NOT written", self.load(name))
+                data = self.files[name]["RainbOS/art/covers.bin"]
+                self.assertTrue(header_whole(data), self.load(name))
+                art = covers(data)
+                self.assertIsNotNone(art[late])
+                self.assertEqual(sum(p is not None for p in art.values()), 1)
+                self.assertEqual(self.files[name]["RainbOS/art/covers.new"], b"")
+                self.assertEqual(self.files[name]["RainbOS/art/update.tmp"], b"")
+
+    def test_now_playing_shows_the_new_art(self):
+        self.assertEqual(self.tracks[self.playlists["Rainbow Test"][0]], ("Late Cover 1", LATE_ARTIST))
+        for name in self.logs:
+            with self.subTest(name):
+                art = covers(self.files[name]["RainbOS/art/covers.bin"])[key("Late Cover 1", LATE_ARTIST)]
+                shot = self.shot(name, "after-1.png")
+                self.assertEqual([shot[ART_Y + y][ART_X:ART_X + SIDE] for y in range(SIDE)], art)
+
+    def test_both_volumes_end_with_the_same_art(self):
+        self.assertEqual(self.files["fat"]["RainbOS/art/covers.bin"], self.files["hfs"]["RainbOS/art/covers.bin"])
+
+    def test_the_hfs_plus_volume_checks_clean_after_the_run(self):
+        code, said = self.fsck
+        self.assertEqual(code, 0, said)
+        self.assertIn("appears to be OK", said)
 
 
 if __name__ == "__main__":

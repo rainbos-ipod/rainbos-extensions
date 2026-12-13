@@ -17,6 +17,8 @@ made here from generated pixels by pictures.py, so nothing here holds Apple's by
   writes it.
 - Keeping the art, ticket 0154: whole runs of Update Album Art over a volume in memory, with an open of covers.bin
   that fails, a covers.bin of a newer version, a covers.new left over, and disk mode unmounting during the write.
+- No art folder, ticket 0201: a run on a volume without RainbOS/art makes it, with the harness acting as FAT32 and as
+  HFS+, and on HFS+ an empty covers.bin beside a whole covers.new is replaced.
 
 Needs clang. Everything it writes goes under build/album-art-native.
 """
@@ -157,11 +159,12 @@ def song_path(n):
     return f":iPod_Control:Music:F00:S{n:03}.mp3"
 
 
-def make_volume(name, albums, covers=None, extra=None, thumbnails=None, by_image=False):
+def make_volume(name, albums, covers=None, extra=None, thumbnails=None, by_image=False, art_folder=True):
     """A folder laid out as the player's volume: albums maps each album's name to its songs' files, made by
     pictures.py; covers is a covers.bin's bytes; extra maps volume paths to bytes. thumbnails maps an album's name to
     a picture for each of its songs, or None, which iOpenPod's ArtworkDB and F1060_1.ithmb hold; by_image links them
-    by the image ID at the mhit's +0x160, in a longer mhit, rather than by its database ID."""
+    by the image ID at the mhit's +0x160, in a longer mhit, rather than by its database ID. Without art_folder it
+    has RainbOS but no RainbOS/art."""
     root = WORK / "volumes" / name
     shutil.rmtree(root, ignore_errors=True)
     tracks, images, ithmb, n = [], [], b"", 0
@@ -185,7 +188,7 @@ def make_volume(name, albums, covers=None, extra=None, thumbnails=None, by_image
         (root / "iPod_Control/Artwork").mkdir(parents=True, exist_ok=True)
         (root / "iPod_Control/Artwork/ArtworkDB").write_bytes(P.artworkdb(images))
         (root / "iPod_Control/Artwork/F1060_1.ithmb").write_bytes(ithmb)
-    (root / "RainbOS/art").mkdir(parents=True, exist_ok=True)
+    (root / ("RainbOS/art" if art_folder else "RainbOS")).mkdir(parents=True, exist_ok=True)
     if covers is not None:
         (root / "RainbOS/art/covers.bin").write_bytes(covers)
     for path, data in (extra or {}).items():
@@ -254,6 +257,31 @@ class KeepingTheArt(unittest.TestCase):
         printed, after = run_update(make_volume("absent", self.albums))
         self.assertEqual(said(printed), ["4 new albums. Added art for 2. 2 have no art."])
         self.assertEqual(len(P.read_covers((after / "RainbOS/art/covers.bin").read_bytes())), 4)
+
+    def test_without_rainbos_art_a_run_makes_the_folder_and_writes_covers_bin_on_fat_and_hfs_plus(self):
+        # Ticket 0201: on HFS+ a folder that is not there will not list, and on both no file opens in it.
+        for options in ((), ("--hfs",)):
+            with self.subTest(options):
+                printed, after = run_update(make_volume("no-folder", self.albums, art_folder=False), *options)
+                self.assertIn("no RainbOS\\art\\covers.bin", printed)
+                self.assertNotIn("could not open covers.bin", printed)
+                self.assertIn("harness: made RainbOS\\art", printed)
+                self.assertEqual(said(printed), ["4 new albums. Added art for 2. 2 have no art."])
+                self.assertEqual(len(P.read_covers((after / "RainbOS/art/covers.bin").read_bytes())), 4)
+
+    def test_on_hfs_plus_a_run_with_rainbos_art_writes_covers_bin_and_makes_no_folder(self):
+        printed, after = run_update(make_volume("hfs-folder", self.albums, P.covers_file(OLD)), "--hfs")
+        self.assertNotIn("harness: made", printed)
+        self.assertEqual(said(printed), ["2 new albums. Added art for 1. 1 has no art."])
+        self.assert_kept_and_added(after)
+
+    def test_on_hfs_plus_an_empty_covers_bin_beside_a_whole_covers_new_is_replaced(self):
+        # A copy cut short before its first byte: HFS+ answers the seek to the end of the empty covers.bin with 1.
+        volume = make_volume("hfs-empty", self.albums, b"", {"RainbOS/art/covers.new": P.covers_file(OLD),
+                                                              "RainbOS/art/covers.base": bytes(8)})
+        printed, after = run_update(volume, "--hfs", "--runs", 0)
+        self.assertIn("finished copying covers.new over covers.bin", printed)
+        self.assertEqual((after / "RainbOS/art/covers.bin").read_bytes(), P.covers_file(OLD))
 
     def test_a_covers_bin_of_a_newer_version_is_left_as_it_is(self):
         newer = bytearray(P.covers_file(OLD))

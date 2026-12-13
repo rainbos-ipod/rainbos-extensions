@@ -65,10 +65,22 @@ extern const struct rainbos_api *rb;
 #define BASE_PATH "RainbOS\\art\\covers.base"
 /* Apple's open fails with -12 for a file that is not there, and with -12, -19 or -1 at times for one that is
  * (core/README.md), so whether a file in RainbOS\\art is there comes from listing the folder: 1 if it is not, 0 if
- * it is or the folder would not list. */
+ * it is or the folder would not list. A folder that is not there lists as empty on FAT and will not list on HFS+, so
+ * then RainbOS is listed: 1 if it has no art. */
 int art_file_missing(const char *name);
 /* Whether a folder's listing holds a name: 1, 0, or -1 when the folder would not list. */
 int file_listed(const char *folder, const char *name);
+/* Apple's mkdir, 0xa2fe0: (vol, path, notify) -> 0, -22 when the folder is there (as 0x30008 reads it), or another
+ * negative error. Apple calls it with notify 1 before it writes a file into a folder that may be missing (0x30008),
+ * and with 0 at 0xe73c0. sdk/apple.ld does not name it yet. */
+#ifdef NATIVE_TEST
+int apple_mkdir(int volume, const char *path, int notify);
+#else
+#define apple_mkdir ((int (*)(int, const char *, int))0xa2fe0)
+#endif
+/* Makes RainbOS\\art if RainbOS lists no art: 0, or the mkdir's negative error. Apple's open does not make a
+ * missing folder. */
+int art_folder_make(void);
 
 /* covers.bin as album_art.c has it open, fd -1 without it. */
 extern int covers_fd;
@@ -84,6 +96,9 @@ extern int covers_state;
 /* Set from the moment disk mode unmounts the data volume until the next draw or run opens covers.bin again: no
  * file may be opened meanwhile. */
 extern int volume_gone;
+/* A file's size from a seek to its end, or a negative error. HFS+ answers any seek in an empty file with 1, where a
+ * file of 1 byte seeks back to 0 (ticket 0201). */
+int file_size(int fd);
 /* FNV-1a 64 of a whole file, read through the window; of nothing for a file that is not there. 0, or -1 when a read
  * fails. */
 int file_print(const char *path, u32 *hi, u32 *lo);

@@ -232,8 +232,20 @@ the new merged in key order, the old pictures, then the new ones, to `RainbOS\ar
 over `covers.bin`, empties `covers.new` and `update.tmp`, and opens `covers.bin` again, so Now Playing shows the new
 art at once. Until then `covers.bin` is untouched, so a run cut short leaves it whole. A copy cut short leaves
 `covers.new` whole, and the next boot finishes the copy before it opens `covers.bin`. Apple's file layer has no
-rename or delete, so the two files stay behind, empty. Without `covers.bin` the run writes one from nothing, if
-`RainbOS\art` is there.
+rename or delete, so the two files stay behind, empty. Without `covers.bin` the run writes one from nothing.
+
+**Without `RainbOS\art`** (ticket 0201). Apple's open does not make a missing folder: on FAT32 in rainbow-emu,
+version 1.3 could not write `update.tmp` and the run ended with "Could not write the art." So before the run opens
+`update.tmp` it lists `RainbOS`, and if `art` is not there it makes it with Apple's mkdir, `0xa2fe0`
+(`(vol, path, notify)`, 0, or -22 when the folder is there), and logs "made RainbOS\art". Apple's own routine at
+`0x30008` calls it before it writes a file into a folder that may be missing, and takes -22 as success. It passes
+notify 1, which posts a message with the volume; its other call, at `0xe73c0`, passes 0, and so does Album Art.
+`sdk/apple.ld` does not name it yet, so the extension calls the address. A Mac-formatted player differs from a FAT32
+one in two more ways the run meets (both found in rainbow-emu): listing a folder that is not there fails on HFS+
+where FAT32 lists it as empty, so a folder that will not list counts as no `covers.bin` when `RainbOS` lists no
+`art`; and on HFS+ any seek in an empty file answers 1, so the first picture's seek in the new `update.tmp` and the
+size of an empty `covers.bin` allow for it. A seek past the end fails on HFS+ (-7), where FAT32 stops at the end;
+the run never seeks past the end.
 
 **Keeping the art** (ticket 0154). Apple's open fails with -12 for a file that is not there, and with -12, -19 or -1
 at times for one that is, so a failed open of `covers.bin` alone does not mean there is none: the run lists
@@ -351,7 +363,9 @@ every picture and song, batches, RGB JPEGs, low-bit PNGs and thumbnails, and 11,
 track list, 768 tracks of 11 bytes each with their ArtworkDB links, 8,544; the albums' thumbnails, 1 KB more of the
 album list; and the albums skipped this run, 2,048. The block still comes out of the read-ahead cache's leftover;
 the free heap at the main menu is 26,168 bytes lower than with 1.2's screen of text, and the lowest free heap
-through Now Playing stays within ticket 0050's margin.
+through Now Playing stays within ticket 0050's margin. Version 1.4 (ticket 0201) adds 464 bytes of code, an image
+of 48,424 bytes and a loader block of 83,116, for making `RainbOS\art` and for HFS+'s answers to a seek in an empty
+file.
 
 The free heap is on the update test's library with its eleven late albums, after choosing English; without the
 extension it is 1,844,824, so Apple's read-ahead cache still gives up the same one block and the extra 5,600 bytes
@@ -388,6 +402,15 @@ album has no art shows the screen stock shows; that the late album shows the pla
 lines moved; that with the version 1 file every album without a picture shows stock's screen; that without the
 extension every screen is stock's; and that the lowest free heap, read at every allocation and free, is within
 8 KiB of the run without it and above 64 KiB.
+
+`NoArtFolderInEmulator` (ticket 0201) builds a 20-song library and Late Cover 1, a 300-pixel JPEG, with Album Art
+and no `RainbOS/art`, twice: testlib's FAT32 disk, and the same files in an HFS+ volume made by `hdiutil create -fs
+HFS+` behind an Apple partition map with 512-byte blocks and the firmware in `Apple_MDFW`, as a Mac lays out a 4G.
+Both boot, run Update Album Art and play Late Cover 1's song. The test checks that each logs no `covers.bin` at boot
+rather than a failed open, writes a whole `covers.bin` with the one picture and empties `covers.new` and
+`update.tmp`, shows that picture on Now Playing pixel for pixel, and that both volumes end with the same file; and
+that `fsck_hfs -n` finds the HFS+ volume OK after the run. It reads the HFS+ volume back by attaching it read-only
+with `hdiutil`, so it needs macOS and is skipped without it.
 
 Update Album Art has five more runs on a library with the late album and eleven late albums with covers, made by
 `testlib jpeg`, `testlib png` and `testlib --late-cover`: PNGs of every colour type, grey with alpha (Late Cover 1),
@@ -442,7 +465,9 @@ over files held in memory: `album_art.c` and `update.c` included for their stati
 picture, a Huffman table with too many codes, deflate code lengths that break off after a JPEG left its tables, an
 ID3 frame size that wraps, a huge picture); whole runs over a volume in memory, with an open of `covers.bin`
 that fails at boot and once more, one that never opens, none at all, a newer version, a stale `covers.new`, a copy
-over `covers.bin` cut short and finished at the next boot, and disk mode unmounting inside the write; ticket 0155's
+over `covers.bin` cut short and finished at the next boot, and disk mode unmounting inside the write; ticket 0201's
+volume without `RainbOS\art`, as FAT32 and as HFS+ (`--hfs`: a missing folder will not list, no file opens for
+writing in one, a seek in an empty file answers 1), and an empty `covers.bin` beside a whole `covers.new` on HFS+; ticket 0155's
 pictures (ID3v2.4 with plain and syncsafe sizes, JPEGs cut off or without an end marker, separate scans, a white
 3,200-pixel PNG at 1/8, transparency by alpha at 8 and 16 bits and by `tRNS`, RGB JPEGs, a short write to
 `update.tmp`), each compared with the source's block means; ticket 0156's (each picture in a file tried, front

@@ -10,7 +10,9 @@
  * run's options: --fail-open <path>=<first>:<count>:<error> fails <count> opens of a volume path from its <first>th,
  * counting from 1 and the open at boot; --short-write <path>=<n> makes the n-th write to it fall short;
  * --unmount-at-write <path>=<n> has disk mode unmount the volume inside the n-th write to it; --stop-after <n>
- * stops after n slices as Menu would; --runs <n> runs it n times, 0 for a boot alone. */
+ * stops after n slices as Menu would; --runs <n> runs it n times, 0 for a boot alone; --hfs has the files act as
+ * 3.1.1's HFS+ driver's do (ticket 0201): a folder that is not there will not list, no file opens for writing in
+ * one, any seek in an empty file answers 1 and one past the end fails. */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -48,6 +50,9 @@ static struct {
     unsigned pos;
 } handles[MAX_HANDLES];
 static int opens_now;
+/* The volume's folders, each a path from its root: those loaded and those apple_mkdir made. */
+static char folders[256][256];
+static int nfolders, hfs;
 /* Disk mode has unmounted the volume: every open from then on is counted as a fault. */
 static int unmounted, opened_after_unmount;
 static void unmount(void);
@@ -85,6 +90,40 @@ static struct file *add_file(const char *path)
     return f;
 }
 
+static int folder_index(const char *path)
+{
+    char p[256];
+    normalise(p, path);
+    for (int i = 0; i < nfolders; i++)
+        if (!strcasecmp(folders[i], p))
+            return i;
+    return -1;
+}
+
+static int folder_exists(const char *path)
+{
+    return !*path || folder_index(path) >= 0;
+}
+
+static void add_folder(const char *path)
+{
+    if (folder_exists(path))
+        return;
+    if (nfolders == (int)(sizeof folders / sizeof folders[0])) {
+        fprintf(stderr, "harness: too many folders\n");
+        exit(2);
+    }
+    normalise(folders[nfolders++], path);
+}
+
+/* The folder a path is in, "" for the root. */
+static void parent_of(char *out, const char *path)
+{
+    normalise(out, path);
+    char *slash = strrchr(out, '\\');
+    *(slash ? slash : out) = 0;
+}
+
 static void put_bytes(struct file *f, unsigned at, const void *b, unsigned n)
 {
     if (at + n > f->cap) {
@@ -111,6 +150,10 @@ int apple_open(int volume, const char *path, int mode)
     if (f && ++f->opens >= f->fail_first && f->opens < f->fail_first + f->fail_count)
         return f->fail_error;
     if (mode == 1 && (!f || !f->present))
+        return -12;
+    char parent[256];
+    parent_of(parent, path);
+    if (mode == 2 && hfs && !folder_exists(parent))
         return -12;
     if (mode == 2) {
         f = add_file(path);
@@ -178,6 +221,10 @@ int apple_seek(int fd, int offset, int whence)
         return -1;
     struct file *f = &files[handles[h].file];
     long to = whence == 1 ? (long)f->size + offset : offset;
+    if (hfs && !f->size)
+        return 1;
+    if (hfs && to > (long)f->size)
+        return -7;
     if (to < 0 || to > (long)f->size)
         return -1;
     handles[h].pos = (unsigned)to;
@@ -200,6 +247,8 @@ static int dir_next[8], dir_used[8];
 int apple_opendir(int volume, const char *path, int a, int b, int c)
 {
     (void)volume, (void)a, (void)b, (void)c;
+    if (hfs && !folder_exists(path))
+        return -12;
     for (int d = 0; d < 8; d++)
         if (!dir_used[d]) {
             dir_used[d] = 1;
@@ -213,11 +262,12 @@ int apple_opendir(int volume, const char *path, int a, int b, int c)
 int apple_readdir(int dir, char *buf, unsigned chars)
 {
     size_t n = strlen(dir_path[dir]);
-    while (dir_next[dir] < nfiles) {
-        struct file *f = &files[dir_next[dir]++];
-        if (f->present && !strncasecmp(f->path, dir_path[dir], n) && f->path[n] == '\\' &&
-            !strchr(f->path + n + 1, '\\')) {
-            snprintf(buf, chars, "%s", f->path + n + 1);
+    while (dir_next[dir] < nfiles + nfolders) {
+        int i = dir_next[dir]++;
+        const char *p = i < nfiles ? files[i].path : folders[i - nfiles];
+        if ((i >= nfiles || files[i].present) && !strncasecmp(p, dir_path[dir], n) && p[n] == '\\' &&
+            !strchr(p + n + 1, '\\')) {
+            snprintf(buf, chars, "%s", p + n + 1);
             return 0;
         }
     }
@@ -227,6 +277,20 @@ int apple_readdir(int dir, char *buf, unsigned chars)
 int apple_closedir(int dir)
 {
     dir_used[dir] = 0;
+    return 0;
+}
+
+int apple_mkdir(int volume, const char *path, int notify)
+{
+    char parent[256];
+    (void)volume, (void)notify;
+    if (folder_exists(path))
+        return -22;
+    parent_of(parent, path);
+    if (!folder_exists(parent))
+        return -12;
+    add_folder(path);
+    printf("harness: made %s\n", path);
     return 0;
 }
 
@@ -431,6 +495,7 @@ static void load_tree(const char *root, const char *rel)
         if (stat(host, &st))
             continue;
         if (S_ISDIR(st.st_mode)) {
+            add_folder(sub);
             load_tree(root, sub);
         } else {
             unsigned n;
@@ -449,6 +514,17 @@ static void load_tree(const char *root, const char *rel)
 static void save_tree(const char *out)
 {
     mkdir(out, 0755);
+    for (int i = 0; i < nfolders; i++) {
+        char host[2048], *p;
+        snprintf(host, sizeof host, "%s/%s", out, folders[i]);
+        for (p = host + strlen(out) + 1; *p; p++)
+            if (*p == '\\') {
+                *p = 0;
+                mkdir(host, 0755);
+                *p = '/';
+            }
+        mkdir(host, 0755);
+    }
     for (int i = 0; i < nfiles; i++) {
         char host[2048], *p;
         if (!files[i].present)
@@ -488,6 +564,8 @@ static int cmd_run(int argc, char **argv)
             stop_after = atoi(argv[++i]);
         } else if (!strcmp(argv[i], "--runs") && i + 1 < argc) {
             runs = atoi(argv[++i]);
+        } else if (!strcmp(argv[i], "--hfs")) {
+            hfs = 1;
         } else {
             fprintf(stderr, "harness: run: unknown option %s\n", argv[i]);
             return 2;

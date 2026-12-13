@@ -915,7 +915,10 @@ COLD static void make_some(u32 until)
                 jpeg_picture(window);
                 window_use(-1);
                 /* Each picture at its place, so a short write fails its album and shifts no other (ticket 0155). */
-                if (apple_seek(scratch_fd, (int)(added * PICTURE_BYTES), FROM_START) == (int)(added * PICTURE_BYTES) &&
+                u32 at = added * PICTURE_BYTES;
+                int to = apple_seek(scratch_fd, (int)at, FROM_START);
+                /* HFS+ answers any seek in an empty file with 1, and update.tmp is empty only before the first. */
+                if ((to == (int)at || (!at && to == 1)) &&
                     apple_write(scratch_fd, window, PICTURE_BYTES) == PICTURE_BYTES) {
                     album_done(ART);
                     continue;
@@ -1037,6 +1040,8 @@ COLD static void look_some(u32 until)
     window_use(db_fd);
     if (pool_used == POOL)
         rb->log("album-art: more tracks than a batch holds; their albums try the first");
+    if (!volume_gone)
+        art_folder_make();
     scratch_fd = open_file(SCRATCH_PATH, WRITE);
     if (scratch_fd < 0) {
         rb->log("album-art: could not write RainbOS\\art\\update.tmp");
