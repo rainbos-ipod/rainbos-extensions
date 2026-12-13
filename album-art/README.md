@@ -388,7 +388,26 @@ an address two bytes off, it swaps the halves of each word.
 Extensions load before Apple's read-ahead cache takes its 256 KiB blocks, so the block comes out of the cache, not
 out of the menus' heap. On the test library a 32,000-byte extension still left the cache its 95 blocks; Album Art's
 block takes it to 94, and the free heap at the menus rises from 1,848,628 bytes to 2,071,212. Which libraries lose a
-block depends on what the database takes. The lowest free heap through Now Playing and 24 track changes stays within
+block depends on what the database takes.
+
+**The cache's share** (ticket 0205). Left to chance, the block costs the cache a block only when the free heap
+before the cache fills sits less than the block's size past a whole number of cache blocks; otherwise it costs the
+heap the cache leaves. On the test's 100-track library FAT32 lost a cache block, 95 to 94, and the lowest free heap
+through Now Playing was 174,416 bytes above the run without Album Art. On HFS+, whose driver holds 109,496 bytes more
+of the heap by the import, the cache kept its 94 blocks and the lowest free heap was 88,296 bytes below, against the
+8 KiB margin. Album Art's open `covers.bin` is not the cause: measured at the import, the handle holds 588 bytes on
+FAT32 and 1,364 on HFS+. So `rainbos_init` takes a share of a cache block from Apple's allocator, 256 KiB less
+80 KiB, 180,224 bytes, which with the block makes a little more than one cache block. The cache, filling after the
+import, then always takes at least one block fewer. At its first event after the free heap drops below 4 MiB, which
+it does only once the cache has filled, Album Art gives the share back and logs "gave back its share of a cache
+block". On the same library both formats now lose one cache block, 256 KiB of the 24 MB read-ahead, and the lowest
+free heap is 1,837,932 bytes on HFS+, 173,440 above the run without Album Art, and 1,703,568 on FAT32, 174,288 above.
+The share is Apple's allocator's rather than the core's `alloc`, so the report counts no heap against Album Art for
+it. Should the block shrink below 80 KiB, the two would make less than a cache block and the chance would come back
+for some libraries; the heap test checks that the cache gives up a block. The share adds 248 bytes of code and 4 of
+`.bss`.
+
+The lowest free heap through Now Playing and 24 track changes stays within
 the 8 KiB margin ticket 0050 set, and the free heap at the main menu after an Update Album Art run that makes nine
 pictures, six from PNGs, is within about 100 bytes of that after one that finds nothing to do. That gap is Apple's:
 it is 68 bytes with the PNG memory made static for a trial, so the heap untouched by the extension. An album change costs about a dozen seeks and 12-byte
@@ -413,8 +432,9 @@ with art, without art and added since. For each song the test reads which album 
 it should show from `covers.bin`, and checks the picture pixel for pixel and the lines moved; that a song whose
 album has no art shows the screen stock shows; that the late album shows the placeholder above pixel for pixel,
 lines moved; that with the version 1 file every album without a picture shows stock's screen; that without the
-extension every screen is stock's; and that the lowest free heap, read at every allocation and free, is within
-8 KiB of the run without it and above 64 KiB.
+extension every screen is stock's; that the lowest free heap, read at every allocation and free, is within
+8 KiB of the run without it and above 64 KiB; and, from the core's report, that the read-ahead cache took at least
+one block fewer than without Album Art and Album Art gave its share back.
 
 `NoArtFolderInEmulator` (ticket 0201) builds a 20-song library and Late Cover 1, a 300-pixel JPEG, with Album Art
 and no `RainbOS/art`, twice: testlib's FAT32 disk, and the same files in an HFS+ volume made by `hdiutil create -fs

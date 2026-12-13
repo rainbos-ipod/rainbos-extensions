@@ -296,6 +296,24 @@ int apple_mkdir(int volume, const char *path, int notify)
     return 0;
 }
 
+/* ---- Apple's heap: the read-ahead cache has always filled ------------------------------------------------------- */
+
+void *apple_alloc(unsigned bytes, int kind)
+{
+    (void)kind;
+    return malloc(bytes);
+}
+
+void apple_free(void *block)
+{
+    free(block);
+}
+
+unsigned native_heap_free(void)
+{
+    return 2 * 1024 * 1024;
+}
+
 /* ---- Apple's interface, which the run never reaches here ------------------------------------------------------- */
 
 void apple_copybits(const void *a, const void *b, const int *c, const int *d, unsigned e, unsigned f, unsigned g,

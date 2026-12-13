@@ -1780,6 +1780,7 @@ COLD static int start(u32 receiver, u32 nargs, u32 *argv, u32 *result)
 void on_event(u32 *r)
 {
     (void)r;
+    cache_share_return();
     if ((state != LOOKING && state != MAKING) || busy)
         return;
     u32 sp = stack_here();

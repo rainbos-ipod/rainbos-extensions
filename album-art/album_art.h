@@ -82,6 +82,32 @@ int apple_mkdir(int volume, const char *path, int notify);
  * missing folder. */
 int art_folder_make(void);
 
+/* Ticket 0205. The core takes Album Art's block from Apple's heap at boot, before Apple's music read-ahead cache
+ * takes the heap in 256 KiB blocks, as many as fit beside 2 MiB. Whether the block then costs the heap the cache
+ * leaves or costs the cache a block depends on where the free heap falls between two blocks, so on one library it
+ * cost FAT32 a cache block and HFS+, whose driver holds about 107 KB more, 88 KB of the heap. Album Art holds the
+ * rest of a cache block, its share, from rainbos_init until the cache has filled, so the cache always gives up a
+ * block. It is Apple's allocator's, not the core's alloc, so the report counts no heap against Album Art for it. */
+#define CACHE_BLOCK_BYTES (256 * 1024)
+/* A cache block less a little less than the block, 83,600 bytes in 1.4, so that both make at least a cache block. */
+#define CACHE_SHARE_BYTES (CACHE_BLOCK_BYTES - 80 * 1024)
+/* Apple's free heap; the core's report reads it. The cache leaves about 2 MiB, and has 29 blocks or more over that
+ * before it fills, even with 50,000 tracks (rainbos-4g's docs/research/heap-at-run-time.md). */
+#define HEAP_FREE 0x103ca088
+#define CACHE_FILLED_BELOW (4 * 1024 * 1024)
+#ifdef NATIVE_TEST
+void *apple_alloc(u32 bytes, int kind);
+void apple_free(void *block);
+u32 native_heap_free(void);
+#define HEAP_FREE_NOW() native_heap_free()
+#else
+extern void *apple_alloc(u32 bytes, int kind);
+extern void apple_free(void *block);
+#define HEAP_FREE_NOW() (*(volatile u32 *)HEAP_FREE)
+#endif
+/* Gives the share back once the free heap shows the cache has filled; Update Album Art's event hook calls it. */
+void cache_share_return(void);
+
 /* covers.bin as album_art.c has it open, fd -1 without it. */
 extern int covers_fd;
 extern u32 covers_version, covers_entries, covers_pictures, covers_picture_at;

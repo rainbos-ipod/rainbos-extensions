@@ -21,7 +21,8 @@ Which song plays at each screenshot comes from the disk's iTunesDB, which the te
 show from covers.bin, found by the key the installer documents: the album's picture, the stock screen for an album
 the installer found no art for, or the placeholder the README draws for the late album. The playlist crosses all
 three, so moving between songs changes the art and the layout. Free heap is read at every allocation and free while
-Now Playing is on screen.
+Now Playing is on screen, and the core's report shows the read-ahead cache gave up a block for Album Art's (ticket
+0205).
 
 UpdateAlbumArtInEmulator checks Update Album Art, tickets 0089 and 0090, on the same library with the late album and
 eleven late albums whose songs carry covers made by testlib: PNGs of every colour type at 8 and 16 bits with every
@@ -236,14 +237,15 @@ class AlbumArtInEmulator(unittest.TestCase):
 
         runs = {"ext": start("ext", area, "ext"), "v1": start("v1", area, "v1"),
                 "control": start("control", area, "control"), "stock": start("stock", STOCK, "control")}
-        cls.logs, cls.loads = {}, {}
+        cls.logs, cls.loads, cls.heaps = {}, {}, {}
         for name, p in runs.items():
             output = p.communicate()[0]
             log = WORK / name / "run.log"
             cls.logs[name] = output + (log.read_text() if log.exists() else "")
-            r = subprocess.run([str(TESTLIB), "cat", str(WORK / f"{name}.img"), "RainbOS/load.txt"],
-                               capture_output=True, text=True)
-            cls.loads[name] = r.stdout if r.returncode == 0 else ""
+            for logs, path in ((cls.loads, "RainbOS/load.txt"), (cls.heaps, "RainbOS/heap.txt")):
+                r = subprocess.run([str(TESTLIB), "cat", str(WORK / f"{name}.img"), path], capture_output=True,
+                                   text=True)
+                logs[name] = r.stdout if r.returncode == 0 else ""
 
     def screen(self, name, i):
         """The screen's 160 x 128 pixels; the screenshot also holds the edges of the controller's memory."""
@@ -343,10 +345,22 @@ class AlbumArtInEmulator(unittest.TestCase):
             with self.subTest(song=i):
                 self.assertEqual(self.screen("control", i), self.screen("stock", i))
 
+    def cache_blocks(self, name):
+        """The 256 KiB blocks Apple's music read-ahead cache took, from the core's report once it has filled."""
+        got = [int(n) for n in re.findall(r"(?m)^event=tick .*\bcache_blocks=(\d+)", self.heaps[name])]
+        self.assertTrue(got, f"{name} reports the cache")
+        return got[-1]
+
     def test_free_heap_stays_within_the_margin(self):
         lowest, control = self.lowest_heap("ext"), self.lowest_heap("control")
         self.assertGreaterEqual(lowest, control - MARGIN)
         self.assertGreaterEqual(lowest, FLOOR)
+
+    def test_album_art_s_block_comes_out_of_the_read_ahead_cache(self):
+        # Ticket 0205: Album Art holds the rest of a cache block until the cache fills, so the cache gives up a block
+        # whatever the library's size and the disk's format, and the heap left after it does not pay for the block.
+        self.assertGreaterEqual(self.cache_blocks("control") - self.cache_blocks("ext"), 1)
+        self.assertIn("album-art: gave back its share of a cache block", self.loads["ext"])
 
 
 # ---- Update Album Art ---------------------------------------------------------------------------------------------

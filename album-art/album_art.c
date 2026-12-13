@@ -578,9 +578,21 @@ int covers_open(void)
     return COVERS_OK;
 }
 
+static void *cache_share;
+
+void cache_share_return(void)
+{
+    if (!cache_share || HEAP_FREE_NOW() >= CACHE_FILLED_BELOW)
+        return;
+    apple_free(cache_share);
+    cache_share = 0;
+    rb->log("album-art: gave back its share of a cache block, held until the read-ahead cache filled");
+}
+
 void rainbos_init(const struct rainbos_api *api)
 {
     rb = api;
+    cache_share = apple_alloc(CACHE_SHARE_BYTES, 2);
     bitmap[0] = (u32)picture;
     bitmap[1] = ROWBYTES;
     bitmap[2] = 2;
