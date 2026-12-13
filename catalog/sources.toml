@@ -46,3 +46,6 @@ path = "quick-scroll"
 
 [extensions.up-next]
 path = "up-next"
+
+[extensions.volume-limit]
+path = "volume-limit"

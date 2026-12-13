@@ -1,0 +1,12 @@
+{
+  "name": "volume-limit",
+  "version": "1.0",
+  "display_name": "Volume Limit",
+  "description": "Caps how loud the headphones can go, whatever the track or EQ, at a level you choose.",
+  "where": "Settings › Volume Limit",
+  "menu_item": {"menu": "Settings", "after": "EQ", "label": "Volume Limit"},
+  "sources": ["volume_limit.c"],
+  "hooks": [
+    {"site": "codec_write", "handler": "on_codec_write"}
+  ]
+}

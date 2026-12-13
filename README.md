@@ -25,6 +25,7 @@ you want. To change them later, open the installer again.
 | Mono Audio | Plays both channels in each ear, for hearing in one ear or sharing earbuds. |
 | Quick Scroll | Spin fast through a long list and a big letter shows where you are. |
 | Up Next | Hold Select on a song, album or artist to play it next or last, and see what plays next. |
+| Volume Limit | Caps how loud the headphones can go, whatever the track or EQ, at a level you choose in Settings. |
 
 # For developers
 
@@ -53,6 +54,7 @@ never commit Apple's firmware.
 | [`mono-audio`](mono-audio/) | Plays both channels mixed together in each ear, switched in Settings. |
 | [`quick-scroll`](quick-scroll/) | Shows a large letter when the wheel spins fast in the music lists, and each step of the wheel then jumps a letter. |
 | [`up-next`](up-next/) | Adds Play Next and Play Last to a hold of Select on a song, album or artist, and an Up Next list to Music. |
+| [`volume-limit`](volume-limit/) | Caps the codec's headphone gain at a limit chosen in Settings, from 95% of the volume bar down to 50%, and lowers Apple's volume ceiling to match. |
 
 `hello`, the smallest example, stays in the firmware repository beside the core, whose tests build it. Its
 `extensions/hello` is the place to start when writing a new extension.
