@@ -415,4 +415,6 @@ void rainbos_init(const struct rainbos_api *api)
             api->log("up-next: the core's options are full");
 }
 
+#elif !defined(RAINBOS_MODEL_IPOD_4G_MONO) && !defined(RAINBOS_MODEL_IPOD_MINI_2G) && !defined(RAINBOS_MODEL_IPOD_4G_COLOR)
+#error "up-next: no source for this model; build it with rainbos-tools' build_ext.py, which names the model"
 #endif

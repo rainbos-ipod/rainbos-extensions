@@ -8,7 +8,7 @@
  * filter that keeps the chosen artist's tracks reads each track's album artist. Menu on the list leaves the mode. A track
  * with no album artist counts under its artist. */
 
-#if !defined(RAINBOS_MODEL_IPOD_VIDEO_5G) && !defined(RAINBOS_MODEL_IPOD_VIDEO_5_5G)
+#if defined(RAINBOS_MODEL_IPOD_4G_MONO) || defined(RAINBOS_MODEL_IPOD_MINI_2G) || defined(RAINBOS_MODEL_IPOD_4G_COLOR)
 
 #include "rainbos.h"
 
@@ -566,4 +566,6 @@ void rainbos_init(const struct rainbos_api *api)
         api->log("album-artists: Music has Album Artists after Artists");
 }
 
+#elif !defined(RAINBOS_MODEL_IPOD_VIDEO_5G) && !defined(RAINBOS_MODEL_IPOD_VIDEO_5_5G)
+#error "album-artists: no source for this model; build it with rainbos-tools' build_ext.py, which names the model"
 #endif

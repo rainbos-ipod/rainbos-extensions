@@ -102,6 +102,9 @@ static u32 count;
 static u32 *starts, *offsets, *sizes;
 static char path[sizeof "iPod_Control\\Music\\" + PATH_CHARS];
 static char text[TEXT_BYTES];
+/* A database chapter's name as 0x90968 gives it: the length, then the units. It byte-swaps as many units as the name
+ * holds, up to 255, whatever the buffer, so the buffer is the 0x200 bytes Apple's own caller 0xac32c passes. */
+static u16 name_units[0x100];
 static u32 failed = ~0u;
 /* A chosen chapter's start, for the item that started for it: 1.3 loads an item after it starts, and a seek before
  * then is lost, so the seek waits for the load. */
@@ -526,11 +529,10 @@ static const char *chapter_text(unsigned row)
     q = put_number(q, s - 3600 * h - 60 * m, 2);
     *q++ = ' ';
     if (object) {
-        u16 units[1 + NAME_UNITS];
-        units[0] = 0;
-        if (!apple_chapter_name(object, chapter_start(row), TAG_NAME, 0, sizeof units, units))
-            for (u32 i = 1; i <= units[0] && i <= NAME_UNITS; i++)
-                q = put_unit(q, end, units[i]);
+        name_units[0] = 0;
+        if (!apple_chapter_name(object, chapter_start(row), TAG_NAME, 0, sizeof name_units, name_units))
+            for (u32 i = 1; i <= name_units[0] && i <= NAME_UNITS; i++)
+                q = put_unit(q, end, name_units[i]);
     } else if (open_track_file() >= 0) {
         q = put_sample(q, end, row);
         close_track_file();
@@ -677,4 +679,6 @@ void rainbos_init(const struct rainbos_api *api)
         api->log("chapters: the core's tables are full");
 }
 
+#elif !defined(RAINBOS_MODEL_IPOD_4G_MONO) && !defined(RAINBOS_MODEL_IPOD_MINI_2G) && !defined(RAINBOS_MODEL_IPOD_4G_COLOR)
+#error "chapters: no source for this model; build it with rainbos-tools' build_ext.py, which names the model"
 #endif
