@@ -1,7 +1,7 @@
 {
   "name": "long-names",
   "version": "1.0",
-  "models": ["ipod-4g-mono", "ipod-mini-2g"],
+  "models": ["ipod-4g-mono", "ipod-mini-2g", "ipod-4g-color"],
   "display_name": "Long Names",
   "description": "A name too long for the screen scrolls when you highlight it.",
   "where": "Music lists",

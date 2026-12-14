@@ -19,7 +19,8 @@ build/album-mix.
 
 RAINBOS_MODEL=ipod-mini-2g runs it on the mini 2G (firmware.py), with rainbos-mini's copy of shufprobe, which takes
 --model: build it as rainbos-mini's research/0231-album-mix/README.md says. Its mix and seed0 runs need the core's
-shuffle fixes, which come to the mini with ticket 0229.
+shuffle fixes, which come to the mini with ticket 0229. For any other model it skips: the 4G Color's suite is
+test_album_mix_color.py and the Video's test_album_mix_video.py.
 """
 
 import os
@@ -48,12 +49,16 @@ SETTINGS = TO_ALBUM_MIX + "screenshot off.png\npress select\nwait 1s\nscreenshot
 AGAIN = TO_ALBUM_MIX + "screenshot again.png\n"
 # Settings from About to Backlight Timer (to Repeat on the mini 2G), Album Mix highlighted after Shuffle, with Off and
 # then On on its right. SHA-256 of the screens, recorded from runs whose screenshots were checked by eye.
-ALBUM_MIX_OFF_SCREEN, ALBUM_MIX_ON_SCREEN = {
+SCREENS = {
     "ipod-4g-mono": ("ee45c901afa577ee4c4db731c95cd9656153eac041f5e54f98cbcb9f19d51e0e",
                      "0d9baecc09924b38d354f5f47590e746a3a6f702b7f18d401c69510eef7071b5"),
     "ipod-mini-2g": ("a6d86f1a8816c665a71d4ea5b6d783cf17f9fa4a6a39f0affec16206fd485b23",
                      "9f158df4496e5cf7edcfafb9440dd9dca3a72b61d002317ec0418a3ba4b776c3"),
-}[MODEL]
+}
+# The other models have suites of their own, which skip for any model but theirs.
+OTHER_SUITES = {"ipod-4g-color": "test_album_mix_color.py", "ipod-video-5g": "test_album_mix_video.py",
+                "ipod-video-5-5g": "test_album_mix_video.py"}
+ALBUM_MIX_OFF_SCREEN, ALBUM_MIX_ON_SCREEN = SCREENS.get(MODEL, (None, None))
 
 # shufprobe steps, as research/0047-album-shuffle/run.sh: choose English and Settings, go down to Shuffle and press
 # Select `shuffle` times (1 Songs, 2 Albums), optionally go down to Album Mix and choose it, set the random state,
@@ -62,7 +67,7 @@ ALBUM_MIX_OFF_SCREEN, ALBUM_MIX_ON_SCREEN = {
 # r4 at 0x4b62c and the list it built r0 at 0xd0b3c. On the mini 2G they are 0x104198a8, 0x5d0, 0x4a108 and 0xc99ec,
 # as rainbos-mini's core/test_shuffle.py (ticket 0229) has them.
 STATE_AT, SEED_AT, SOURCE_AT, PLAYED_AT = {"ipod-4g-mono": (0x10419D90, 0x72890, 0x4B62C, 0xD0B3C),
-                                           "ipod-mini-2g": (0x104198A8, 0x5D0, 0x4A108, 0xC99EC)}[MODEL]
+                                           "ipod-mini-2g": (0x104198A8, 0x5D0, 0x4A108, 0xC99EC)}.get(MODEL, (0,) * 4)
 STATE = f"--do poke:{STATE_AT:#x}:b179371e01000000"  # 0x1e3779b1, and the stock seeded flag
 # The seed read answers 0: mov r0, #0; mov pc, lr.
 SEED_ZERO = f"--do poke:{0x10000000 + SEED_AT:#x}:0000a0e30ef0a0e1"
@@ -120,6 +125,8 @@ def runs_of(seq, album):
 class AlbumMixInEmulator(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        if MODEL not in SCREENS:
+            raise unittest.SkipTest(f"{MODEL}'s suite is album-mix/{OTHER_SUITES.get(MODEL, 'none')}")
         for p in (*NEEDS, SHUFPROBE):
             if not p.exists():
                 raise unittest.SkipTest(f"{p} is missing; see the docstring")
