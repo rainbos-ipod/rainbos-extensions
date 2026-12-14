@@ -38,15 +38,18 @@ extern u32 apple_resource(u32 type, int id);
 #define START_MS 1250
 #define STEP_PX 8
 #define GAP_PX 25
-#ifndef RAINBOS_MODEL_IPOD_4G_COLOR
+#if defined(RAINBOS_MODEL_IPOD_4G_COLOR)
+#elif defined(RAINBOS_MODEL_IPOD_4G_MONO) || defined(RAINBOS_MODEL_IPOD_MINI_2G)
 static const u32 timing[4] = {STEP_MS, START_MS, STEP_PX, 25};
+#else
+#error "long-names: no values for this model; build it with rainbos-tools' build_ext.py, which names the model"
 #endif
 /* The pause after each 90% of the row while the name goes by, ipod-enhanced's in place of Apple's 375 ms, and the
  * pause with the end of the name showing. */
 #define PART_MS 840
 #define END_MS 1250
 
-#ifdef RAINBOS_MODEL_IPOD_4G_COLOR
+#if defined(RAINBOS_MODEL_IPOD_4G_COLOR)
 /* RetailOS 1.2.1 on the 4G Color already gives every music list a highlighted-row template whose label is the
  * scrolling view, with Playlists' timing, so no resource changes. Its scrolling view is simpler than 3.1.1's: it
  * steps the name past like a ticker with no pause partway, and its pause function times every pause, the one at
@@ -123,7 +126,7 @@ void on_marquee_pause(u32 *r)
     WORD(view, V_START) = !offset ? START_MS : offset == frame[3] - frame[1] - WORD(view, V_TEXT) ? END_MS : PART_MS;
 }
 
-#else
+#elif defined(RAINBOS_MODEL_IPOD_4G_MONO) || defined(RAINBOS_MODEL_IPOD_MINI_2G)
 /* Each list: its View and the ID of the row string its label shows. */
 static const struct {
     u32 list, label;
@@ -297,4 +300,6 @@ void on_marquee_pause(u32 *r)
     r[0] = (ms * 10 + 2) / 3;
 }
 
+#else
+#error "long-names: no values for this model; build it with rainbos-tools' build_ext.py, which names the model"
 #endif
