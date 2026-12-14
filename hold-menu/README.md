@@ -30,6 +30,9 @@ nothing, as on stock.
 python3 hold-menu/test_hold_menu.py
 ```
 
+On the iPod mini 2G, `RAINBOS_MODEL=ipod-mini-2g` runs it against rainbos-mini: 1.4.1's script 1972 is 3.1.1's 2120,
+and the extension rewrites it with 1.4.1's script IDs from rainbos-mini's `sdk/apple.ld`.
+
 Needs what `core/test_e2e.py` needs. It boots ten runs in rainbow-emu at once, about 25 s in all, and holds Menu deep
 in Music, on Now Playing, in Settings and in Album Artists. Each must land on the same main menu as pressing Menu
 back there does, and the main menu's submenus must then open the same. It also holds Menu with the extension removed,

@@ -4,18 +4,22 @@
 # its GitHub Release's assets, `<id>.rbx` for the 4G mono and `<id>-<model>.rbx` for another model; then
 # catalog.json, listing every registered extension at its newest tag, is committed to the `catalog` branch. Each
 # step is a script that runs the same way on a developer's machine. The publish job checks out and fetches for the
-# 4G mono alone, the only model so far; an extension for another model needs that model's firmware repository and
-# Apple's firmware for it here too, passed to `build` as `--stock <model>=FILE`.
+# 4G mono and the mini 2G; an extension for another model needs that model's firmware repository and Apple's
+# firmware for it here too, passed to `build` as `--stock <model>=FILE`.
 #
 # Secrets:
 #   RAINBOS_STOCK_URL      where to download Apple's Firmware-4.3.1.1 from: private storage, never a repository
 #                          file. rainbos-tools' fetch_stock.py checks its SHA-256.
 #   RAINBOS_STOCK_TOKEN    optional: a token for that URL, such as one that reads a private repository's release.
-#   RAINBOS_FIRMWARE_TOKEN optional: a token that reads the firmware repository, while it is private.
+#   RAINBOS_MINI_STOCK_URL where to download the mini 2G's Firmware-7.2.6.1 from, likewise; RAINBOS_STOCK_TOKEN is
+#                          its token too.
+#   RAINBOS_FIRMWARE_TOKEN optional: a token that reads the firmware repositories, while they are private.
 #   RAINBOS_TOOLS_TOKEN    optional: a token that reads rainbos-tools, while it is private.
 # Variables:
 #   RAINBOS_FIRMWARE_REPOSITORY  the firmware repository, by default <owner>/rainbos-4g.
 #   RAINBOS_FIRMWARE_REF         the firmware's branch or tag to build against, by default main.
+#   RAINBOS_MINI_FIRMWARE_REPOSITORY, RAINBOS_MINI_FIRMWARE_REF  the same for the mini 2G, by default
+#                                <owner>/rainbos-mini and main.
 #   RAINBOS_TOOLS_REPOSITORY     the shared tools, build_ext.py and fetch_stock.py, by default <owner>/rainbos-tools.
 #   RAINBOS_TOOLS_REF            the tools' branch or tag, by default main.
 name: Catalog
@@ -56,6 +60,7 @@ jobs:
       cancel-in-progress: false
     env:
       RAINBOS_FIRMWARE: ${{ github.workspace }}/rainbos-4g
+      RAINBOS_MINI_FIRMWARE: ${{ github.workspace }}/rainbos-mini
       RAINBOS_TOOLS: ${{ github.workspace }}/rainbos-tools
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -73,6 +78,12 @@ jobs:
           path: rainbos-4g
       - uses: actions/checkout@v4
         with:
+          repository: ${{ vars.RAINBOS_MINI_FIRMWARE_REPOSITORY || format('{0}/rainbos-mini', github.repository_owner) }}
+          ref: ${{ vars.RAINBOS_MINI_FIRMWARE_REF || 'main' }}
+          token: ${{ secrets.RAINBOS_FIRMWARE_TOKEN || github.token }}
+          path: rainbos-mini
+      - uses: actions/checkout@v4
+        with:
           repository: ${{ vars.RAINBOS_TOOLS_REPOSITORY || format('{0}/rainbos-tools', github.repository_owner) }}
           ref: ${{ vars.RAINBOS_TOOLS_REF || 'main' }}
           token: ${{ secrets.RAINBOS_TOOLS_TOKEN || github.token }}
@@ -87,9 +98,15 @@ jobs:
           RAINBOS_STOCK_URL: ${{ secrets.RAINBOS_STOCK_URL }}
           RAINBOS_STOCK_TOKEN: ${{ secrets.RAINBOS_STOCK_TOKEN }}
         run: python3 "$RAINBOS_TOOLS/fetch_stock.py" --model ipod-4g-mono --out "$RUNNER_TEMP/Firmware-4.3.1.1"
+      - name: Fetch Apple's firmware for the mini 2G from the private location
+        env:
+          RAINBOS_STOCK_URL: ${{ secrets.RAINBOS_MINI_STOCK_URL }}
+          RAINBOS_STOCK_TOKEN: ${{ secrets.RAINBOS_STOCK_TOKEN }}
+        run: python3 "$RAINBOS_TOOLS/fetch_stock.py" --model ipod-mini-2g --out "$RUNNER_TEMP/Firmware-7.2.6.1"
       - name: Build each tagged extension and the catalog
         run: >
-          python3 tools/catalog.py build --stock "$RUNNER_TEMP/Firmware-4.3.1.1" --reuse-releases
+          python3 tools/catalog.py build --stock "$RUNNER_TEMP/Firmware-4.3.1.1"
+          --stock "ipod-mini-2g=$RUNNER_TEMP/Firmware-7.2.6.1" --reuse-releases
           --repository "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
       - name: Validate the catalog against its assets
         run: python3 tools/catalog.py validate build/catalog/catalog.json --assets build/catalog/assets
@@ -97,4 +114,4 @@ jobs:
         run: python3 tools/catalog.py publish
       - name: Remove Apple's firmware
         if: always()
-        run: rm -f "$RUNNER_TEMP/Firmware-4.3.1.1"
+        run: rm -f "$RUNNER_TEMP/Firmware-4.3.1.1" "$RUNNER_TEMP/Firmware-7.2.6.1"

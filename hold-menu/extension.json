@@ -1,7 +1,7 @@
 {
   "name": "hold-menu",
   "version": "1.1",
-  "models": ["ipod-4g-mono"],
+  "models": ["ipod-4g-mono", "ipod-mini-2g"],
   "display_name": "Hold Menu for Home",
   "description": "Hold Menu on any screen to jump back to the main menu.",
   "where": "Everywhere",

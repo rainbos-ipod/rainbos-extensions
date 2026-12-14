@@ -16,6 +16,10 @@ Builds the core, the extension and a firmware area with the core through the ins
 Needs what core/test_e2e.py needs, found the same way by core/paths.py, and shufprobe: build it as
 research/0047-album-shuffle/README.md says, or name it with RAINBOW_SHUFPROBE. Everything it writes goes under
 build/album-mix.
+
+RAINBOS_MODEL=ipod-mini-2g runs it on the mini 2G (firmware.py), with rainbos-mini's copy of shufprobe, which takes
+--model: build it as rainbos-mini's research/0231-album-mix/README.md says. Its mix and seed0 runs need the core's
+shuffle fixes, which come to the mini with ticket 0229.
 """
 
 import os
@@ -28,33 +32,42 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from firmware import BUILD_EXT, CORE, FIRMWARE, ROOT  # noqa: E402
-from paths import EMU, INSTALLER, STOCK, TESTLIB  # noqa: E402
-from test_e2e import AREA_BYTES, run, screen_rows  # noqa: E402
+from firmware import BUILD_EXT, FIRMWARE, MODEL, ROOT  # noqa: E402
+from paths import EMU, STOCK, TESTLIB  # noqa: E402
+from test_e2e import run, screen_rows  # noqa: E402
+from emu_model import EMU_ARGS, FOUR_G, NEEDS, SCREEN, build_area  # noqa: E402
 
 WORK = ROOT / "build/album-mix"
-SHUFPROBE = Path(os.environ.get(
-    "RAINBOW_SHUFPROBE", FIRMWARE / "research/0047-album-shuffle/probe/target/release/shufprobe"))
+PROBE_DIR = "0047-album-shuffle" if FOUR_G else "0231-album-mix"
+SHUFPROBE = Path(os.environ.get("RAINBOW_SHUFPROBE", FIRMWARE / f"research/{PROBE_DIR}/probe/target/release/shufprobe"))
 TRACKS = 40
-SCREEN = range(128)
 
 # Choose English, then Settings, then go down three rows past About, Main Menu and Shuffle to Album Mix.
 TO_ALBUM_MIX = "wait 12s\npress select\nwait 1s\nturn 14\nwait 300ms\npress select\nwait 1s\nturn 15\nwait 500ms\n"
 SETTINGS = TO_ALBUM_MIX + "screenshot off.png\npress select\nwait 1s\nscreenshot on.png\nwait 2s\n"
 AGAIN = TO_ALBUM_MIX + "screenshot again.png\n"
-# Settings from About to Backlight Timer, Album Mix highlighted after Shuffle, with Off and then On on its right.
-# SHA-256 of the screens, recorded from runs whose screenshots were checked by eye.
-ALBUM_MIX_OFF_SCREEN = "ee45c901afa577ee4c4db731c95cd9656153eac041f5e54f98cbcb9f19d51e0e"
-ALBUM_MIX_ON_SCREEN = "0d9baecc09924b38d354f5f47590e746a3a6f702b7f18d401c69510eef7071b5"
+# Settings from About to Backlight Timer (to Repeat on the mini 2G), Album Mix highlighted after Shuffle, with Off and
+# then On on its right. SHA-256 of the screens, recorded from runs whose screenshots were checked by eye.
+ALBUM_MIX_OFF_SCREEN, ALBUM_MIX_ON_SCREEN = {
+    "ipod-4g-mono": ("ee45c901afa577ee4c4db731c95cd9656153eac041f5e54f98cbcb9f19d51e0e",
+                     "0d9baecc09924b38d354f5f47590e746a3a6f702b7f18d401c69510eef7071b5"),
+    "ipod-mini-2g": ("a6d86f1a8816c665a71d4ea5b6d783cf17f9fa4a6a39f0affec16206fd485b23",
+                     "9f158df4496e5cf7edcfafb9440dd9dca3a72b61d002317ec0418a3ba4b776c3"),
+}[MODEL]
 
 # shufprobe steps, as research/0047-album-shuffle/run.sh: choose English and Settings, go down to Shuffle and press
 # Select `shuffle` times (1 Songs, 2 Albums), optionally go down to Album Mix and choose it, set the random state,
 # go back to the main menu and start Shuffle Songs.
-STATE = "--do poke:0x10419d90:b179371e01000000"  # 0x1e3779b1, and the stock seeded flag
-# The seed read, 0x72890, answers 0: mov r0, #0; mov pc, lr.
-SEED_ZERO = "--do poke:0x10072890:0000a0e30ef0a0e1"
-# The list the shuffle starts from, at 0x4b62c, and the list it built, at 0xd0b3c.
-PROBES = "--max 400 --break 0x4b62c --list 0x4b62c:r4:5 --break 0xd0b3c --list 0xd0b3c:r0:5"
+# On the 4G mono the random state is at 0x10419d90, the seed read at 0x72890, and the list the shuffle starts from is
+# r4 at 0x4b62c and the list it built r0 at 0xd0b3c. On the mini 2G they are 0x104198a8, 0x5d0, 0x4a108 and 0xc99ec,
+# as rainbos-mini's core/test_shuffle.py (ticket 0229) has them.
+STATE_AT, SEED_AT, SOURCE_AT, PLAYED_AT = {"ipod-4g-mono": (0x10419D90, 0x72890, 0x4B62C, 0xD0B3C),
+                                           "ipod-mini-2g": (0x104198A8, 0x5D0, 0x4A108, 0xC99EC)}[MODEL]
+STATE = f"--do poke:{STATE_AT:#x}:b179371e01000000"  # 0x1e3779b1, and the stock seeded flag
+# The seed read answers 0: mov r0, #0; mov pc, lr.
+SEED_ZERO = f"--do poke:{0x10000000 + SEED_AT:#x}:0000a0e30ef0a0e1"
+PROBES = (f"--max 400 --break {SOURCE_AT:#x} --list {SOURCE_AT:#x}:r4:5 --break {PLAYED_AT:#x} "
+          f"--list {PLAYED_AT:#x}:r0:5" + ("" if FOUR_G else " " + " ".join(EMU_ARGS)))
 
 
 def steps(shuffle, mix=False, state=True):
@@ -107,21 +120,12 @@ def runs_of(seq, album):
 class AlbumMixInEmulator(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        for p in (STOCK, EMU, INSTALLER, TESTLIB, SHUFPROBE):
+        for p in (*NEEDS, SHUFPROBE):
             if not p.exists():
                 raise unittest.SkipTest(f"{p} is missing; see the docstring")
         WORK.mkdir(parents=True, exist_ok=True)
-        run(sys.executable, CORE / "build.py", "--stock", STOCK, "--out", WORK / "core")
+        area = build_area(WORK)
         run(sys.executable, *BUILD_EXT, "--stock", STOCK, "--out", WORK, HERE)
-        stock_area = WORK / "stock-area.bin"
-        stock_area.write_bytes(STOCK.read_bytes().ljust(AREA_BYTES, b"\0"))
-        base = WORK / "base.bin"
-        for p in (base, base.with_name(base.name + ".json")):
-            p.unlink(missing_ok=True)
-        run(INSTALLER, "backup", "--file", stock_area, "--out", base)
-        area = WORK / "area.bin"
-        run(INSTALLER, "build", "--stock", STOCK, "--base", base, "--patch", WORK / "core/rainbos-core.json",
-            "--out", area)
         disk = WORK / "lib40.img"
         run(TESTLIB, "--tracks", TRACKS, "--audio", "--db", WORK / "iTunesDB",
             "--add", f"RainbOS/ext/album-mix.rbx={WORK / 'album-mix.rbx'}", "--out", disk)
@@ -134,7 +138,7 @@ class AlbumMixInEmulator(unittest.TestCase):
             (WORK / f"{name}.img").unlink(missing_ok=True)
             out.mkdir()
             return subprocess.Popen(
-                [str(EMU), "--firmware", str(area), "--disk", str(d), "--board", "0x50013", "--quiet",
+                [str(EMU), *EMU_ARGS, "--firmware", str(area), "--disk", str(d), "--quiet",
                  "--power", "battery", "--script", str(WORK / f"{name}.txt"), "--out", str(out),
                  "--save-disk", str(WORK / f"{name}.img")],
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)

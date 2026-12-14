@@ -106,6 +106,11 @@ each test's docstring says which. Everything a test writes goes under `build/` h
 `build/regress/`. `RAINBOW_DISK_FORMAT=hfs python3 regress.py` runs them on Mac-formatted disks, an Apple partition
 map and HFS+, in place of FAT32.
 
+`RAINBOS_MODEL=ipod-mini-2g python3 regress.py` runs the suites against the iPod mini 2G's firmware repository,
+rainbos-mini, beside this one or named by `RAINBOS_MINI_FIRMWARE`, with Apple's Firmware-7.2.6.1 as `RAINBOW_STOCK`.
+`emu_model.py` holds what differs between the models' runs. Only the suites of extensions that list the mini are
+meant to pass there.
+
 ## Releases and versions
 
 rainbos-tools' `release.py` builds a release from both repositories: the core, hello and every extension here. When you change an extension's code, raise its `version` in its `extension.json` in the same commit,

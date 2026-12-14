@@ -3,8 +3,8 @@
 
     python3 album-artists/test_album_artists.py
 
-Builds the core, the extension and a firmware area with the core through the installer's command line, then boots
-the area in rainbow-emu four times at once on testlib disks:
+Builds the core, the extension and a firmware area with the core, then boots the area in rainbow-emu four times at
+once on testlib disks:
 
 - ext: 100 tracks and the extension. Opens Music, Album Artists and Yarfapa Dunpa, goes back to Music with Menu,
   then opens Artists and Yarfapa Dunpa there.
@@ -15,7 +15,8 @@ the area in rainbow-emu four times at once on testlib disks:
 
 The test reads each library's album artists from the iTunesDB that testlib writes, compares them with the
 extension's log in RainbOS/load.txt and with the saved screens. Needs what core/test_e2e.py needs, found the same
-way by core/paths.py. Everything it writes goes under build/album-artists.
+way by core/paths.py. Everything it writes goes under build/album-artists. RAINBOS_MODEL=ipod-mini-2g runs it on
+the mini 2G (firmware.py).
 """
 
 import shutil
@@ -27,18 +28,16 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from firmware import BUILD_EXT, CORE, ROOT  # noqa: E402
-from paths import EMU, INSTALLER, STOCK, TESTLIB  # noqa: E402
-from test_e2e import AREA_BYTES, run, screen_rows  # noqa: E402
+from firmware import BUILD_EXT, MODEL, ROOT  # noqa: E402
+from paths import EMU, STOCK, TESTLIB  # noqa: E402
+from test_e2e import run, screen_rows  # noqa: E402
+from emu_model import EMU_ARGS, NEEDS, SCREEN, build_area  # noqa: E402
 
 WORK = ROOT / "build/album-artists"
 TRACKS = 100
 BIG_TRACKS = 1500
 # The extension's map of tracks with an album artist starts with room for this many.
 FIRST_CAPACITY = 1024
-# rainbow-emu saves 132 rows of the LCD controller's memory; the screen shows the first 128, and the rest can
-# differ between runs.
-SCREEN = range(128)
 
 
 def turns(rows):
@@ -66,16 +65,25 @@ BIG = "wait 2s\n" + MUSIC + turns(2) + OPEN + turns(1) + OPEN + "screenshot albu
 # Menu+Play held for the same first 2 s, as in core/test_e2e.py.
 SAFE = "down menu\ndown play\nwait 2s\nup menu\nup play\n" + MUSIC + "wait 12s\n"
 
-# SHA-256 of the screens' pixels. We checked each screenshot by eye and recorded its hash; the test keeps only the
-# hashes. The Music screen reads Playlists, Artists, Album Artists, Albums, Songs, Podcasts, with Playlists highlighted;
-# the list, titled Album Artists, reads All, Müño, The Renkael Mülé, Saros, Various Artists, Yarfapa Dunpa; Yarfapa
-# Dunpa's albums read All, Anlé Quinis, Halfanes Kelmor, Xohalka Dunor.
-MUSIC_SCREEN = "5e089e5c517f3da2300996923eda7e5bff1bdb265fbe6656b370d00550ba3016"
-LIST_SCREEN = "4489e3719823a157d83fef87d5c4f7f72a76eb274d9390db876c4de10f799f63"
-ALBUMS_SCREEN = "824d63f507f7567709bf659283f9c9d5c4333cd4ec9320c7524766b1ffe43be2"
-# On the big disk, Anistam's albums read All, Isyar Halwyn, Lésel Ultor.
-BIG_ALBUMS_SCREEN = "5d42923162be7eb4db02dace48ad059753f08121d0921c2d4eb5a9b3a0df8109"
-
+# SHA-256 of the screens' pixels, by model. We checked each screenshot by eye and recorded its hash; the test keeps
+# only the hashes. The 4G mono's Music screen reads Playlists, Artists, Album Artists, Albums, Songs, Podcasts, with
+# Playlists highlighted; the list, titled Album Artists, reads All, Müño, The Renkael Mülé, Saros, Various Artists,
+# Yarfapa Dunpa; Yarfapa Dunpa's albums read All, Anlé Quinis, Halfanes Kelmor, Xohalka Dunor. On the big disk,
+# Anistam's albums read All, Isyar Halwyn, Lésel Ultor. The mini 2G's screens show the first five rows of the same.
+HASHES = {
+    "ipod-4g-mono": {
+        "music": "5e089e5c517f3da2300996923eda7e5bff1bdb265fbe6656b370d00550ba3016",
+        "list": "4489e3719823a157d83fef87d5c4f7f72a76eb274d9390db876c4de10f799f63",
+        "albums": "824d63f507f7567709bf659283f9c9d5c4333cd4ec9320c7524766b1ffe43be2",
+        "big albums": "5d42923162be7eb4db02dace48ad059753f08121d0921c2d4eb5a9b3a0df8109",
+    },
+    "ipod-mini-2g": {
+        "music": "a85b9c5dc562db868a2290a8ffdb0e8c573107c314244d5c56abd12db3842626",
+        "list": "8e5c064fca0b43b4d2ece95940fbcbd3f0dc51b6f1f12169c5161f13d63026c2",
+        "albums": "571ed3c37c3f944322bfa399cbecd7e1358ff71101e347238eb8a81ec375d2cb",
+        "big albums": "5154f091fcf9b4b103bf09091456d70400bded2cdcbcf3acebf2bb4da0d05a34",
+    },
+}[MODEL]
 
 def tracks(db):
     """The strings of each track of an iTunesDB that this test reads: kinds 3, 4 and 22."""
@@ -107,22 +115,12 @@ def albums_by_album_artist(db):
 class AlbumArtistsInEmulator(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        for p in (STOCK, EMU, INSTALLER, TESTLIB):
+        for p in NEEDS:
             if not p.exists():
                 raise unittest.SkipTest(f"{p} is missing; see core/test_e2e.py")
         WORK.mkdir(parents=True, exist_ok=True)
-        run(sys.executable, CORE / "build.py", "--stock", STOCK, "--out", WORK / "core")
+        area = build_area(WORK)
         run(sys.executable, *BUILD_EXT, "--stock", STOCK, "--out", WORK, HERE)
-
-        stock_area = WORK / "stock-area.bin"
-        stock_area.write_bytes(STOCK.read_bytes().ljust(AREA_BYTES, b"\0"))
-        base = WORK / "base.bin"
-        for p in (base, base.with_name(base.name + ".json")):
-            p.unlink(missing_ok=True)
-        run(INSTALLER, "backup", "--file", stock_area, "--out", base)
-        area = WORK / "area.bin"
-        run(INSTALLER, "build", "--stock", STOCK, "--base", base, "--patch", WORK / "core/rainbos-core.json",
-            "--out", area)
 
         plain_disk, ext_disk = WORK / "lib100.img", WORK / "lib100-ext.img"
         run(TESTLIB, "--tracks", TRACKS, "--db", WORK / "iTunesDB", "--out", plain_disk)
@@ -141,7 +139,7 @@ class AlbumArtistsInEmulator(unittest.TestCase):
             (WORK / f"{name}.img").unlink(missing_ok=True)
             out.mkdir()
             return subprocess.Popen(
-                [str(EMU), "--firmware", str(area), "--disk", str(disk), "--board", "0x50013", "--quiet",
+                [str(EMU), *EMU_ARGS, "--firmware", str(area), "--disk", str(disk), "--quiet",
                  "--power", "battery", "--script", str(WORK / f"{name}.txt"), "--out", str(out),
                  "--save-disk", str(WORK / f"{name}.img")],
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -172,25 +170,25 @@ class AlbumArtistsInEmulator(unittest.TestCase):
 
     def test_the_music_menu_shows_album_artists_after_artists(self):
         self.assertIn("album-artists: Music has Album Artists after Artists", self.load("ext"))
-        self.assertEqual(self.screen("ext", "music.png"), MUSIC_SCREEN)
+        self.assertEqual(self.screen("ext", "music.png"), HASHES["music"])
 
     def test_the_list_holds_the_librarys_distinct_album_artists_in_order(self):
         expected = len(albums_by_album_artist(self.db))
         self.assertIn(f"album-artists: {expected} album artists", self.load("ext"))
-        self.assertEqual(self.screen("ext", "list.png"), LIST_SCREEN)
+        self.assertEqual(self.screen("ext", "list.png"), HASHES["list"])
 
     def test_choosing_an_album_artist_shows_only_its_albums(self):
         # What the recorded screen was checked against.
         self.assertEqual(albums_by_album_artist(self.db)["Yarfapa Dunpa"],
                          {"Anlé Quinis", "Halfanes Kelmor", "Xohalka Dunor"})
-        self.assertEqual(self.screen("ext", "albums.png"), ALBUMS_SCREEN)
+        self.assertEqual(self.screen("ext", "albums.png"), HASHES["albums"])
 
     def test_a_library_with_more_album_artist_tracks_than_the_first_block_lists_them_all(self):
         self.assertGreater(sum(22 in t for t in tracks(self.big_db)), FIRST_CAPACITY)
         expected = len(albums_by_album_artist(self.big_db))
         self.assertIn(f"album-artists: {expected} album artists", self.load("big"))
         self.assertEqual(albums_by_album_artist(self.big_db)["Anistam"], {"Isyar Halwyn", "Lésel Ultor"})
-        self.assertEqual(self.screen("big", "albums.png"), BIG_ALBUMS_SCREEN)
+        self.assertEqual(self.screen("big", "albums.png"), HASHES["big albums"])
 
     def test_artists_is_unchanged_after_menu_leaves_album_artists(self):
         for shot in ("artists.png", "artist.png"):

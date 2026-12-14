@@ -24,7 +24,8 @@ once:
   Each opens Songs; big-quick and big-bare then spin and step on, big-quick through every letter.
 
 Needs what core/test_e2e.py needs, found the same way by core/paths.py, and a rainbow-emu whose `turn` takes the
-positions to a wheel event. Everything it writes goes under build/quick-scroll-test.
+positions to a wheel event. Everything it writes goes under build/quick-scroll-test. RAINBOS_MODEL=ipod-mini-2g runs
+it on the mini 2G (firmware.py), with 1.4.1's addresses and the mini's five rows.
 """
 
 import re
@@ -37,24 +38,37 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from firmware import BUILD_EXT, CORE, ROOT  # noqa: E402
+from firmware import BUILD_EXT, MODEL, ROOT  # noqa: E402
 sys.path.insert(0, str(HERE))
 import build_ext  # noqa: E402
 import oddnames  # noqa: E402
-from paths import EMU, INSTALLER, STOCK, TESTLIB  # noqa: E402
-from test_e2e import AREA_BYTES, png_pixels, run, screen_rows  # noqa: E402
+from paths import EMU, STOCK, TESTLIB  # noqa: E402
+from test_e2e import png_pixels, run, screen_rows  # noqa: E402
+from emu_model import EMU_ARGS, NEEDS, build_area  # noqa: E402
 
 WORK = ROOT / "build/quick-scroll-test"
 PROBE = HERE / "probe"
-# The end of Apple's list wheel handler 0x86670, where the probe reads the list: mov r0, #1.
-PROBE_SITES = {"qs_wheel_done": 0x8676C}
-MB = 0x40000588
+# Each model's addresses and screen. On the 4G mono: the end of Apple's list wheel handler 0x86670, where the probe
+# reads the list (mov r0, #1); the handler's entry, where a probe-at reads the row the last wheel event left; Apple's
+# Songs row text, called once for each row the list draws; the instruction the extension's hook takes; the place
+# where the import frees its scratch block, which a 20,000-track boot runs until; and the probe's mailbox in fast
+# RAM, apple_fast_spare. Below the title bar, whose battery icon moves, the list shows six rows of 18 pixels, from
+# screen row 20, in 150 columns beside the scroll bar. The mini 2G's are 1.4.1's same instructions
+# (docs/research/mini-2g-core-address-map.md in rainbos-mini), and five rows in 128 columns.
+MODELS = {
+    "ipod-4g-mono": dict(done=0x8676C, wheel_in=0x86670, row_text=0x6F7E8, hook=0x86700, import_done=0x31CE0,
+                         mailbox=0x40000588, screen=128, shown=6, width=150),
+    "ipod-mini-2g": dict(done=0x8255C, wheel_in=0x82460, row_text=0x6C7D4, hook=0x824F0, import_done=0x31980,
+                         mailbox=0x40006100, screen=110, shown=5, width=128),
+}
+SHAPE = MODELS[MODEL]
+PROBE_SITES = {"qs_wheel_done": SHAPE["done"]}
+MB = SHAPE["mailbox"]
 WORDS = {"row": 1, "rows": 2, "scrolled": 3}
 TEXT, ABOVE = range(4, 8), range(8, 12)
-# Below the title bar, whose battery icon moves.
-BODY = range(20, 128)
-# The list shows six rows of 18 pixels, from screen row 20, in 150 columns beside the scroll bar.
-ROW_HEIGHT, SHOWN, LIST_TOP, LIST_HEIGHT, LIST_WIDTH = 18, 6, 20, 108, 150
+BODY = range(20, SHAPE["screen"])
+ROW_HEIGHT, SHOWN, LIST_TOP, LIST_WIDTH = 18, SHAPE["shown"], 20, SHAPE["width"]
+LIST_HEIGHT = ROW_HEIGHT * SHOWN
 # The letter's box, as quick_scroll.c draws it: 40 pixels square, the glyph 5 by 7 dots of 4 pixels.
 BOX, DOT = 40, 4
 BOX_TOP, BOX_LEFT = LIST_TOP + (LIST_HEIGHT - BOX) // 2, (LIST_WIDTH - BOX) // 2
@@ -104,8 +118,7 @@ def list_script(row):
 # Probe List, the probe's extension list of 40 rows, ends Music after Audiobooks.
 EXTENSION_LIST = (open_row(9) + SLOW + look("nudge") + SPIN + look("enter")
                   + "".join(ON + look(f"on{i}") for i in range(3)) + STOP + look("stopped"))
-# The handler's entry, where a probe-at reads the row the last wheel event left.
-WHEEL_IN = 0x86670
+WHEEL_IN = SHAPE["wheel_in"]
 SPIN_SHOTS = 20
 # Back to the top, a letter an event once letter mode is on, and a pause that ends it and resets the multiplier.
 TOP = "turn -400 4\n" + STOP
@@ -130,9 +143,9 @@ PRESS_SONGS = "turn -40\nwait 300ms\nturn 19\nwait 500ms\nprobe heap\nlog @open\
 BIG = (PRESS_SONGS + SLOW + SPIN + "turn -120\n" + "".join(ON + look(f"on{i}") for i in range(30))
        + "wait 1s\nprobe heap\n")
 # The import of 20,000 tracks outlasts the 12 s BOOT waits: 0x31ce0 frees the import's scratch block.
-BIG_BOOT = "run-until 0x31ce0\nwait 5s\npress select\nwait 2s\nturn 4\nwait 300ms\npress select\nwait 1500ms\n"
+BIG_BOOT = f"run-until {SHAPE['import_done']:#x}\nwait 5s\npress select\nwait 2s\nturn 4\nwait 300ms\npress select\nwait 1500ms\n"
 # Apple's Songs row text, called once for each row the list draws, and the wheel handler's exit.
-SONGS_ROW_TEXT, WHEEL_OUT = 0x6F7E8, 0x8676C
+SONGS_ROW_TEXT, WHEEL_OUT = SHAPE["row_text"], SHAPE["done"]
 
 
 def letter(text, artists):
@@ -174,7 +187,8 @@ def shown_letter(png, font):
     """The letter in the box over the list, or None when there is no box."""
     pixels = png_pixels(png)
     dark = lambda y, x: pixels[y][x] < 128  # noqa: E731
-    if not (dark(BOX_TOP, BOX_LEFT + BOX // 2) and dark(BOX_TOP + BOX // 2, BOX_LEFT)
+    # The box's whole outline is dark and its inside light, which no list row draws.
+    if not (all(dark(BOX_TOP, BOX_LEFT + i) and dark(BOX_TOP + i, BOX_LEFT) for i in range(BOX))
             and not dark(BOX_TOP + 3, BOX_LEFT + 3)):
         return None
     dots = tuple(sum(16 >> x for x in range(5) if dark(GLYPH_TOP + y * DOT + 2, GLYPH_LEFT + x * DOT + 2))
@@ -211,11 +225,11 @@ def times(log, pc):
 class QuickScrollInEmulator(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        for p in (STOCK, EMU, INSTALLER, TESTLIB):
+        for p in NEEDS:
             if not p.exists():
                 raise unittest.SkipTest(f"{p} is missing; see core/test_e2e.py")
         WORK.mkdir(parents=True, exist_ok=True)
-        run(sys.executable, CORE / "build.py", "--stock", STOCK, "--out", WORK / "core")
+        area = build_area(WORK)
         for ext in (HERE, HERE.parent / "album-artists"):
             run(sys.executable, *BUILD_EXT, "--stock", STOCK, "--out", WORK, ext)
         stock_sites = build_ext.sites
@@ -226,16 +240,6 @@ class QuickScrollInEmulator(unittest.TestCase):
             build_ext.main()
         finally:
             sys.argv, build_ext.sites = argv, stock_sites
-
-        stock_area = WORK / "stock-area.bin"
-        stock_area.write_bytes(STOCK.read_bytes().ljust(AREA_BYTES, b"\0"))
-        base = WORK / "base.bin"
-        for p in (base, base.with_name(base.name + ".json")):
-            p.unlink(missing_ok=True)
-        run(INSTALLER, "backup", "--file", stock_area, "--out", base)
-        area = WORK / "area.bin"
-        run(INSTALLER, "build", "--stock", STOCK, "--base", base, "--patch", WORK / "core/rainbos-core.json",
-            "--out", area)
 
         def disk(name, tracks, names, odd, folder="ext"):
             img = WORK / f"disk-{name}.img"
@@ -257,8 +261,8 @@ class QuickScrollInEmulator(unittest.TestCase):
             shutil.rmtree(out, ignore_errors=True)
             out.mkdir()
             return subprocess.Popen(
-                [str(EMU), "--firmware", str(firmware), "--disk", str(WORK / f"disk-{disk_name}.img"), "--board",
-                 "0x50013", "--quiet", "--power", "battery", "--script", str(WORK / f"{name}.txt"), "--out",
+                [str(EMU), *EMU_ARGS, "--firmware", str(firmware), "--disk", str(WORK / f"disk-{disk_name}.img"),
+                 "--quiet", "--power", "battery", "--script", str(WORK / f"{name}.txt"), "--out",
                  str(out), "--save-disk", str(WORK / f"{name}.img")],
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
@@ -301,7 +305,7 @@ class QuickScrollInEmulator(unittest.TestCase):
 
     def test_the_extension_loads_and_takes_the_list_methods(self):
         self.assertIn("quick-scroll: fast spins in Songs", self.loads["quick"])
-        self.assertIn("hook list_wheel at 0x86700", self.loads["quick"])
+        self.assertIn(f"hook list_wheel at {SHAPE['hook']:#x}", self.loads["quick"])
         self.assertNotIn("quick-scroll", self.loads["bare"] or "")
 
     def steps(self, name):
@@ -470,7 +474,7 @@ class QuickScrollInEmulator(unittest.TestCase):
             drawn = [t for t in times(log, SONGS_ROW_TEXT) if t > press]
             self.assertGreaterEqual(len(drawn), SHOWN, name)
             opened[name] = drawn[SHOWN - 1] - press
-            heap = [int(v) for v in re.findall(r"\] probe heap 0x103ca088 = 0x[0-9a-f]+ \((\d+)\)", log)]
+            heap = [int(v) for v in re.findall(r"\] probe heap 0x[0-9a-f]+ = 0x[0-9a-f]+ \((\d+)\)", log)]
             used[name] = heap[0] - heap[-1]
         seen = probes(self.logs["big-quick"])
         self.assertEqual(seen["on0"]["rows"], 20000)
