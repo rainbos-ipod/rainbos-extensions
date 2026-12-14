@@ -263,8 +263,9 @@ static void closed(void)
  * goes to both files, the older first, so a torn write leaves Off in the other, on battery and on FireWire or USB
  * power alike (ticket 0267). The core's rule against writing on external power is there because a computer may
  * have the volume mounted; this runs from Apple's menu in the interface task, and Apple leaves its menus while a
- * computer has the volume ("Do not disconnect"), so no computer holds it here. A song playing keeps its gain until
- * the wheel moves, as with any higher limit. */
+ * computer has the volume ("Do not disconnect"), so no computer should hold it here. rainbow-emu shows that for a
+ * computer on USB; a computer on FireWire is unchecked until a player test, since the emulator has no FireWire bus.
+ * A song playing keeps its gain until the wheel moves, as with any higher limit. */
 void on_reset_all_settings(u32 *r)
 {
     (void)r;

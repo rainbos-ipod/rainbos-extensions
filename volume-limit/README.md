@@ -75,7 +75,8 @@ extension lowered it. When a limit was saved, it writes Off to the other file an
 Off and a torn second write still leaves Off. Since version 1.1 it does so on FireWire or USB power too (ticket
 0267), so the limit stays Off after the next restart wherever the reset was made. The core writes nothing on
 external power because a computer may have the volume mounted, but the reset runs from Apple's menu, and while a
-computer holds the volume Apple shows "Do not disconnect" and leaves its menus. If a write fails it logs
+computer holds the volume Apple shows "Do not disconnect" and leaves its menus. The emulator shows this for a
+computer on USB; for a computer on FireWire it is unchecked until a test on a player. If a write fails it logs
 `volume-limit: Reset All Settings, Off not saved`. A song playing through the reset keeps its gain until the wheel
 moves, as with any higher limit.
 
