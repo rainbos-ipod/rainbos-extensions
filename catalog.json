@@ -359,18 +359,18 @@
       "name": "Volume Limit",
       "description": "Caps how loud the headphones can go, whatever the track or EQ, at a level you choose.",
       "where": "Settings › Volume Limit",
-      "version": "1.0",
+      "version": "1.1",
       "models": [
         "ipod-4g-mono",
         "ipod-mini-2g",
         "ipod-4g-color"
       ],
       "min_api": "1.8",
-      "tag": "volume-limit/v1.0",
-      "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/volume-limit/v1.0/volume-limit.rbx",
-      "sha256": "7262a174f630d1f9e63fbe589d2461504593ae8c57eb836c59c6d90760a7973e",
-      "size": 3940,
-      "source": "https://github.com/rainbos-ipod/rainbos-extensions/tree/volume-limit/v1.0/volume-limit",
+      "tag": "volume-limit/v1.1",
+      "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/volume-limit/v1.1/volume-limit.rbx",
+      "sha256": "5543c014021ccf6d840e4925e7ae409827ea76e27d8d60835ee0f68a5f03a209",
+      "size": 3944,
+      "source": "https://github.com/rainbos-ipod/rainbos-extensions/tree/volume-limit/v1.1/volume-limit",
       "menu_item": {
         "menu": "Settings",
         "after": "EQ",
@@ -379,21 +379,21 @@
       "files": {
         "ipod-4g-mono": {
           "min_api": "1.8",
-          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/volume-limit/v1.0/volume-limit.rbx",
-          "sha256": "7262a174f630d1f9e63fbe589d2461504593ae8c57eb836c59c6d90760a7973e",
-          "size": 3940
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/volume-limit/v1.1/volume-limit.rbx",
+          "sha256": "5543c014021ccf6d840e4925e7ae409827ea76e27d8d60835ee0f68a5f03a209",
+          "size": 3944
         },
         "ipod-mini-2g": {
           "min_api": "1.8",
-          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/volume-limit/v1.0/volume-limit-ipod-mini-2g.rbx",
-          "sha256": "a8d2321501a1f9cfd49ec9febe5a86e4ade7f5bd6f677fee6873bd37cd7520a1",
-          "size": 3940
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/volume-limit/v1.1/volume-limit-ipod-mini-2g.rbx",
+          "sha256": "09c09eed6cafd606818da45d369140922746932d06c132d9ee291da584eaf247",
+          "size": 3944
         },
         "ipod-4g-color": {
           "min_api": "1.8",
-          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/volume-limit/v1.0/volume-limit-ipod-4g-color.rbx",
-          "sha256": "a84de4fca28eafddc9a00e095193fdc86fcef65d4af24e72dbfad5c9ada70c25",
-          "size": 3940
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/volume-limit/v1.1/volume-limit-ipod-4g-color.rbx",
+          "sha256": "fd625d7335cbd0efdec0c73549744abf700fa4f55f707ff446fb5390d93672b6",
+          "size": 3944
         }
       }
     }
