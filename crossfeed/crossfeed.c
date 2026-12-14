@@ -39,6 +39,10 @@ extern int apple_close(int fd);
 /* GPIO C2 is low on FireWire power and D3 high on USB power; the core writes nothing then, and nor does this. */
 #define GPIOC_INPUT (*(volatile u32 *)0x6000d038)
 #define GPIOD_INPUT (*(volatile u32 *)0x6000d03c)
+/* A model whose pins differ says how to read them in its rainbos.h. */
+#ifndef RAINBOS_EXTERNAL_POWER
+#define RAINBOS_EXTERNAL_POWER() (!(GPIOC_INPUT & 0x04) || (GPIOD_INPUT & 0x08))
+#endif
 
 /* The file: a magic word, then the value and its complement, so a torn or foreign file reads as Off. */
 #define MAGIC 0x31464352u /* "RCF1" */
@@ -159,7 +163,7 @@ static void load(void)
 static void save(void)
 {
     u32 file[3] = {MAGIC, on, ~on};
-    if (!(GPIOC_INPUT & 0x04) || (GPIOD_INPUT & 0x08))
+    if (RAINBOS_EXTERNAL_POWER())
         return;
     int fd = apple_open(apple_current_volume(), PATH, OPEN_WRITE);
     if (fd < 0)

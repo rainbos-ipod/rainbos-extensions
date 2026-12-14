@@ -28,6 +28,10 @@ extern int apple_eq_preset_choose(u32 library, const u16 *name, u32 zero);
 /* GPIO C2 is low on FireWire power and D3 high on USB power; the core writes nothing then, and nor does this. */
 #define GPIOC_INPUT (*(volatile u32 *)0x6000d038)
 #define GPIOD_INPUT (*(volatile u32 *)0x6000d03c)
+/* A model whose pins differ says how to read them in its rainbos.h. */
+#ifndef RAINBOS_EXTERNAL_POWER
+#define RAINBOS_EXTERNAL_POWER() (!(GPIOC_INPUT & 0x04) || (GPIOD_INPUT & 0x08))
+#endif
 
 /* Apple's 4G filter table, its count and the RAM word the loader reads the table's address from. */
 #define APPLE_TABLE APPLE_LD(apple_eq_filters)
@@ -131,7 +135,7 @@ static int save(void)
     for (u32 b = 0; b < BANDS; b++)
         packed |= (u32)(gain[b] + STEPS) << (4 * b);
     u32 file[3] = {MAGIC, packed, ~packed};
-    if (!(GPIOC_INPUT & 0x04) || (GPIOD_INPUT & 0x08))
+    if (RAINBOS_EXTERNAL_POWER())
         return 0;
     int fd = apple_open(apple_current_volume(), PATH, OPEN_WRITE);
     if (fd < 0)
