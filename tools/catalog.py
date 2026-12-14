@@ -11,8 +11,9 @@
 The registry, catalog/sources.toml, names each extension the catalog lists and its folder. `build` finds each
 registered extension's newest tag, `<id>/vX.Y`, and builds the extension as it was at that tag once for each model
 its extension.json lists, with rainbos-tools' build_ext.py against that model's firmware repository's sdk/. For the
-4G mono that is the repository firmware.py finds; for another model it is the one rainbos-tools' models.py finds,
-named by the model's variable or beside rainbos-tools. Each model needs Apple's firmware for it: --stock FILE is the
+4G mono that is the one RAINBOS_FIRMWARE names, else rainbos-4g beside this repository; for another model it is
+the one rainbos-tools' models.py finds, named by the model's variable or beside rainbos-tools. RAINBOS_MODEL, which
+picks the model the extensions' tests run on, changes neither. Each model needs Apple's firmware for it: --stock FILE is the
 4G mono's, --stock MODEL=FILE another model's. It writes into --out:
 
     catalog.json                 the catalog, in the format catalog/README.md describes
@@ -32,6 +33,7 @@ sources.toml's [catalog] repository. The containers hold one Apple instruction p
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -413,15 +415,41 @@ def stocks_of(stock):
     return found
 
 
+def tools_repository(tools=None):
+    """rainbos-tools: tools, else the checkout RAINBOS_TOOLS names, else the one beside this repository; or exit."""
+    path = Path(tools or os.environ.get("RAINBOS_TOOLS") or ROOT.parent / "rainbos-tools").expanduser().resolve()
+    if not (path / "build_ext.py").is_file():
+        sys.exit(f"{path} is not rainbos-tools: check out https://github.com/rainbos-ipod/rainbos-tools beside this "
+                 "repository, or name it with RAINBOS_TOOLS")
+    return path
+
+
+def four_g_firmware(tools):
+    """The 4G mono's firmware repository, as firmware.py finds it for the 4G mono: the checkout its variable in
+    rainbos-tools' models.py names (RAINBOS_FIRMWARE), else the repository of its name beside this one. It never
+    reads RAINBOS_MODEL, which picks the model the extensions' tests run on, not what the catalog builds."""
+    spec = importlib.util.spec_from_file_location("catalog_models", Path(tools) / "models.py")
+    models = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = models
+    try:
+        spec.loader.exec_module(models)
+    finally:
+        sys.modules.pop(spec.name, None)
+    m = models.MODELS[FOUR_G]
+    path = Path(os.environ.get(m.variable) or ROOT.parent / m.firmware).expanduser().resolve()
+    if not (path / "sdk" / "apple.ld").is_file():
+        sys.exit(f"{path} is not {m.firmware}, the firmware repository for {FOUR_G}; name it with {m.variable}")
+    return path
+
+
 def build(root, stock, out, repository=None, gh=None, firmware=None, tools=None):
     """Write the catalog, its assets and the release list into out, or exit naming what is wrong. stock is the 4G
     mono's firmware, or --stock's values, or a dict of each model's; firmware and tools override the 4G mono's
-    firmware repository and rainbos-tools that firmware.py finds."""
+    firmware repository and rainbos-tools, which tools_repository and four_g_firmware find."""
     root, out = Path(root), Path(out)
     stocks = stocks_of(stock)
-    sys.path.insert(0, str(ROOT))
-    import firmware as located  # finds the firmware repository and rainbos-tools, or exits naming them
-    build_ext = Path(tools or located.TOOLS) / "build_ext.py"
+    tools = tools_repository(tools)
+    build_ext = tools / "build_ext.py"
     registry_repository, sources = load_sources(root)
     repository = repository or os.environ.get("RAINBOS_CATALOG_REPOSITORY") or registry_repository
     if out.exists():
@@ -461,9 +489,9 @@ def build(root, stock, out, repository=None, gh=None, firmware=None, tools=None)
                 if model not in stocks:
                     sys.exit(f"{tag}: it is for {model}, but no --stock {model}=FILE gives Apple's firmware for it; "
                              "no catalog made")
-                # The 4G mono builds against the firmware repository firmware.py finds; another model against
-                # the one rainbos-tools' models.py finds for it.
-                where = ["--firmware", firmware or located.FIRMWARE] if model == FOUR_G else []
+                # The 4G mono builds against its firmware repository found from this one; another model against
+                # the one rainbos-tools' models.py finds for it. Neither follows RAINBOS_MODEL.
+                where = ["--firmware", firmware or four_g_firmware(tools)] if model == FOUR_G else []
                 built_in = work / "ext" / ext_id / model
                 built = subprocess.run([sys.executable, build_ext, "--model", model, *where, "--stock",
                                         stocks[model], "--out", built_in, folder])

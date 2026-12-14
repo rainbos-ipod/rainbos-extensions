@@ -420,6 +420,29 @@ class Generate(unittest.TestCase):
         self.assertIn("ipod-video", str(raised.exception))
         self.assertFalse((WORK / "out-model" / "catalog.json").exists())
 
+    def test_rainbos_model_does_not_move_the_4g_monos_build(self):
+        """RAINBOS_MODEL picks the model the extensions' tests run on. The catalog builds the 4G mono's entry against
+        rainbos-4g whatever it names, and a value that is no model doesn't stop it. hold-menu names an Apple address
+        only rainbos-4g's apple.ld has, so built against another model's repository it would not compile."""
+        built = (self.out / "assets" / "hold-menu" / "hold-menu.rbx").read_bytes()
+        saved = os.environ.get("RAINBOS_MODEL")
+        try:
+            for model in ("ipod-video-5g", "no-such-ipod"):
+                with self.subTest(model=model):
+                    os.environ["RAINBOS_MODEL"] = model
+                    # Were the catalog to import firmware.py again, it would read RAINBOS_MODEL afresh.
+                    sys.modules.pop("firmware", None)
+                    out = WORK / f"out-rainbos-model-{model}"
+                    catalog.build(self.repo, STOCK, out, repository=REPOSITORY)
+                    self.assertEqual((out / "assets" / "hold-menu" / "hold-menu.rbx").read_bytes(), built)
+                    self.assertEqual(json.loads((out / "catalog.json").read_text()), self.cat)
+        finally:
+            if saved is None:
+                os.environ.pop("RAINBOS_MODEL", None)
+            else:
+                os.environ["RAINBOS_MODEL"] = saved
+            sys.modules.pop("firmware", None)
+
     def test_reuses_a_published_asset(self):
         published = WORK / "published"
         shutil.rmtree(published, ignore_errors=True)
@@ -472,19 +495,19 @@ class SecondModel(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        sys.path.insert(0, str(ROOT))
-        import firmware as located
+        tools = catalog.tools_repository()
+        four_g = catalog.four_g_firmware(tools)
         cls.tools = WORK / "made-up-tools"
         shutil.rmtree(cls.tools, ignore_errors=True)
         cls.tools.mkdir(parents=True)
         for name in ("build_ext.py", "toolchain.py"):
-            shutil.copy(located.TOOLS / name, cls.tools / name)
-        (cls.tools / "models.py").write_text((located.TOOLS / "models.py").read_text() + MADE_UP_MODEL)
+            shutil.copy(tools / name, cls.tools / name)
+        (cls.tools / "models.py").write_text((tools / "models.py").read_text() + MADE_UP_MODEL)
         made_up = WORK / "rainbos-made-up"
         shutil.rmtree(made_up, ignore_errors=True)
         (made_up / "sdk").mkdir(parents=True)
-        shutil.copy(located.FIRMWARE / "sdk" / "apple.ld", made_up / "sdk" / "apple.ld")
-        header = (located.FIRMWARE / "sdk" / "rainbos.h").read_text()
+        shutil.copy(four_g / "sdk" / "apple.ld", made_up / "sdk" / "apple.ld")
+        header = (four_g / "sdk" / "rainbos.h").read_text()
         (made_up / "sdk" / "rainbos.h").write_text(
             re.sub(r"#define RAINBOS_API_MINOR \d+", "#define RAINBOS_API_MINOR 99", header))
         cls.environ = os.environ.get("RAINBOS_MADE_UP_FIRMWARE")

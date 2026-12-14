@@ -109,8 +109,8 @@ so they still get the same containers from the same links.
 `python3 tools/catalog.py build --stock <Firmware-4.3.1.1>` reads the registry and, for each extension, its newest
 tag `<id>/vX.Y`. It extracts the extension's folder as it was at that tag, checks that its `extension.json` has the
 tag's version and every field the catalog needs, and builds it with rainbos-tools' `build_ext.py --model <id>` once
-for each model in `models`, against that model's firmware repository's `sdk/`: for the 4G mono, rainbos-4g, found
-as `firmware.py` finds it; for another model, the repository rainbos-tools' `models.py` names, found by the model's
+for each model in `models`, against that model's firmware repository's `sdk/`: for the 4G mono, rainbos-4g, named
+by `RAINBOS_FIRMWARE` or beside this repository, whatever `RAINBOS_MODEL` says; for another model, the repository rainbos-tools' `models.py` names, found by the model's
 variable or beside rainbos-tools. Each model needs Apple's firmware for the hook sites: `--stock FILE` gives the 4G
 mono's and `--stock <model>=FILE` another model's, and a model without one stops the build. It writes
 `build/catalog/catalog.json`, the containers in `build/catalog/assets/<id>/<id>.rbx` (the 4G mono's) and
