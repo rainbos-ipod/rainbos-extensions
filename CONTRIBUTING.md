@@ -43,7 +43,8 @@ The id is lower-case words joined by hyphens, at most 19 characters. `extension.
 
 `name`, `version`, `models`, `display_name`, `description`, `where` and `sources` are required; `menu_item`, `hooks`,
 `developer` and `conflicts` are optional. `models` lists the model ids the extension is for; the installer offers it
-only for those players, and the firmware never reads it. `ipod-4g-mono` is the only id so far. rainbos-tools' `release.py` describes each field. A new
+only for those players, and the firmware never reads it. The catalog builds the extension once for each model it
+lists, against that model's firmware repository's `sdk/`. `ipod-4g-mono` is the only id so far. rainbos-tools' `release.py` describes each field. A new
 hook site goes in the firmware repository's `sdk/apple.ld` by a pull request there first.
 
 ## Apple addresses
@@ -106,6 +107,7 @@ git push origin my-extension/v1.0
 ```
 
 The tag's version must be the one in `extension.json` at that commit; the workflow refuses it otherwise and the
-catalog stays as it was. The workflow then builds the extension as it is at the tag, creates the `my-extension/v1.0`
-release with `my-extension.rbx`, and commits the refreshed `catalog.json` to the `catalog` branch. A tag is
+catalog stays as it was. The workflow then builds the extension as it is at the tag for each model in `models`,
+creates the `my-extension/v1.0` release with `my-extension.rbx` for the 4G mono and `my-extension-<model>.rbx` for
+any other model, and commits the refreshed `catalog.json` to the `catalog` branch. A tag is
 permanent: to fix a release, bump the version and tag again.

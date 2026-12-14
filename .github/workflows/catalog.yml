@@ -1,8 +1,11 @@
 # Builds each tagged extension and refreshes the catalog: see catalog/README.md.
 #
-# A tag `<id>/vX.Y` builds that extension and publishes it as its GitHub Release's asset, `<id>.rbx`; then
+# A tag `<id>/vX.Y` builds that extension for each model its extension.json lists and publishes the containers as
+# its GitHub Release's assets, `<id>.rbx` for the 4G mono and `<id>-<model>.rbx` for another model; then
 # catalog.json, listing every registered extension at its newest tag, is committed to the `catalog` branch. Each
-# step is a script that runs the same way on a developer's machine.
+# step is a script that runs the same way on a developer's machine. The publish job checks out and fetches for the
+# 4G mono alone, the only model so far; an extension for another model needs that model's firmware repository and
+# Apple's firmware for it here too, passed to `build` as `--stock <model>=FILE`.
 #
 # Secrets:
 #   RAINBOS_STOCK_URL      where to download Apple's Firmware-4.3.1.1 from: private storage, never a repository
