@@ -23,15 +23,15 @@
 #define WORDS 4
 
 static const rainbos_u32 stock_words[WORDS] = {
-    0x003b0010 | HI(G_HOLD) << 24,                     /* length 0x10; 3b 09 ...      push G[0x9ac] */
+    0x0010 | 0x3b << 16 | HI(G_HOLD) << 24,            /* length 0x10; 3b 09 ...      push G[0x9ac] */
     0x00003500 | M_BACKLIGHT << 24 | LO(G_HOLD),       /* ... ac; 35 00 cd            member 0xcd, the backlight toggle */
     0x00005439,                                        /* 39; 54 00 00                receiver; argument 0, the key event */
     0x0201003a,                                        /* 3a 00 01; 02                call with one argument; pop */
 };
 
 static const rainbos_u32 home_words[WORDS] = {
-    0x003b0010 | HI(F_QUIET) << 24,                    /* length 0x10; 3b 07 ...      push G[0x74c], script 1868 */
-    0x003b3900 | HI(F_HOME) << 24 | LO(F_QUIET),       /* ... 4c; 39; 3b 07 ...       receiver; push G[0x73f], script 1855 */
+    0x0010 | 0x3b << 16 | HI(F_QUIET) << 24,           /* length 0x10; 3b 07 ...      push G[0x74c], script 1868 */
+    0x3900 | 0x3b << 16 | HI(F_HOME) << 24 | LO(F_QUIET), /* ... 4c; 39; 3b 07 ...       receiver; push G[0x73f], script 1855 */
     0x01003a00 | LO(F_HOME),                           /* ... 3f; 3a 00 01            call 1868 with 1855 */
     0x02054302,                                        /* 02; 43 05; 02               pop; return true; the last byte is never reached */
 };
