@@ -30,8 +30,8 @@ and macOS's `afconvert` for the lossy albums.
 Everything it writes goes under build/gapless.
 
 RAINBOS_MODEL=ipod-mini-2g runs it on the mini 2G (firmware.py, emu_model.py), with the probe from rainbos-4g's
-research/. On a mini core without the WAV fix (ticket 0229), the core and Gapless off play each track without its last
-slot, as stock does.
+research/. Gapless needs the core's WAV fix, which rainbos-mini has from ticket 0229; on a core without it the suite is
+skipped.
 """
 
 import math
@@ -60,7 +60,7 @@ TRACKS = (44417, 30011, 52000, 40000)
 TOTAL = sum(TRACKS)
 STARTS = [sum(TRACKS[:k]) for k in range(len(TRACKS))]
 WAV_SLOT = 1152
-# Whether the core's WAV fix plays each WAV track's last slot, which stock loses.
+# Whether the core's WAV fix plays each WAV track's last slot, which stock loses and Gapless needs.
 WAV_FIX = "WAV_FIXES = [" in (CORE / "build.py").read_text()
 # The lossy albums split the same lengths, encoded at high rates so that the codecs reconstruct the signal closely:
 # MP3 at 320 kb/s, AAC at 256 kb/s. Their recordings are compared with the signal frame for frame in windows of 1,024
@@ -226,6 +226,8 @@ def build_area():
     for p in (*NEEDS, PROBE):
         if not p.exists():
             raise unittest.SkipTest(f"{p} is missing; see the docstring")
+    if not WAV_FIX:
+        raise unittest.SkipTest(f"{CORE} has no WAV fix, which Gapless needs: rainbos-mini gets it in ticket 0229")
     WORK.mkdir(parents=True, exist_ok=True)
     run(sys.executable, *BUILD_EXT, "--stock", STOCK, "--out", WORK, HERE)
     return build_core_area(WORK)
@@ -374,11 +376,10 @@ class GaplessInEmulator(unittest.TestCase):
 
     def test_with_gapless_off_the_joins_are_the_cores_and_stocks(self):
         whole = [(start, n) for start, n in zip(STARTS, TRACKS)]
-        short = [(start, n - WAV_SLOT) for start, n in whole]
         # The core plays each track whole, stock without its last slot; both leave silence at every join.
-        self.assertEqual(sources(self.played("core")), whole if WAV_FIX else short)
-        self.assertEqual(sources(self.played("stock")), short)
-        self.assertEqual(sources(self.played("off")), whole if WAV_FIX else short)
+        self.assertEqual(sources(self.played("core")), whole)
+        self.assertEqual(sources(self.played("stock")), [(start, n - WAV_SLOT) for start, n in whole])
+        self.assertEqual(sources(self.played("off")), whole)
         for name in ("off", "core", "stock"):
             gaps = [s[1] for s in spans(self.played(name)) if s[0] == "gap"]
             self.assertEqual(len(gaps), len(TRACKS) - 1, name)

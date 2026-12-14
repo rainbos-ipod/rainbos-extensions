@@ -142,5 +142,5 @@ RAINBOS_MODEL=ipod-mini-2g python3 gapless/test_gapless.py
 ```
 
 runs the suite on rainbow-emu's mini 2G, with ticket 0049's probe from rainbos-4g's `research/` (or
-`RAINBOW_GAPLESS_PROBE`). With rainbos-mini's core and its WAV fix (ticket 0229) every check passes. On a core without
-the WAV fix the core and Gapless off are expected to lose each track's last slot, as stock does.
+`RAINBOW_GAPLESS_PROBE`). Gapless needs the core's WAV fix, which rainbos-mini gets in ticket 0229: with it every check
+passes; on a core without it Gapless on leaves gaps and the suite is skipped.
