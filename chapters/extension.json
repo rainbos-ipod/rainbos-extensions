@@ -1,7 +1,7 @@
 {
   "name": "chapters",
   "version": "1.2",
-  "models": ["ipod-4g-mono", "ipod-mini-2g"],
+  "models": ["ipod-4g-mono", "ipod-mini-2g", "ipod-4g-color"],
   "display_name": "Chapters",
   "description": "Hold Select on a podcast episode or audiobook to list its chapters by time and name, and play from one. While one with chapters plays, Now Playing's counter shows the chapter, such as Ch 3 of 12.",
   "where": "Hold Select › Chapters; Now Playing's counter",

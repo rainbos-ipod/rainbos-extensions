@@ -80,6 +80,9 @@ MODELS = {
                          rows=(20, 18, 6, range(0, 120)), store=0xA9210, clear=0xA9424),
     "ipod-mini-2g": dict(body=range(20, 110), title_columns=105, track=range(39, 75), position=range(23, 33),
                          rows=(20, 18, 5, range(0, 115)), store=0xA34E8, clear=0xA36FC),
+    # The 4G Color's suite is test_up_next_color.py, which runs these scripts with this shape (ticket 0237).
+    "ipod-4g-color": dict(body=range(22, 176), title_columns=180, track=range(50, 125), position=range(28, 45),
+                          rows=(22, 22, 7, range(0, 190)), store=0xC2CE8, clear=0xC2EFC),
 }
 SHAPE = MODELS[MODEL]
 BODY = SHAPE["body"]
@@ -270,6 +273,15 @@ HASHES = {
         "QUESTION_SCREEN": "b3a6949bcea83e3f27615cc3cffb19bcd6cf4bec5dd772257fe18f3b5c4e94d1",
         "EMPTY_LIST_SCREEN": "4d09d4e61b0d67f52aef3132ab1cc91a84ff3d3c9fe9ce0752ad18c9f6028cf6",
         "STOCK_OTG_SCREEN": "03ebb0bf827efe4b3c72e73ded266f3c71ffe8ffee44502d1f94403a72695513",
+    },
+    # The 4G Color's suite, test_up_next_color.py, checks these four and compares the other screens between runs.
+    "ipod-4g-color": dict.fromkeys(("UP_NEXT_SCREEN", "UP_NEXT_END_SCREEN", "ALBUM_UP_NEXT_SCREEN", "OTG_SCREEN",
+                                    "EQ_SCREEN", "EQ_SET_SCREEN", "BOTH_UP_NEXT_SCREEN", "EMPTY_OTG_SCREEN",
+                                    "STOCK_OTG_SCREEN"), "") | {
+        "OPTIONS_SCREEN": "f3ee809ab86ce84a375655aaae1f7f4e72204cdf707e8e73746075eecbd6d889",
+        "EDIT_OPTIONS_SCREEN": "134c1f5a0dcdcaa3a35d5ad06876dd8f1db5595fc4e62004a029320af4eef787",
+        "QUESTION_SCREEN": "0ba07e68927f15d30c71ce94c98ce972d420cb7235ca624df978dc05dd0af4f8",
+        "EMPTY_LIST_SCREEN": "5fd513a5489728b31fa7df9a32cbf020dec64759000a0859486f426512018935",
     },
 }[MODEL]
 OPTIONS_SCREEN = HASHES["OPTIONS_SCREEN"]
