@@ -37,12 +37,93 @@ extern u32 apple_resource(u32 type, int id);
 #define STEP_MS 140
 #define START_MS 1250
 #define STEP_PX 8
+#define GAP_PX 25
+#ifndef RAINBOS_MODEL_IPOD_4G_COLOR
 static const u32 timing[4] = {STEP_MS, START_MS, STEP_PX, 25};
+#endif
 /* The pause after each 90% of the row while the name goes by, ipod-enhanced's in place of Apple's 375 ms, and the
  * pause with the end of the name showing. */
 #define PART_MS 840
 #define END_MS 1250
 
+#ifdef RAINBOS_MODEL_IPOD_4G_COLOR
+/* RetailOS 1.2.1 on the 4G Color already gives every music list a highlighted-row template whose label is the
+ * scrolling view, with Playlists' timing, so no resource changes. Its scrolling view is simpler than 3.1.1's: it
+ * steps the name past like a ticker with no pause partway, and its pause function times every pause, the one at
+ * the start and any other the pause byte asks for, by the start pause as it is. Two hooks make a list row's view
+ * stop with the end of the name at the right edge, pause there and go back to the start, and pause partway after
+ * each 90% of its width as 3.1.1's does, for the same times as the 4G mono's. */
+
+/* (view, frame): the view's frame, {top, left, bottom, right}, as 3.1.1's 0x9868c. */
+extern void apple_view_frame(u32 view, int *frame);
+
+/* A scrolling view's words, 3.1.1's moved by 0xd0. */
+#define V_INTERVAL 0x1b0
+#define V_START 0x1b4
+#define V_STEP 0x1b8
+#define V_OFFSET 0x1bc
+#define V_TEXT 0x1c0
+#define V_GAP 0x1c8
+#define V_PAUSE_NEXT 0x1f4
+#define WORD(view, at) (*(volatile int *)((view) + (at)))
+
+void rainbos_init(const struct rainbos_api *api)
+{
+    api->log("long-names: the highlighted row of a music list stops at the end of a long name and returns to its "
+             "start");
+}
+
+/* The list rows' views step 8 px every 140 ms with a 25 px gap; Now Playing's step 4 px. The start pause is not
+ * tested: on_marquee_pause changes it. */
+static int list_row(u32 view)
+{
+    return WORD(view, V_INTERVAL) == STEP_MS && WORD(view, V_STEP) == STEP_PX && WORD(view, V_GAP) == GAP_PX;
+}
+
+/* After a step, with r0 the view and r1 its offset, before Apple tests whether the name and gap have gone by: at
+ * the end, stop there and pause; after the pause there, go back to the start, which pauses for the start pause.
+ * Otherwise pause after each 90% of the width while more than the gap is left to show, as 3.1.1 does. */
+void on_marquee_stepped(u32 *r)
+{
+    u32 view = r[0];
+    if (!list_row(view))
+        return;
+    int frame[4];
+    apple_view_frame(view, frame);
+    int width = frame[3] - frame[1], text = WORD(view, V_TEXT), end = width - text;
+    int stepped = (int)r[1], before = stepped + STEP_PX;
+    if (end >= 0)
+        return;
+    if (before <= end) {
+        r[1] = 0;
+    } else if (stepped <= end) {
+        r[1] = (u32)end;
+    } else {
+        u32 part = (u32)(width - width / 10), gone = (u32)-stepped;
+        if (!part || text + stepped <= GAP_PX)
+            return;
+        while (gone >= part)
+            gone -= part;
+        if (gone >= STEP_PX)
+            return;
+    }
+    WORD(view, V_OFFSET) = (int)r[1];
+    *(volatile unsigned char *)(view + V_PAUSE_NEXT) = 1;
+}
+
+/* Where Apple loads the start pause to time a pause, r4 the view and its frame at sp + 4: make it the pause wanted
+ * here, the start pause at the start, the end pause at the end and the partway pause anywhere else. */
+void on_marquee_pause(u32 *r)
+{
+    u32 view = r[4];
+    if (!list_row(view))
+        return;
+    const int *frame = (const int *)(RAINBOS_SP(r) + 4);
+    int offset = WORD(view, V_OFFSET);
+    WORD(view, V_START) = !offset ? START_MS : offset == frame[3] - frame[1] - WORD(view, V_TEXT) ? END_MS : PART_MS;
+}
+
+#else
 /* Each list: its View and the ID of the row string its label shows. */
 static const struct {
     u32 list, label;
@@ -215,3 +296,5 @@ void on_marquee_pause(u32 *r)
     u32 ms = WORD(view, V_OFFSET) == end_offset(view, RAINBOS_SP(r)) ? END_MS : PART_MS;
     r[0] = (ms * 10 + 2) / 3;
 }
+
+#endif

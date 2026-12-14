@@ -19,7 +19,10 @@ rainbow-emu at once, on battery, and screenshots the list every 70 ms, half a st
   naming a resource the lookup does not answer, which the core must refuse, and once on top of the extension's.
 
 Needs what core/test_e2e.py needs, found the same way by core/paths.py. Everything it writes goes under
-build/long-names-test. RAINBOS_MODEL=ipod-mini-2g runs it on the mini 2G (firmware.py).
+build/long-names-test. RAINBOS_MODEL=ipod-mini-2g runs it on the mini 2G (firmware.py). RAINBOS_MODEL=ipod-4g-color
+runs it on the 4G Color's RetailOS 1.2.1, which scrolls the highlighted row on stock too, as a ticker: there the
+stock runs differ from the extension's in how the row scrolls, not in whether it does, and there is no twice run,
+since the extension replaces no resource.
 """
 
 import shutil
@@ -33,15 +36,15 @@ sys.path.insert(0, str(HERE.parent))
 from firmware import BUILD_EXT, ROOT  # noqa: E402
 from paths import EMU, STOCK, TESTLIB  # noqa: E402
 from test_e2e import png_pixels, run  # noqa: E402
-from emu_model import EMU_ARGS, FOUR_G, NEEDS, SCREEN, build_area  # noqa: E402
+from emu_model import COLOR, EMU_ARGS, FOUR_G, NEEDS, SCREEN, build_area  # noqa: E402
 
 WORK = ROOT / "build/long-names-test"
-# A list row is 18 pixels high; the first starts under the title bar.
-ROW_TOP, ROW_HEIGHT = 20, 18
+# A list row is 18 pixels high, 22 on the 4G Color; the first starts under the title bar.
+ROW_TOP, ROW_HEIGHT = (22, 22) if COLOR else (20, 18)
 SCREEN_ROWS = len(SCREEN)
 # The text of a row, inside the highlight's left margin and left of the arrow and the scroll bar: the 4G mono's
-# 160-pixel rows or the mini 2G's 138.
-TEXT_COLUMNS = (10, 140) if FOUR_G else (10, 118)
+# 160-pixel rows, the mini 2G's 138 or the 4G Color's 220.
+TEXT_COLUMNS = (10, 140) if FOUR_G else (10, 190) if COLOR else (10, 118)
 FRAME_MS = 70
 STEP_PX = 8
 # The pauses: at the start, partway, which Songs' long title reaches at 128 px, and at the end.
@@ -68,14 +71,16 @@ def frames(name, ms):
 ARTISTS, ALBUMS, SONGS, ANEL = 1, 2, 3, 2
 # Opening a list slides it in for about 350 ms; the frames start after.
 SLIDE = "wait 500ms\n"
+# On the 4G Color the highlight reaches the next row a frame after the turn; the frames start once it has.
+SETTLE = f"wait {FRAME_MS}ms\n" if COLOR else ""
 # Open Songs and watch its first row; at 9.5 s, while it scrolls again, move down a row and watch, then back up,
 # then down to Anel.
 SONGS_SCRIPT = (BOOT + OPEN + down(SONGS) + "press select\n" + SLIDE + frames("first", 9000)
-                + "turn 5\n" + frames("second", 3000) + "turn -5\n" + frames("back", 1500)
-                + f"turn {5 * ANEL}\n" + frames("short", 3000))
+                + "turn 5\n" + SETTLE + frames("second", 3000) + "turn -5\n" + SETTLE + frames("back", 1500)
+                + f"turn {5 * ANEL}\n" + SETTLE + frames("short", 3000))
 # Artists and Albums start with All; the second row is the long one.
-ARTISTS_SCRIPT = BOOT + OPEN + down(ARTISTS) + OPEN + "turn 5\n" + frames("row", 9000)
-ALBUMS_SCRIPT = BOOT + OPEN + down(ALBUMS) + OPEN + "turn 5\n" + frames("row", 9000)
+ARTISTS_SCRIPT = BOOT + OPEN + down(ARTISTS) + OPEN + "turn 5\n" + SETTLE + frames("row", 9000)
+ALBUMS_SCRIPT = BOOT + OPEN + down(ALBUMS) + OPEN + "turn 5\n" + SETTLE + frames("row", 9000)
 # Songs on the 20-song disk: the two Aardvarks, then Elwyn. Play Elwyn, go back to Songs, hold Select on the first
 # row and choose Play Next, then open Up Next, Music's last item.
 ELWYN = 2
@@ -88,6 +93,11 @@ def screen(png):
     return png_pixels(png)[:SCREEN_ROWS]
 
 
+# What the extension logs once it has changed the lists. On the 4G Color, whose 1.2.1 already gives the lists a
+# scrolling highlighted row, it changes only how the row scrolls.
+LOADED = ("long-names: the highlighted row of a music list stops at the end of a long name and returns to its start"
+          if COLOR else "long-names: the highlighted row scrolls a long name in Songs, Albums, Composers, Artists, "
+          "Genres, an album's songs and a playlist's songs")
 # Loads after Long Names, which replaced Albums' list, View 0x3302, with a copy of two records, 164 bytes.
 PROBE = r"""
 #include "rainbos.h"
@@ -109,6 +119,9 @@ void rainbos_init(const struct rainbos_api *api)
 def band(png, row):
     """The pixels of a list row's text."""
     pixels = png_pixels(png)[ROW_TOP + ROW_HEIGHT * row:ROW_TOP + ROW_HEIGHT * (row + 1)]
+    if COLOR:
+        # Three bytes a pixel.
+        pixels = [[p[x:x + 3] for x in range(0, len(p), 3)] for p in pixels]
     return [p[TEXT_COLUMNS[0]:TEXT_COLUMNS[1]] for p in pixels]
 
 
@@ -128,6 +141,11 @@ def torn(before, during, after):
     if during in (before, after) or shift(before, during) is not None or shift(before, after) is None:
         return False
     return any(all(d == a[:c] + b[c:] for b, d, a in zip(before, during, after)) for c in range(1, len(during[0])))
+
+
+def changes(screens):
+    """The screens without a repeat of the one before: what a run showed, in order, whatever each held."""
+    return [x for i, x in enumerate(screens) if not i or x != screens[i - 1]]
 
 
 def stages(bands):
@@ -189,8 +207,9 @@ class LongNamesInEmulator(unittest.TestCase):
         runs = {"songs": (SONGS_SCRIPT, "long", area), "songs-control": (SONGS_SCRIPT, "plain", area),
                 "songs-stock": (SONGS_SCRIPT, "plain", STOCK), "artists": (ARTISTS_SCRIPT, "long", area),
                 "artists-stock": (ARTISTS_SCRIPT, "plain", STOCK), "albums": (ALBUMS_SCRIPT, "long", area),
-                "albums-stock": (ALBUMS_SCRIPT, "plain", STOCK), "up-next": (UP_NEXT_SCRIPT, "queue", area),
-                "twice": (BOOT, "twice", area)}
+                "albums-stock": (ALBUMS_SCRIPT, "plain", STOCK), "up-next": (UP_NEXT_SCRIPT, "queue", area)}
+        if not COLOR:
+            runs["twice"] = (BOOT, "twice", area)
         procs = {name: start(name, *args) for name, args in runs.items()}
         cls.logs, cls.loads = {}, {}
         for name, p in procs.items():
@@ -241,12 +260,13 @@ class LongNamesInEmulator(unittest.TestCase):
             self.assertIn("end of script", log, name)
 
     def test_the_extension_logs_the_lists_it_changed(self):
-        self.assertIn("long-names: the highlighted row scrolls a long name in Songs, Albums, Composers, Artists, "
-                      "Genres, an album's songs and a playlist's songs", self.loads["songs"])
+        self.assertIn(LOADED, self.loads["songs"])
         self.assertNotIn("refuse", self.loads["songs"])
         self.assertNotIn("long-names", self.loads["songs-control"] or "")
 
     def test_the_core_checks_what_a_resource_replaces_and_applies_a_later_one_on_top(self):
+        if COLOR:
+            self.skipTest("on the 4G Color Long Names replaces no resource")
         load = self.loads["twice"]
         self.assertIn("long-names: the highlighted row scrolls a long name", load)
         self.assertRegex(load, r"(?m)^refuse resource 0x56696577 0x3302: the lookup answers 0x1[0-9a-f]{7}, not 0x0$")
@@ -261,7 +281,11 @@ class LongNamesInEmulator(unittest.TestCase):
 
     def test_rows_not_highlighted_look_as_on_stock_while_it_scrolls(self):
         self.assertEqual(self.others("songs", "first", 0), self.others("songs-stock", "first", 0))
-        self.assertNotEqual(self.bands("songs", "first", 0)[0], self.bands("songs-stock", "first", 0)[0])
+        if COLOR:
+            # Stock 1.2.1 scrolls the row too, as a ticker, from the same start.
+            self.assertNotEqual(self.bands("songs", "first", 0), self.bands("songs-stock", "first", 0))
+        else:
+            self.assertNotEqual(self.bands("songs", "first", 0)[0], self.bands("songs-stock", "first", 0)[0])
 
     def test_moving_the_highlight_starts_the_new_row_from_its_beginning(self):
         second = stages(self.bands("songs", "second", 1))
@@ -290,10 +314,14 @@ class LongNamesInEmulator(unittest.TestCase):
     def test_without_the_extension_the_screens_match_stock(self):
         for prefix in ("first", "second", "back", "short"):
             with self.subTest(prefix):
-                control = [p.read_bytes() for p in self.shots("songs-control", prefix)]
-                stock = [p.read_bytes() for p in self.shots("songs-stock", prefix)]
+                control = [screen(p.read_bytes()) for p in self.shots("songs-control", prefix)]
+                stock = [screen(p.read_bytes()) for p in self.shots("songs-stock", prefix)]
                 self.assertTrue(control)
-                self.assertEqual([screen(p) for p in control], [screen(p) for p in stock])
+                if COLOR:
+                    # Stock 1.2.1 scrolls the row as a ticker, and a step can land a frame later on one firmware
+                    # than on the other: the same screens in the same order.
+                    control, stock = changes(control), changes(stock)
+                self.assertEqual(control, stock)
 
 
 if __name__ == "__main__":
