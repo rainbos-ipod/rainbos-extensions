@@ -70,13 +70,13 @@ extern const struct rainbos_api *rb;
 int art_file_missing(const char *name);
 /* Whether a folder's listing holds a name: 1, 0, or -1 when the folder would not list. */
 int file_listed(const char *folder, const char *name);
-/* Apple's mkdir, 0xa2fe0: (vol, path, notify) -> 0, -22 when the folder is there (as 0x30008 reads it), or another
- * negative error. Apple calls it with notify 1 before it writes a file into a folder that may be missing (0x30008),
- * and with 0 at 0xe73c0. sdk/apple.ld does not name it yet. */
+/* Apple's mkdir: (vol, path, notify) -> 0, -22 when the folder is there (as 0x30008 reads it), or another negative
+ * error. Apple calls it with notify 1 before it writes a file into a folder that may be missing (0x30008), and with 0
+ * at 0xe73c0. */
 #ifdef NATIVE_TEST
 int apple_mkdir(int volume, const char *path, int notify);
 #else
-#define apple_mkdir ((int (*)(int, const char *, int))0xa2fe0)
+#define apple_mkdir ((int (*)(int, const char *, int))APPLE_LD(apple_mkdir))
 #endif
 /* Makes RainbOS\\art if RainbOS lists no art: 0, or the mkdir's negative error. Apple's open does not make a
  * missing folder. */
@@ -93,7 +93,7 @@ int art_folder_make(void);
 #define CACHE_SHARE_BYTES (CACHE_BLOCK_BYTES - 80 * 1024)
 /* Apple's free heap; the core's report reads it. The cache leaves about 2 MiB, and has 29 blocks or more over that
  * before it fills, even with 50,000 tracks (rainbos-4g's docs/research/heap-at-run-time.md). */
-#define HEAP_FREE 0x103ca088
+#define HEAP_FREE APPLE_LD(apple_heap_free)
 #define CACHE_FILLED_BELOW (4 * 1024 * 1024)
 #ifdef NATIVE_TEST
 void *apple_alloc(u32 bytes, int kind);

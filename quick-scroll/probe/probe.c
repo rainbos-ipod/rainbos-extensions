@@ -17,7 +17,7 @@ extern int apple_write(int fd, const void *buf, u32 len);
 extern int apple_close(int fd);
 
 /* 216 bytes of fast RAM that nothing uses while the core's fast EQ runs (core/README.md). */
-#define MB ((volatile u32 *)0x40000588)
+#define MB ((volatile u32 *)APPLE_LD(apple_fast_spare))
 #define MB_LIST 0     /* the list's model ID */
 #define MB_ROW 1      /* the highlighted row */
 #define MB_ROWS 2     /* the row count */
@@ -26,7 +26,7 @@ extern int apple_close(int fd);
 #define MB_ABOVE 8    /* 16 bytes of the row above's text */
 #define TEXT_BYTES 16
 
-#define LIST_VTABLE 0x29030u
+#define LIST_VTABLE APPLE_LD(apple_list_vtable)
 #define LIST_COMMANDER 0x14
 #define LIST_MODEL 0x1c
 #define LIST_CONTENT 0x58

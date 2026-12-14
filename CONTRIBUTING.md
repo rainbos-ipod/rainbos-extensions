@@ -44,6 +44,23 @@ The id is lower-case words joined by hyphens, at most 19 characters. `extension.
 only for those players, and the firmware never reads it. `ipod-4g-mono` is the only id so far. The firmware repository's `tools/release.py` describes each field. A new
 hook site goes in the firmware repository's `sdk/apple.ld` by a pull request there first.
 
+## Apple addresses
+
+Every Apple address an extension uses, a function, a data word, a vtable, a script's bytecode, has a name in the
+firmware repository's `sdk/apple.ld`, so that a port to another model changes the symbol file and not the
+extension. Declare a function or word `extern` by its name, or write `APPLE_LD(name)` where the code needs the
+number itself; `core/build_ext.py` defines `APPLE_LD` for every name in `apple.ld`. A new address goes in
+`apple.ld` by a pull request there first, as a hook site does. Comments may cite Apple's addresses.
+
+`python3 tools/catalog.py check` enforces it. It reads each registered extension's `.c`, `.h`, `.s` and `.S` files,
+its probes and harnesses too, skips comments and strings, and refuses a hexadecimal literal that lies in Apple's
+3.1.1 memory: `0x10000` to `0x52f014` (osos's code and statics), `0x10000000` to `0x1052f014` (the same through the
+uncached window) and `0x40000000` to `0x40018000` (fast RAM). So that constants are not taken for addresses, it
+ignores numbers below `0x10000` (IDs, offsets, keys), numbers whose low 16 bits are `0x0000` or `0xffff` (sizes,
+bases and masks such as `0x10000`, `0x200000`, `0x10ffff`, `0xffffff`), and decimal numbers. Magic words such as
+`0x314c4752` ("RGL1"), colours above `0x52f014` and the PortalPlayer's registers (`0x6000d038`) lie outside those
+ranges. A number in a range that is not an address, a colour such as `0x123456` say, can be written in decimal.
+
 Register it in [`catalog/sources.toml`](catalog/sources.toml):
 
 ```toml
@@ -60,7 +77,7 @@ rainbow-emu on a testlib disk, drive the screens, and assert on screenshots and 
 S=~/ipod-research/4g-mono/stock/Firmware-4.3.1.1
 python3 ../rainbos-4g/core/build_ext.py --stock $S --out build/ext my-extension
 python3 my-extension/test_my_extension.py
-python3 tools/catalog.py check          # the registry and every extension.json
+python3 tools/catalog.py check          # the registry, every extension.json and no Apple address as a number
 python3 regress.py -j 2                 # every extension's test, to show yours breaks none of them
 ```
 

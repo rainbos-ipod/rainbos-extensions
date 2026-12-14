@@ -33,7 +33,7 @@ extern void apple_on_key(u32 controller, u32 group, u32 code, u32 handler);
 extern void apple_clear_key(u32 controller, u32 group, u32 code);
 
 #define NIL 0x80000001u
-#define SCOPE (*(volatile u32 *)0x1041bab4)
+#define SCOPE (*(volatile u32 *)APPLE_LD(apple_script_scope))
 #define NATIVE_OBJECT 0x2c
 /* Apple's browse object, script global 0x9ad, and its manager; the screen controller, 0x99d; the list, 0x99e, and
  * its current screen, whose ID is at + 0x1c. */

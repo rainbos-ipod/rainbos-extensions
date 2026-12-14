@@ -331,6 +331,7 @@ void apple_on_key(unsigned a, unsigned b, unsigned c, unsigned d) { (void)a, (vo
 void apple_on_return(unsigned a, unsigned b) { (void)a, (void)b; }
 void apple_clear_key(unsigned a, unsigned b, unsigned c) { (void)a, (void)b, (void)c; }
 void apple_list_header(unsigned a, unsigned b) { (void)a, (void)b; }
+void apple_list_view(unsigned a, unsigned b) { (void)a, (void)b; }
 unsigned apple_resource(unsigned a, int b) { (void)a, (void)b; return 0; }
 
 #include "album_art.c"

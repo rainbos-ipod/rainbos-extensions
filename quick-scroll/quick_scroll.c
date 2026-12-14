@@ -47,7 +47,7 @@ extern void apple_gc_fill(u32 *gc, const int *rect);
 extern void apple_gc_done(u32 *gc, u32 zero);
 
 /* Apple's list view and the words of its vtable this replaces, which hold offsets from the vtable. */
-#define LIST_VTABLE 0x29030u
+#define LIST_VTABLE APPLE_LD(apple_list_vtable)
 #define SLOT_EVENT 0x24
 #define SLOT_DRAW 0x60
 #define LIST_COMMANDER 0x14

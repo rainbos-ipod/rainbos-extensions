@@ -30,10 +30,10 @@ extern int apple_eq_preset_choose(u32 library, const u16 *name, u32 zero);
 #define GPIOD_INPUT (*(volatile u32 *)0x6000d03c)
 
 /* Apple's 4G filter table, its count and the RAM word the loader reads the table's address from. */
-#define APPLE_TABLE 0x10392e74u
+#define APPLE_TABLE APPLE_LD(apple_eq_filters)
 #define APPLE_RECORDS 55
-#define TABLE_WORD (*(volatile u32 *)0x1041b5b8)
-#define COUNT_WORD (*(volatile u32 *)0x103925d8)
+#define TABLE_WORD (*(volatile u32 *)APPLE_LD(apple_eq_filter_table))
+#define COUNT_WORD (*(volatile u32 *)APPLE_LD(apple_eq_filter_count))
 #define RECORD_WORDS 10
 #define RECORDS (APPLE_RECORDS + BANDS * BAND_RECORDS)
 

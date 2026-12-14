@@ -1504,8 +1504,10 @@ extern u32 apple_resource(u32 type, int id);
 
 #ifdef NATIVE_TEST
 #define SCOPE 0u
+extern void apple_list_view(u32 list, u32 view);
 #else
-#define SCOPE (*(volatile u32 *)0x1041bab4)
+#define apple_list_view ((void (*)(u32, u32))APPLE_LD(apple_list_view))
+#define SCOPE (*(volatile u32 *)APPLE_LD(apple_script_scope))
 #endif
 #define NIL 0x80000001u
 #define NATIVE_OBJECT 0x2c
@@ -1712,7 +1714,7 @@ static int enter(u32 receiver, u32 nargs, u32 *argv, u32 *result)
     wrap();
     apple_list_header(list, HEADER_VIEW);
     call(F_PUSH, 1, &screen);
-    ((void (*)(u32, u32))0x1b9d0)(list, TEXT_VIEW);
+    apple_list_view(list, TEXT_VIEW);
     apple_on_key(controller, RAINBOS_KEY_UP, RAINBOS_KEY_MENU, RAINBOS_TAG_ID(back_id));
     /* Nothing on the screen is chosen; Select is bound so that Settings' handler does not run under it. */
     apple_on_key(controller, RAINBOS_KEY_UP, RAINBOS_KEY_SELECT, RAINBOS_TAG_ID(ignore_id));

@@ -1,6 +1,6 @@
 {
   "name": "lyrics",
-  "version": "1.0",
+  "version": "1.1",
   "models": ["ipod-4g-mono"],
   "display_name": "Lyrics",
   "description": "On Now Playing, a song whose file holds lyrics shows them one Select after the rating, as a podcast shows its notes.",
