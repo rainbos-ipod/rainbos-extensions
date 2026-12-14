@@ -36,10 +36,6 @@ else:
     EMU_ARGS = EMU_MODEL
     SCREEN = range(110)
 
-# Whether the model's core plays the last slot of each WAV track, which Apple's WAV decoder drops: RainbOS 4G's WAV
-# fix (ticket 0077), in its core/build.py as WAV_FIXES, which the 4G Color's core has had since ticket 0235.
-import build as core_build  # noqa: E402
-WAV_FIX = hasattr(core_build, "WAV_FIXES")
 
 
 def build_area(work):

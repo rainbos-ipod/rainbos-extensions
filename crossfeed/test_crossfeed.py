@@ -26,7 +26,8 @@ build/crossfeed.
 
 RAINBOS_MODEL=ipod-mini-2g runs it on the mini 2G (firmware.py, emu_model.py), with the probe from rainbos-4g's
 research/ to build the MP3 and AAC disks. The cost part counts with the probe's own 4G mono and is skipped there. On a
-mini core without the WAV fix (ticket 0229), off plays stock's songs whole.
+mini core without the WAV fix (ticket 0229), off plays stock's songs whole. RAINBOS_MODEL=ipod-4g-color runs it on
+the 4G Color's RetailOS 1.2.1 in the same way.
 """
 
 import math
@@ -43,7 +44,7 @@ sys.path.insert(0, str(HERE.parent))
 from firmware import BUILD_EXT, CORE, FIRMWARE, ROOT  # noqa: E402
 from paths import EMU, STOCK, TESTLIB  # noqa: E402
 from test_e2e import png_pixels, run, screen_rows  # noqa: E402
-from emu_model import EMU_ARGS, FOUR_G, NEEDS, SCREEN, build_area as build_core_area  # noqa: E402
+from emu_model import COLOR, EMU_ARGS, FOUR_G, NEEDS, SCREEN, build_area as build_core_area  # noqa: E402
 
 WORK = ROOT / "build/crossfeed"
 # Ticket 0048's probe, which builds a library whose songs are one encoded file. It lives in rainbos-4g.
@@ -65,13 +66,19 @@ TONE_PEAK = 16384
 WAV_SLOT_FRAMES = 1152
 WAV_FIX = "WAV_FIXES = [" in (CORE / "build.py").read_text()
 # Settings' last visible row, where Crossfeed shows highlighted after Sound Check, and the part of it that holds the
-# value: 160 by 128 pixels on the 4G mono, 138 by 110 on the mini, whose rows are 18 high.
-ROW = range(112, 128) if FOUR_G else range(92, 110)
-VALUE_COLUMNS = range(96, 160) if FOUR_G else range(80, 138)
+# value: 160 by 128 pixels on the 4G mono, 138 by 110 on the mini, whose rows are 18 high, and 220 by 176 on the 4G
+# Color, whose rows are 22 high and whose screenshots hold three bytes a pixel, RGB, so its columns count bytes.
+if COLOR:
+    ROW, VALUE_COLUMNS = range(154, 176), range(3 * 150, 3 * 220)
+else:
+    ROW = range(112, 128) if FOUR_G else range(92, 110)
+    VALUE_COLUMNS = range(96, 160) if FOUR_G else range(80, 138)
 
 BOOT = "wait 12s\npress select\nwait 1s\n"
-# From the main menu: Settings, then down eight rows to Crossfeed, after Sound Check.
-TO_SETTING = "turn 14\nwait 300ms\npress select\nwait 1s\nturn 40\nwait 500ms\n"
+# From the main menu: Settings, then down eight rows to Crossfeed, after Sound Check. On the 4G Color Settings is the
+# main menu's fourth row, after Photos, and Crossfeed is a row further down than a turn of 40 reaches.
+TO_SETTING = ("turn 19\nwait 300ms\npress select\nwait 1s\nturn 45\nwait 500ms\n" if COLOR else
+              "turn 14\nwait 300ms\npress select\nwait 1s\nturn 40\nwait 500ms\n")
 TOGGLE = "press select\nwait 1s\n"
 # Back to the main menu, then Music, Songs, and play the first song, recording from the press. The first turn after
 # Menu can lose up to four positions, so each list is turned to its top first.
