@@ -35,7 +35,7 @@ extern u32 apple_volume_set(u32 audio, u32 level, u32 balance, u32 force);
  * copy of the ceiling Now Playing's volume bar is drawn to, which 0x8ccb8 takes once at start-up. The audio object
  * holds the preferences object at + 0, the requested level at + 0x2770, the balance at + 0x2774 and the playing
  * entry at + 0x2a8. */
-#define INTERFACE (*(volatile u32 *)0x1041f138)
+#define INTERFACE (*(volatile u32 *)APPLE_LD(apple_interface))
 #define INTERFACE_PREFS 0x18
 #define INTERFACE_BAR_CEILING 0x184c
 #define PREFS_AUDIO 4
@@ -49,7 +49,7 @@ extern u32 apple_volume_set(u32 audio, u32 level, u32 balance, u32 force);
  * mode 2, which writes nothing while the input equals it. */
 #define DRIVER_HP_LEFT 0xa
 #define DRIVER_HP_RIGHT 0xb
-#define CODEC_HP_CACHE (*(volatile u16 *)0x1039052e)
+#define CODEC_HP_CACHE (*(volatile u16 *)APPLE_LD(apple_codec_hp_cache))
 #define CACHE_NONE 0xffff
 /* A headphone gain register: bits 0 to 6 the gain, 0x79 0 dB in 1 dB steps, below 0x30 mute; bit 7 zero cross,
  * bit 8 update. */

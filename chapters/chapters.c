@@ -45,13 +45,13 @@ extern void apple_view_invalidate(u32 view);
 extern int apple_view_shown(u32 view);
 
 #define NIL 0x80000001u
-#define SCOPE (*(volatile u32 *)0x1041bab4)
+#define SCOPE (*(volatile u32 *)APPLE_LD(apple_script_scope))
 #define FUNCTION_CODE 0x34
 /* The main menu's Now Playing item's action. */
 #define F_NOW_PLAYING 0x7dc
 
 /* A word holding the preferences object, whose + 4 is the audio object. */
-#define PREFS 0x103c99a8u
+#define PREFS APPLE_LD(apple_preferences)
 /* Now Playing's counter: its string ID, the provider's buffer for it, and where, inside the provider, the view asking
  * for it is. */
 #define STR_COUNTER 0x3326

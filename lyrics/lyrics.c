@@ -37,7 +37,7 @@ extern u32 apple_ms(void);
 #define NIL 0x80000001u
 #define FALSE 0xc0000000u
 #define TRUE 0xc0000002u
-#define SCOPE (*(volatile u32 *)0x1041bab4)
+#define SCOPE (*(volatile u32 *)APPLE_LD(apple_script_scope))
 #define FUNCTION_CODE 0x34
 #define NATIVE_OBJECT 0x2c
 
@@ -58,21 +58,21 @@ extern u32 apple_ms(void);
  * the podcast test, fills the word at 0x1bb5d4 and half the next, and becomes "3b id 06 00 03": the push of a
  * function, then a jump to the next instruction. 0x856's "3b 08 55", the timer's script, spans the words at
  * 0x1bb63c and 0x1bb640. */
-#define RATING_DONE 0x1b9818u
+#define RATING_DONE APPLE_LD(apple_script_rating_done)
 #define RATING_DONE_STOCK 0x4339ee07u
-#define NOTES_TEST 0x1bb5d4u
+#define NOTES_TEST APPLE_LD(apple_script_notes_test)
 #define NOTES_TEST_STOCK 0x35ad093bu
-#define NOTES_TEST_NEXT 0x1bb5d8u
+#define NOTES_TEST_NEXT APPLE_LD(apple_script_notes_test_next)
 #define NOTES_TEST_NEXT_STOCK 0x3a393901u
 #define NOTES_TEST_NEXT_NEW 0x3a390300u
-#define NOTES_TIMER 0x1bb63cu
+#define NOTES_TIMER APPLE_LD(apple_script_notes_timer)
 #define NOTES_TIMER_STOCK 0x083b1027u
-#define NOTES_TIMER_NEXT 0x1bb640u
+#define NOTES_TIMER_NEXT APPLE_LD(apple_script_notes_timer_next)
 #define NOTES_TIMER_NEXT_STOCK 0x02003a55u
 #define PATCHES 5
 
 /* A word holding the preferences object, whose + 4 is the audio object, whose + 0x2a8 is the playing node. */
-#define PREFS 0x103c99a8u
+#define PREFS APPLE_LD(apple_preferences)
 #define PREFS_AUDIO 4
 #define AUDIO_PLAYING 0x2a8
 #define NODE_TRACK 0x20

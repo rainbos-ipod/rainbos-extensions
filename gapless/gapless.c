@@ -82,7 +82,7 @@ extern int apple_request_position(u32 request, u32 *ms);
 /* A request's length in ms. */
 #define REQUEST_LENGTH 0x294
 /* 0x14ce68's return address in the engine's track set-up, and a slot stride above the ring's maximum. */
-#define FROM_TRACK_SETUP 0x11640c
+#define FROM_TRACK_SETUP APPLE_LD(apple_ring_setup_from_track)
 #define NO_STRIDE 0x7fffffffu
 /* 0x113090's mode outside 0 to 2: its early exit. */
 #define OUTPUT_KEEP 3
@@ -122,7 +122,7 @@ static const char PATH[] = "RainbOS\\gapless.set";
 #define SEEK 0x18
 /* A word holding the preferences object, whose + 4 is the audio object; its + 0x2a8 is the playing entry, whose + 8 is
  * the next entry and + 0x20 the track record. */
-#define PREFS 0x103c99a8u
+#define PREFS APPLE_LD(apple_preferences)
 #define PREFS_AUDIO 4
 #define AUDIO_PLAYING 0x2a8
 #define ENTRY_NEXT 8

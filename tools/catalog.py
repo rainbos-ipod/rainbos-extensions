@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Builds, checks and publishes the extensions catalog, the list of extensions the installer app reads.
 
-    python3 tools/catalog.py check                      # the registry and every registered extension.json
+    python3 tools/catalog.py check                      # the registry, every registered extension.json, and
+                                                        # no Apple address written as a number in their sources
     python3 tools/catalog.py build --stock Firmware-4.3.1.1 [--out build/catalog] [--repository URL]
                                    [--reuse-releases]
     python3 tools/catalog.py validate build/catalog/catalog.json [--assets build/catalog/assets]
@@ -54,6 +55,17 @@ REQUIRED = ("id", "name", "description", "where", "version", "models", "min_api"
 OPTIONAL = ("source", "menu_item", "developer", "conflicts")
 RBX_HEADER = 0x30
 RBX_HOOK = 36
+# Apple's 3.1.1 memory: osos's code and statics through the code alias at 0, the same through the uncached window at
+# 0x10000000, and fast RAM. A hex literal in an extension's code that falls here is an Apple address, which belongs in
+# the firmware repository's sdk/apple.ld under a name. Below 0x10000 are IDs, offsets and keys; a value whose low
+# half-word is 0 or 0xffff is a size, a base or a mask (0x10000, 0x200000, 0x10ffff); decimal is never an address.
+APPLE_MEMORY = ((0x10000, 0x52F014), (0x10000000, 0x1052F014), (0x40000000, 0x40018000))
+SOURCE_SUFFIXES = (".c", ".h", ".s", ".S")
+# Comments and characters, which the check skips; strings, which it reads only inside an asm statement; hex
+# literals; the asm keyword and parentheses, which bound an asm statement.
+C_TOKEN = re.compile(r"//[^\n]*|/\*.*?\*/|(\"(?:\\.|[^\"\\\n])*\")|'(?:\\.|[^'\\\n])*'"
+                     r"|\b0[xX]([0-9a-fA-F]+)[uUlL]*\b|\b(__asm__|__asm|asm)\b|([()])", re.S)
+ASM_HEX = re.compile(r"(?<![\w$.])0[xX]([0-9a-fA-F]+)")
 
 
 def parse_version(text):
@@ -250,6 +262,50 @@ def check_sources(root):
     return problems
 
 
+def apple_address(value):
+    return value & 0xFFFF not in (0, 0xFFFF) and any(lo <= value < hi for lo, hi in APPLE_MEMORY)
+
+
+def source_addresses(text):
+    """Each Apple address written as a hex number in C or assembly source, with its offset: in the code, and in the
+    strings of an asm statement, `asm`, `__asm` or `__asm__` and its parentheses; never in comments or other strings."""
+    pending, depth = False, 0
+    for m in C_TOKEN.finditer(text):
+        string, digits, asm, paren = m.groups()
+        if asm:
+            pending = True
+        elif paren == "(":
+            if pending or depth:
+                depth += 1
+            pending = False
+        elif paren == ")":
+            depth = max(depth - 1, 0)
+        elif digits:
+            if apple_address(int(digits, 16)):
+                yield m.start(), m.group(0)
+        elif string and depth:
+            for h in ASM_HEX.finditer(string):
+                if apple_address(int(h.group(1), 16)):
+                    yield m.start() + h.start(), h.group(0)
+
+
+def address_problems(root):
+    """Every Apple address written as a number in a registered extension's C or assembly, outside comments and
+    strings other than asm statements'. Extensions name Apple's addresses in sdk/apple.ld and use the name: a symbol,
+    or APPLE_LD(name)."""
+    root = Path(root)
+    problems = []
+    for ext_id, path in load_sources(root)[1].items():
+        folder = root / path
+        for source in sorted(f for f in folder.rglob("*") if f.suffix in SOURCE_SUFFIXES and f.is_file()):
+            text = source.read_text(errors="replace")
+            for at, literal in source_addresses(text):
+                line = text.count("\n", 0, at) + 1
+                problems.append(f"{ext_id}: {source.relative_to(root)}:{line}: {literal} is an Apple address; "
+                                "name it in sdk/apple.ld and use APPLE_LD(name) or the symbol")
+    return problems
+
+
 def git(root, *args, **kw):
     return subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, **kw).stdout
 
@@ -416,10 +472,11 @@ def main():
     a = ap.parse_args()
     gh = os.environ.get("GH", "gh")
     if a.command == "check":
-        problems = check_sources(ROOT)
+        problems = check_sources(ROOT) + address_problems(ROOT)
         if problems:
             sys.exit("\n".join(problems))
-        print(f"{len(load_sources(ROOT)[1])} extensions registered; each extension.json can make an entry")
+        print(f"{len(load_sources(ROOT)[1])} extensions registered; each extension.json can make an entry, and no "
+              "source writes an Apple address as a number")
     elif a.command == "build":
         build(ROOT, a.stock, a.out, repository=a.repository, gh=gh if a.reuse_releases else None)
     elif a.command == "validate":

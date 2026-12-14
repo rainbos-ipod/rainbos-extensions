@@ -1,6 +1,6 @@
 {
   "name": "album-art",
-  "version": "1.4",
+  "version": "1.5",
   "models": ["ipod-4g-mono"],
   "display_name": "Album Art",
   "description": "Shows the album's cover beside the song on Now Playing. The installer makes small grey copies of your covers ahead of time; Settings › Update Album Art adds albums synced later.",

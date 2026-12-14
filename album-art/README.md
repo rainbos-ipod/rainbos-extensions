@@ -240,7 +240,7 @@ version 1.3 could not write `update.tmp` and the run ended with "Could not write
 (`(vol, path, notify)`, 0, or -22 when the folder is there), and logs "made RainbOS\art". Apple's own routine at
 `0x30008` calls it before it writes a file into a folder that may be missing, and takes -22 as success. It passes
 notify 1, which posts a message with the volume; its other call, at `0xe73c0`, passes 0, and so does Album Art.
-`sdk/apple.ld` does not name it yet, so the extension calls the address. A Mac-formatted player differs from a FAT32
+`sdk/apple.ld` names it `apple_mkdir`. A Mac-formatted player differs from a FAT32
 one in two more ways the run meets (both found in rainbow-emu): listing a folder that is not there fails on HFS+
 where FAT32 lists it as empty, so a folder that will not list counts as no `covers.bin` when `RainbOS` lists no
 `art`; and on HFS+ a seek in an empty file answers 1, which the first picture's seek in the new `update.tmp` meets.

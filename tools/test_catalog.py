@@ -3,10 +3,10 @@
 
     python3 tools/test_catalog.py
 
-The validator tests need nothing but Python. The generator and publishing tests make a small git repository under
-build/test-catalog with two extensions copied from here, tag one, and build it with the firmware repository's
-core/build_ext.py, so they need what that needs: Apple's Firmware-4.3.1.1 (RAINBOW_STOCK), clang, ld.lld and the
-arm-none-eabi binutils. Without the firmware they are skipped. Publishing runs against a bare repository standing in
+The validator and address tests need nothing but Python. The generator and publishing tests make a small git
+repository under build/test-catalog with two extensions copied from here, tag one, and build it with the firmware
+repository's core/build_ext.py, so they need what that needs: Apple's Firmware-4.3.1.1 (RAINBOW_STOCK), clang, ld.lld
+and the arm-none-eabi binutils. Without the firmware they are skipped. Publishing runs against a bare repository standing in
 for GitHub and a stand-in for the gh command that records what it was asked to do.
 """
 
@@ -177,6 +177,47 @@ class Sources(unittest.TestCase):
                     manifest["models"] = models
                 manifest_path.write_text(json.dumps(manifest))
                 self.assertIn(words, "\n".join(catalog.check_sources(repo)))
+
+
+class Addresses(unittest.TestCase):
+    def test_this_repository_names_apple_addresses(self):
+        self.assertEqual(catalog.address_problems(ROOT), [])
+
+    def test_apple_addresses_as_numbers_fail(self):
+        repo = WORK / "addresses"
+        shutil.rmtree(repo, ignore_errors=True)
+        (repo / "catalog").mkdir(parents=True)
+        (repo / "x" / "sub").mkdir(parents=True)
+        (repo / "catalog" / "sources.toml").write_text('[extensions.x]\npath = "x"\n')
+        (repo / "x" / "x.c").write_text(
+            "#define SCOPE (*(volatile u32 *)0x1041bab4)\n"   # a data word through the uncached window
+            "f = 0xa2fe0u;\n"                                 # code
+            "#define MB 0x40000588\n"                         # fast RAM
+            "/* Apple's 0xa2fe0 */ s = \"0x1041bab4\"; // 0x29030\n"
+            "a = 0x6000d038; b = 0x314f4d52u; c = 0xffffff; d = 0x10ffff; e = 0x10000; g = 0x200000;\n"
+            "h = 0x10000000u; i = 0x3320; j = 1000000; k = 0x1580; l = APPLE_LD(apple_mkdir);\n")
+        (repo / "x" / "sub" / "probe.h").write_text("#define LIST_VTABLE 0x29030u\n")
+        problems = catalog.address_problems(repo)
+        self.assertEqual([p.split(" is ")[0] for p in problems],
+                         ["x: x/sub/probe.h:1: 0x29030u", "x: x/x.c:1: 0x1041bab4", "x: x/x.c:2: 0xa2fe0u",
+                          "x: x/x.c:3: 0x40000588"])
+
+    def test_asm_strings_are_checked(self):
+        repo = WORK / "addresses-asm"
+        shutil.rmtree(repo, ignore_errors=True)
+        (repo / "catalog").mkdir(parents=True)
+        (repo / "x").mkdir()
+        (repo / "catalog" / "sources.toml").write_text('[extensions.x]\npath = "x"\n')
+        (repo / "x" / "x.c").write_text(
+            "__asm__(\n"
+            "    \"    ldr r0, =0x1041bab4\\n\"\n"               # a data word in a top-level block
+            "    \"    bic r2, r2, #0x8000\\n\"\n"               # a mask
+            "    \"    mov r6, #0x1800\\n\"); /* 0x29030 */\n"
+            "const char *s = \"0xa2fe0\";\n"                     # an ordinary string
+            "void f(void) { __asm__ volatile(\"mov %0, sp @ 0x40000588\" : \"=r\"(sp) : \"i\"(0x200000)); }\n"
+            "void g(void) { asm(\"b 0x0011640c\"); }\n")
+        self.assertEqual([p.split(" is ")[0] for p in catalog.address_problems(repo)],
+                         ["x: x/x.c:2: 0x1041bab4", "x: x/x.c:6: 0x40000588", "x: x/x.c:7: 0x0011640c"])
 
 
 class FetchStock(unittest.TestCase):

@@ -12,7 +12,7 @@
 
 /* Script 2120's code-length half-word and the first 14 of its 16 code bytes. The last two, 43 05, return true and
  * stay; the new code returns before them. */
-#define SCRIPT_HOLD_MENU 0x1bb168
+#define SCRIPT_HOLD_MENU APPLE_LD(apple_script_hold_menu)
 #define WORDS 4
 
 static const rainbos_u32 stock_words[WORDS] = {

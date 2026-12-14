@@ -35,7 +35,7 @@ extern int apple_browse_keep(u32 manager, u32 node);
 extern void apple_record_artist(u32 record, u32 *text, u32 *units);
 
 #define NIL 0x80000001u
-#define SCOPE (*(volatile u32 *)0x1041bab4)
+#define SCOPE (*(volatile u32 *)APPLE_LD(apple_script_scope))
 /* A native global's C object, with bit 0 set, and a script function's code, as apple_call takes it. */
 #define NATIVE_OBJECT 0x2c
 #define FUNCTION_CODE 0x34

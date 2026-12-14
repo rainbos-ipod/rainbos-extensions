@@ -116,7 +116,8 @@ An unchanged catalog makes no commit.
 ## The workflow
 
 [`catalog.yml`](../.github/workflows/catalog.yml) runs on a pushed `<id>/vX.Y` tag, on a change to `sources.toml` on
-`main`, and by hand. Its `check` job, which every pull request runs too, checks the registry and runs
+`main`, and by hand. Its `check` job, which every pull request runs too, checks the registry and that no extension
+writes an Apple address as a number ([CONTRIBUTING.md](../CONTRIBUTING.md#apple-addresses)), and runs
 `tools/test_catalog.py`; it needs no firmware. Its `publish` job checks out the firmware repository beside this
 one, installs `lld` and the ARM binutils, fetches Apple's firmware with `tools/fetch_stock.py`, and runs `build
 --reuse-releases`, `validate` and `publish`.

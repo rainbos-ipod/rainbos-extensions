@@ -1,6 +1,6 @@
 {
   "name": "volume-limit",
-  "version": "1.0",
+  "version": "1.1",
   "models": ["ipod-4g-mono"],
   "display_name": "Volume Limit",
   "description": "Caps how loud the headphones can go, whatever the track or EQ, at a level you choose.",

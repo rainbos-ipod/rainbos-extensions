@@ -1,6 +1,6 @@
 {
   "name": "hold-menu",
-  "version": "1.0",
+  "version": "1.1",
   "models": ["ipod-4g-mono"],
   "display_name": "Hold Menu for Home",
   "description": "Hold Menu on any screen to jump back to the main menu.",
