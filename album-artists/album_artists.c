@@ -47,14 +47,15 @@ extern void apple_record_artist(u32 record, u32 *text, u32 *units);
 #define MUSIC_MENU_ID 0x25ee
 
 /* Apple's script globals and functions this uses: the screen controller, the browse object, Artists' opening
- * function, its on-enter handler and the back handler its Menu key runs. */
-#define G_CONTROLLER 0x99d
-#define G_LIST 0x99e
-#define G_BROWSE 0x9ad
-#define F_ARTISTS 0x83a
-#define F_DEFAULT_KEYS 0x79e
-#define F_PUSH 0x74a
-#define F_BACK 0x744
+ * function, its on-enter handler and the back handler its Menu key runs. Each model numbers them its own way, so
+ * they come from its sdk/apple.ld; the comments give 3.1.1's. */
+#define G_CONTROLLER APPLE_LD(apple_global_controller) /* 3.1.1's 0x99d */
+#define G_LIST APPLE_LD(apple_global_list)             /* 0x99e */
+#define G_BROWSE APPLE_LD(apple_global_browse)         /* 0x9ad */
+#define F_ARTISTS APPLE_LD(apple_function_artists)     /* 0x83a */
+#define F_DEFAULT_KEYS APPLE_LD(apple_function_default_keys) /* 0x79e */
+#define F_PUSH APPLE_LD(apple_function_push)           /* 0x74a */
+#define F_BACK APPLE_LD(apple_function_back)           /* 0x744 */
 #define TITLE_ELEMENT 0x261f
 #define TITLE_PROVIDER 0x80
 #define HEADER_VIEW 0x261d
@@ -67,9 +68,9 @@ extern void apple_record_artist(u32 record, u32 *text, u32 *units);
 #define KEY_CLICK 0x6f
 #define KEY_3_10 0x10
 #define KEY_2_6F 0x6f
-#define F_CLICK 0x83d
-#define F_3_10 0x83f
-#define F_2_6F 0x83e
+#define F_CLICK APPLE_LD(apple_function_artists_click) /* 0x83d */
+#define F_3_10 APPLE_LD(apple_function_artists_3_10)   /* 0x83f */
+#define F_2_6F APPLE_LD(apple_function_artists_2_6f)   /* 0x83e */
 #define TAG_INT(n) ((((u32)(n)) << 1) | 1)
 
 /* The browse object's manager, and the manager's fields the Artists table uses: the database, and the table and
