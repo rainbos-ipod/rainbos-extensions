@@ -8,6 +8,7 @@
   "menu_item": {"menu": "Settings", "after": "EQ", "label": "Volume Limit"},
   "sources": ["volume_limit.c"],
   "hooks": [
-    {"site": "codec_write", "handler": "on_codec_write"}
+    {"site": "codec_write", "handler": "on_codec_write"},
+    {"site": "reset_all_settings", "handler": "on_reset_all_settings"}
   ]
 }

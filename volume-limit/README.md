@@ -65,7 +65,16 @@ The limit is kept in two files, `RainbOS\vollim0.set` and `RainbOS\vollim1.set`,
 generation and its complement, the percent (0 for Off) and its complement. At start-up the newest good copy wins. A
 save writes the other file with the next generation, so a torn write leaves the previous limit, and the list saves
 once when it closes, not at each row. With no good copy the limit is Off. As the core does, it writes nothing on
-FireWire or USB power; a change made on a charger holds until the next restart. Reset All Settings leaves the limit.
+FireWire or USB power; a change made on a charger holds until the next restart.
+
+Settings > Reset All Settings sets the limit back to Off, as it sets Apple's own settings back (ticket 0211). A hook
+at `site_reset_all_settings`, `0xbec8c` in the native behind Reset, runs as Reset is chosen, before Apple puts its
+preferences back to their defaults. It lifts the cap and puts Apple's ceiling and the bar's copy back to Apple's,
+since Apple's reset clears its preferences only up to `+0xb44` and leaves the ceiling at `+0xb48` where the
+extension lowered it. When a limit was saved, it writes Off to the other file and then to the first, so both hold
+Off and a torn second write still leaves Off. On FireWire or USB power it writes nothing, logs `volume-limit: Reset
+All Settings, Off not saved`, and the saved limit comes back at the next restart. A song playing through the reset
+keeps its gain until the wheel moves, as with any higher limit.
 
 At boot it logs to `RainbOS/load.txt` `volume-limit: Volume Limit after EQ, 70% (register 0x69)` or `... Off`, and
 `volume-limit: RainbOS\vollim0.set and vollim1.set hold no good copy; Volume Limit Off` when the files are there but
@@ -76,6 +85,7 @@ neither is good.
 | Address | What | Found |
 |---|---|---|
 | `0x16047c` | `site_codec_write`, in `0x160478(driver, register, value)` after its push; `mov r5, r0` | disassembly; the emulator's codec log |
+| `0xbec8c` | `site_reset_all_settings`, in `0xbec88(interface)`, the native Reset runs, after its push; `mov r4, r0` | the native calls a Reset makes, traced in the emulator; its only reference is the function table |
 | driver `+0xa`, `+0xb` | the headphone registers, 2 and 3 | `0x14fae0` mode 2 writes them |
 | `0x1041f138` | Apple's interface object, set before the extensions load | a RAM search at start-up, then its 69 users |
 | interface `+0x18` | the preferences object; `+0xb48` the ceiling, `+4` the audio object | `0xb5408`, `0x7048c`; emulator |
@@ -86,8 +96,8 @@ neither is good.
 
 ## What it costs
 
-The hook runs at each codec register write: none in steady playback, two each time the volume changes. It takes
-3,452 bytes of heap, no fast RAM and no audio stage.
+The codec hook runs at each codec register write: none in steady playback, two each time the volume changes. The
+reset hook runs once per Reset. It takes 3,760 bytes of heap, no fast RAM and no audio stage.
 
 ## Test
 
@@ -103,4 +113,6 @@ release and a higher one waits for the wheel; that with Off the codec log of a p
 stock's write for write; that the I2S
 output is the same with and without the limit under Flat, R & B and Custom EQ; that the setting survives a restart,
 alternates files, survives a torn write and reads two damaged files as Off; that an EU player's lower ceiling stays;
-and the screens.
+that Reset All Settings sets 70% back to Off on the screen, in both files and at the codec, where the top of the wheel
+reaches Apple's `0x7b`, and that it stays Off after a restart, while Cancel keeps 70% across a restart; and the
+screens.
