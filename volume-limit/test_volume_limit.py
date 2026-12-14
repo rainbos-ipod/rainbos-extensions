@@ -30,6 +30,10 @@ them; left as it is, the emulator boots as an EU player, whose ceiling Apple set
   hold Off and the headphones get Apple's full volume at the top; reset-again, its disk booted again, stays Off.
   cancel: the same with Cancel, which keeps 70%; cancel-again, its disk booted again, keeps it. stock-reset: Apple's
   firmware reset the same way, whose language list the reset run's matches.
+- usb-reset, fw-reset: a disk holding 70% in its first file, booted on USB and on FireWire power, then reset the
+  same way. Settings shows Off and both files hold Off, as on battery (ticket 0267); again-usb-reset and
+  again-fw-reset, their disks booted again on battery, stay Off. computer: the same disk plugged into a computer,
+  the presses for a reset made while Apple shows "Do not disconnect", then unplugged: the files keep 70%.
 - eu-off, eu-90, eu-70: as an EU player. The limits below Apple's ceiling apply; 90%, above it, leaves Apple's.
 - flat-, rnb-, custom-: Flat (EQ off), R & B and Custom EQ, with the limit at 50% and without the extension. The
   I2S output is the same: the limit changes no sample.
@@ -225,7 +229,8 @@ def build():
     run(TESTLIB, "--tracks", 5, "--tone", 1000, "--full-scale", "--seconds", 30, *limit, "--volume", 100,
         "--out", WORK / "long-boost.img")
     files = {"torn": (limit_file(1, 70), limit_file(2, 50)[:12]),
-             "damaged": (limit_file(3, 70)[:16] + b"\0\0\0\0", b"RVL1" + bytes(16))}
+             "damaged": (limit_file(3, 70)[:16] + b"\0\0\0\0", b"RVL1" + bytes(16)),
+             "saved-70": (limit_file(1, 70),)}
     for name, contents in files.items():
         adds = []
         for path, data in zip(FILES, contents):
@@ -237,7 +242,8 @@ def build():
 
 def emulate(area, runs, at_once=4):
     """Boots each run, (disk, script) by name, on the area or, for names starting stock, Apple's firmware, a few at a time. Runs
-    whose names start eu- boot as an EU player. Returns each run's log and the load.txt it left."""
+    whose names start eu- boot as an EU player, and those starting usb- or fw- on USB or FireWire power. Returns
+    each run's log and the load.txt it left."""
     logs, loads, names = {}, {}, list(runs)
     for i in range(0, len(names), at_once):
         procs = {}
@@ -250,9 +256,10 @@ def emulate(area, runs, at_once=4):
             out.mkdir()
             firmware = STOCK if name.startswith("stock") else area
             policy = [] if name.startswith("eu-") else ["--policy-flags", "0"]
+            power = {"usb": "usb", "fw": "firewire"}.get(name.split("-")[0], "battery")
             procs[name] = subprocess.Popen(
                 [str(EMU), "--firmware", str(firmware), "--disk", str(WORK / disk), *EMU_ARGS,
-                 "--quiet", "--power", "battery", *policy, "--script", str(WORK / f"{name}.txt"), "--out", str(out),
+                 "--quiet", "--power", power, *policy, "--script", str(WORK / f"{name}.txt"), "--out", str(out),
                  "--save-disk", str(WORK / f"{name}.img")],
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         for name, p in procs.items():
@@ -321,12 +328,18 @@ class VolumeLimitInEmulator(unittest.TestCase):
             "cancel": ("vl.img", BOOT + choose_limit(70) + CANCEL + PLAY),
             # Stock's Settings has no Volume Limit; the turn to its row 15 stops at its last, Reset All Settings.
             "stock-reset": ("plain.img", BOOT + RESET),
+            "usb-reset": ("saved-70-disk.img", BOOT + RESET + to_row(LIMIT_ROW) + "screenshot settings.png\n"),
+            "fw-reset": ("saved-70-disk.img", BOOT + RESET + to_row(LIMIT_ROW) + "screenshot settings.png\n"),
+            "computer": ("saved-70-disk.img", BOOT + "usb plug\nwait 5s\nscreenshot plugged.png\n" + RESET
+                         + "usb unplug\nwait 3s\n"),
         }
         cls.logs, cls.loads = emulate(area, cls.runs)
         again = (BOOT_SAVED + to_row(LIMIT_ROW) + "screenshot settings.png\n" + PLAY + TO_SETTINGS
                  + choose_limit(50) + "wait 1s\n")
         logs, loads = emulate(area, {"again": ("lim-70.img", again), "reset-again": ("reset.img", BOOT_SAVED + PLAY),
-                                     "cancel-again": ("cancel.img", BOOT_SAVED + PLAY)})
+                                     "cancel-again": ("cancel.img", BOOT_SAVED + PLAY),
+                                     "again-usb-reset": ("usb-reset.img", BOOT_SAVED + PLAY),
+                                     "again-fw-reset": ("fw-reset.img", BOOT_SAVED + PLAY)})
         cls.logs.update(logs)
         cls.loads.update(loads)
 
@@ -457,6 +470,26 @@ class VolumeLimitInEmulator(unittest.TestCase):
         self.assertIn("volume-limit: Volume Limit after EQ, Off", self.loads["reset-again"])
         self.assertEqual(gain_writes(self.codec("reset-again"))[-1][2] & 0x7F, register(FULL))
         self.assertAlmostEqual(self.level_db("reset-again"), expected_db(register(FULL)), delta=TOLERANCE_DB)
+
+    def test_reset_all_settings_saves_off_on_external_power(self):
+        for name in ("usb-reset", "fw-reset"):
+            with self.subTest(name):
+                # The Settings screen equals the battery reset's below the title bar, whose battery shows charging.
+                body = range(SCREEN.stop // 4, SCREEN.stop)
+                self.assertEqual(screen_rows((WORK / name / "settings.png").read_bytes(), body),
+                                 screen_rows((WORK / "reset" / "settings.png").read_bytes(), body))
+                # 70% was in the first file; Reset wrote Off to the second, then the first, as on battery.
+                self.assertEqual(self.file(name, FILES[1]), limit_file(2, 0))
+                self.assertEqual(self.file(name, FILES[0]), limit_file(3, 0))
+                again = f"again-{name}"
+                self.assertIn("volume-limit: Volume Limit after EQ, Off", self.loads[again])
+                self.assertEqual(gain_writes(self.codec(again))[-1][2] & 0x7F, register(FULL))
+                self.assertAlmostEqual(self.level_db(again), expected_db(register(FULL)), delta=TOLERANCE_DB)
+
+    def test_a_computer_holding_the_disk_keeps_the_reset_away(self):
+        self.assertIn("usb: enumerated", self.logs["computer"])
+        self.assertEqual(self.file("computer", FILES[0]), limit_file(1, 70))
+        self.assertIsNone(self.file("computer", FILES[1]))
 
     def test_without_a_reset_the_limit_survives_a_restart(self):
         cap = register(level(70))
