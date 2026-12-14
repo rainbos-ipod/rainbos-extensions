@@ -36,6 +36,7 @@ Format 1. A JSON object, UTF-8:
       "description": "Hold Select on a song, album or artist to play it next or last, and see what plays next.",
       "where": "Music › Up Next",
       "version": "1.1",
+      "models": ["ipod-4g-mono"],
       "min_api": "1.8",
       "tag": "up-next/v1.1",
       "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/up-next/v1.1/up-next.rbx",
@@ -63,6 +64,7 @@ Each entry:
 | `description` | required | One plain sentence or two about what it does. |
 | `where` | required | Where on the iPod the person finds it, such as "Music › Up Next". |
 | `version` | required | `"major.minor"`, each 0 to 65535, compared as numbers (`1.10` is newer than `1.9`). The `.rbx`'s version trailer holds the same. |
+| `models` | required | The model ids it is for, from `models` in `extension.json`, such as `["ipod-4g-mono"]`: the ids of the installer's model entries, listed in `MODELS` in `tools/catalog.py`. A tag made before `extension.json` had `models` was built for the 4G mono, so its entry lists `["ipod-4g-mono"]`. |
 | `min_api` | required | `"major.minor"`, the RainbOS API the `.rbx` was built against, from its header. The core loads it when the core's API has the same major and a minor at least this one. |
 | `tag` | required | `<id>/v<version>`, the git tag it was built from. |
 | `url` | required | `<repository>/releases/download/<tag>/<id>.rbx`, the tag's GitHub Release asset. |
@@ -75,12 +77,15 @@ Each entry:
 
 These are the fields the release folder's `extensions/<id>.json` already gives the app, plus where to download the
 `.rbx` and how to check it. No other fields appear; a new one needs a validator change, and one the app must
-understand needs a new format number.
+understand needs a new format number. `models` was added within format 1: apps from before it ignore fields they
+don't know, and every entry then was for the 4G mono, the only model those apps install, so they offer the same
+extensions as before.
 
 ### What the app does with it
 
 1. Read `catalog.json`; refuse a `format` it doesn't know.
-2. Offer the entries whose `min_api` the firmware being installed supports: same major, minor at most the core's.
+2. Refuse an entry without `models`, and offer only the entries whose `models` holds the attached player's model
+   id and whose `min_api` the firmware being installed supports: same major, minor at most the core's.
    Hide `developer` entries.
 3. Download each chosen `url`, and refuse the file unless its length is `size` and its SHA-256 is `sha256`.
 4. Compare `version` with the version trailer of the `.rbx` already on the player, as it does now, and

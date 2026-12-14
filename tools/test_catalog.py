@@ -48,6 +48,7 @@ def good_catalog(rbx):
             "description": "Hold Menu on any screen to jump back to the main menu.",
             "where": "Everywhere",
             "version": "1.0",
+            "models": ["ipod-4g-mono"],
             "min_api": "1.8",
             "tag": "hold-menu/v1.0",
             "url": f"{REPOSITORY}/releases/download/hold-menu/v1.0/hold-menu.rbx",
@@ -93,7 +94,8 @@ class Validate(unittest.TestCase):
         self.assertBad(self.entry_with(conflicts=["nothing-here"]), "conflicts")
 
     def test_missing_field(self):
-        for key in ("id", "name", "description", "where", "version", "min_api", "tag", "url", "sha256", "size"):
+        for key in ("id", "name", "description", "where", "version", "models", "min_api", "tag", "url", "sha256",
+                    "size"):
             with self.subTest(key=key):
                 self.assertBad(self.entry_with(**{key: None}), key)
 
@@ -108,6 +110,9 @@ class Validate(unittest.TestCase):
         self.assertBad(self.entry_with(name=" "), "name")
         self.assertBad(self.entry_with(id="Hold Menu"), "id")
         self.assertBad(self.entry_with(id="a-name-of-twenty-chars"), "id")
+        self.assertBad(self.entry_with(models=[]), "models")
+        self.assertBad(self.entry_with(models="ipod-4g-mono"), "models")
+        self.assertBad(self.entry_with(models=["ipod-4g-mono", "ipod-video"]), "ipod-video")
 
     def test_tag_and_url_follow_id_and_version(self):
         self.assertBad(self.entry_with(tag="hold-menu/v1.1"), "tag")
@@ -153,6 +158,25 @@ class Sources(unittest.TestCase):
         (repo / "catalog" / "sources.toml").write_text(
             '[catalog]\nrepository = "https://github.com/example/x"\n\n[extensions.other]\npath = "hold-menu"\n')
         self.assertIn("other", "\n".join(catalog.check_sources(repo)))
+
+    def test_models_checked(self):
+        repo = WORK / "models"
+        shutil.rmtree(repo, ignore_errors=True)
+        (repo / "catalog").mkdir(parents=True)
+        shutil.copytree(ROOT / "hold-menu", repo / "hold-menu")
+        (repo / "catalog" / "sources.toml").write_text(
+            '[catalog]\nrepository = "https://github.com/example/x"\n\n[extensions.hold-menu]\npath = "hold-menu"\n')
+        self.assertEqual(catalog.check_sources(repo), [])
+        manifest_path = repo / "hold-menu" / "extension.json"
+        manifest = json.loads(manifest_path.read_text())
+        for models, words in ((None, "models must be"), (["ipod-video"], "ipod-video")):
+            with self.subTest(models=models):
+                if models is None:
+                    manifest.pop("models")
+                else:
+                    manifest["models"] = models
+                manifest_path.write_text(json.dumps(manifest))
+                self.assertIn(words, "\n".join(catalog.check_sources(repo)))
 
 
 class FetchStock(unittest.TestCase):
@@ -203,6 +227,8 @@ class Generate(unittest.TestCase):
             '[extensions.long-names]\npath = "long-names"\n')
         for name in ("hold-menu", "long-names"):
             shutil.copytree(ROOT / name, cls.repo / name, ignore=shutil.ignore_patterns("test_*", "__pycache__"))
+        # hold-menu's tags come from before extension.json had models, as the published tags do.
+        cls.set_models(cls.repo / "hold-menu", None)
         git(cls.repo, "add", ".")
         git(cls.repo, "commit", "-q", "-m", "hold-menu 1.0")
         git(cls.repo, "tag", "hold-menu/v1.0")
@@ -224,12 +250,22 @@ class Generate(unittest.TestCase):
         manifest["version"] = version
         (folder / "extension.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
 
+    @staticmethod
+    def set_models(folder, models):
+        manifest = json.loads((folder / "extension.json").read_text())
+        if models is None:
+            manifest.pop("models", None)
+        else:
+            manifest["models"] = models
+        (folder / "extension.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
+
     def test_newest_tag_only(self):
         self.assertEqual([e["id"] for e in self.cat["extensions"]], ["hold-menu"])
         entry = self.cat["extensions"][0]
         self.assertEqual((entry["version"], entry["tag"]), ("1.1", "hold-menu/v1.1"))
         self.assertEqual(entry["url"], f"{REPOSITORY}/releases/download/hold-menu/v1.1/hold-menu.rbx")
         self.assertEqual((entry["name"], entry["where"]), ("Hold Menu for Home", "Everywhere"))
+        self.assertEqual(entry["models"], ["ipod-4g-mono"])
         rbx = (self.out / "assets" / "hold-menu" / "hold-menu.rbx").read_bytes()
         self.assertEqual(entry["min_api"], "%d.%d" % struct.unpack_from("<HH", rbx, 4))
 
@@ -253,6 +289,20 @@ class Generate(unittest.TestCase):
             catalog.build(repo, STOCK, WORK / "out-bad", repository=REPOSITORY)
         self.assertIn("hold-menu/v1.3", str(raised.exception))
         self.assertFalse((WORK / "out-bad" / "catalog.json").exists())
+
+    def test_tag_with_an_unknown_model_fails(self):
+        repo = WORK / "repo-model"
+        shutil.rmtree(repo, ignore_errors=True)
+        shutil.copytree(self.repo, repo)
+        self.set_version(repo / "hold-menu", "1.3")
+        self.set_models(repo / "hold-menu", ["ipod-video"])
+        git(repo, "commit", "-q", "-am", "hold-menu 1.3 for another model")
+        git(repo, "tag", "hold-menu/v1.3")
+        shutil.rmtree(WORK / "out-model", ignore_errors=True)
+        with self.assertRaises(SystemExit) as raised:
+            catalog.build(repo, STOCK, WORK / "out-model", repository=REPOSITORY)
+        self.assertIn("ipod-video", str(raised.exception))
+        self.assertFalse((WORK / "out-model" / "catalog.json").exists())
 
     def test_reuses_a_published_asset(self):
         published = WORK / "published"

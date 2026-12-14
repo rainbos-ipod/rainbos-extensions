@@ -1,6 +1,7 @@
 {
   "name": "gapless",
   "version": "1.0",
+  "models": ["ipod-4g-mono"],
   "display_name": "Gapless Playback",
   "description": "Live albums and mixes play from one track into the next with no pause.",
   "where": "Settings › Gapless",

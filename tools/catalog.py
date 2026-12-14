@@ -42,11 +42,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 FORMAT = 1
 MENUS = ("Music", "Settings")
+# The model ids the installer's model entries use (its models/<id>.toml). An extension lists the ones it is for.
+MODELS = ("ipod-4g-mono",)
+# A tag made before extension.json had `models` was built for the 4G mono only.
+MODELS_BEFORE_THE_FIELD = ["ipod-4g-mono"]
 ID = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 # The container's name field is 20 bytes with a NUL, so an id is at most 19.
 ID_BYTES = 19
 SHA256 = re.compile(r"[0-9a-f]{64}")
-REQUIRED = ("id", "name", "description", "where", "version", "min_api", "tag", "url", "sha256", "size")
+REQUIRED = ("id", "name", "description", "where", "version", "models", "min_api", "tag", "url", "sha256", "size")
 OPTIONAL = ("source", "menu_item", "developer", "conflicts")
 RBX_HEADER = 0x30
 RBX_HOOK = 36
@@ -73,6 +77,8 @@ def card(manifest):
     entry = {"id": manifest.get("name"), "name": manifest.get("display_name"),
              "description": manifest.get("description"), "where": manifest.get("where"),
              "version": manifest.get("version")}
+    if "models" in manifest:
+        entry["models"] = manifest["models"]
     for key in ("menu_item", "developer", "conflicts"):
         if key in manifest:
             entry[key] = manifest[key]
@@ -91,6 +97,15 @@ def card_problems(entry, label):
             problems.append(f"{label}: {key} must be a non-empty string")
     if parse_version(entry.get("version")) is None:
         problems.append(f"{label}: version is {entry.get('version')!r}, not \"major.minor\" such as \"1.0\"")
+    models = entry.get("models")
+    if not isinstance(models, list) or not models or not all(isinstance(m, str) for m in models):
+        problems.append(f"{label}: models must be a non-empty list of model ids, such as [\"ipod-4g-mono\"]")
+    else:
+        unknown = [m for m in models if m not in MODELS]
+        if unknown:
+            problems.append(f"{label}: models names {', '.join(unknown)}, not a model id ({', '.join(MODELS)})")
+        if len(set(models)) != len(models):
+            problems.append(f"{label}: models lists a model twice")
     if "menu_item" in entry:
         item = entry["menu_item"]
         if not isinstance(item, dict) or set(item) != {"menu", "after", "label"} or not all(
@@ -291,6 +306,7 @@ def build(root, stock, out, repository=None, gh=None, firmware=None):
             sys.exit(f"{tag}: no {path}/ at the tag")
         manifest = json.loads((folder / "extension.json").read_text())
         entry = card(manifest)
+        entry.setdefault("models", MODELS_BEFORE_THE_FIELD)
         problems = card_problems(entry, tag)
         if entry["id"] != ext_id:
             problems.append(f"{tag}: extension.json names {entry['id']!r}, not {ext_id!r}")
