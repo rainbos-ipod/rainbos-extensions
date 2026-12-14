@@ -30,6 +30,10 @@ Choices, from [the findings](https://github.com/rainbos-ipod/rainbos-4g/blob/mai
 python3 album-mix/test_album_mix.py
 ```
 
+On the iPod mini 2G, `RAINBOS_MODEL=ipod-mini-2g` runs it against rainbos-mini with its copy of shufprobe,
+`research/0231-album-mix`. Album Mix needs the core's shuffle fix, which comes to the mini with ticket 0229; until
+then the mini's mix and seed-0 runs repeat and lose songs as stock 1.4.1 does.
+
 It needs what `core/test_e2e.py` needs and ticket 0047's play-list probe, `shufprobe`, built as
 [its README](https://github.com/rainbos-ipod/rainbos-4g/blob/main/research/0047-album-shuffle/README.md) says. On a 40-track library with four albums it checks
 the Settings row before and after Select and over a restart against screens checked by eye, and the play lists

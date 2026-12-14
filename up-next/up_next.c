@@ -36,11 +36,11 @@ extern void apple_clear_key(u32 controller, u32 group, u32 code);
 #define SCOPE (*(volatile u32 *)APPLE_LD(apple_script_scope))
 #define NATIVE_OBJECT 0x2c
 /* Apple's browse object, script global 0x9ad, and its manager; the screen controller, 0x99d; the list, 0x99e, and
- * its current screen, whose ID is at + 0x1c. */
-#define G_BROWSE 0x9ad
-#define G_CONTROLLER 0x99d
+ * its current screen, whose ID is at + 0x1c. The script IDs are 3.1.1's; each model's come from its sdk/apple.ld. */
+#define G_BROWSE APPLE_LD(apple_global_browse)
+#define G_CONTROLLER APPLE_LD(apple_global_controller)
 #define BROWSE_MANAGER 0x1c
-#define G_LIST 0x99e
+#define G_LIST APPLE_LD(apple_global_list)
 #define LIST_SCREEN 0x20
 #define VIEW_ID 0x1c
 
@@ -79,8 +79,8 @@ extern void apple_clear_key(u32 controller, u32 group, u32 code);
 #define TEXT_UNITS 256
 
 /* The Music menu, and the action of its last item, Audiobooks, after which Up Next goes. */
-#define MUSIC_MENU 0x25ee
-#define AUDIOBOOKS_ACTION RAINBOS_TAG_ID(0x812)
+#define MUSIC_MENU APPLE_LD(apple_menu_music) /* 3.1.1's 0x25ee */
+#define AUDIOBOOKS_ACTION RAINBOS_TAG_ID(APPLE_LD(apple_function_audiobooks)) /* 3.1.1's 0x812 */
 
 enum choice { PLAY_NEXT, PLAY_LAST };
 
@@ -348,7 +348,8 @@ static int list_screen_showing(void)
 {
     u32 list = native(G_LIST), view = list ? word(list + LIST_SCREEN) : 0;
     u32 id = view ? word(view + VIEW_ID) & 0xffff : 0;
-    return id == 0x2610 || id == 0x260f || id == 0x2612 || id == 0x260d;
+    return id == APPLE_LD(apple_view_artists) || id == APPLE_LD(apple_view_albums) || id == APPLE_LD(apple_view_genres)
+           || id == APPLE_LD(apple_view_playlists);
 }
 
 /* Holding Select in Up Next, which binds it while it shows: Options, over a row. */

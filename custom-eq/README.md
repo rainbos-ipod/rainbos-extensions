@@ -82,3 +82,15 @@ plays R & B the same, sample for sample. The Settings screens are checked agains
 Custom EQ row's arrow against the EQ row's.
 
 `gen_records.py` writes `records.h` from the table above; run it after changing the design.
+
+## On the Video
+
+The same source builds for the iPod Video 5G and 5.5G against rainbos-video's `sdk/` (ticket 0243). 1.3 keeps the
+preset list, the preset and node layout, the player's preset name and the Preferences offset of 3.1.1; its EQ reads
+the other of Apple's two 55-record tables, `0x1082375c`, and the extension copies and extends that one, as
+`apple_eq_filters` in the Video's `apple.ld` names it. The Settings row shows the Video's arrow, `RAINBOS_VALUE_ARROW`,
+and the band list is the core's list on 1.3's screens (ticket 0244). The RainbOS Video core lowers a boost by its
+peak as the 4G core does (ticket 0242). The Video suite runs the same checks on the model `RAINBOS_MODEL` names:
+
+    RAINBOS_MODEL=ipod-video-5g python3 custom-eq/test_custom_eq_video.py
+    RAINBOS_MODEL=ipod-video-5-5g python3 custom-eq/test_custom_eq_video.py

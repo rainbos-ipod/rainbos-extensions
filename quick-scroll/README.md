@@ -99,6 +99,9 @@ function and the site.
 python3 quick-scroll/test_quick_scroll.py
 ```
 
+On the iPod mini 2G, `RAINBOS_MODEL=ipod-mini-2g` runs it against rainbos-mini, with 1.4.1's addresses for the probe
+and five rows on screen.
+
 Needs what `core/test_e2e.py` needs, and a rainbow-emu whose `turn` takes the positions to a wheel event, as in
 `turn 96 4`; `RAINBOW_EMU` names it. It boots 14 runs in rainbow-emu at once, one to two minutes in all. On a
 2,000-track disk whose names `oddnames.py` gives leading punctuation, digits and "The", and 40 genres, it spins each

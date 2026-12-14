@@ -1,0 +1,13 @@
+{
+  "name": "balance",
+  "version": "1.0",
+  "models": ["ipod-mini-2g"],
+  "display_name": "Balance",
+  "description": "Turns the left or right headphone down by 1 to 12 dB, so the sound sits where you want it between your ears.",
+  "where": "Settings › Balance",
+  "menu_item": {"menu": "Settings", "after": "Sound Check", "label": "Balance"},
+  "sources": ["balance.c"],
+  "hooks": [
+    {"site": "balance_hp_left", "handler": "on_hp_left"}
+  ]
+}

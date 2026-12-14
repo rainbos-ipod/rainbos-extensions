@@ -101,6 +101,23 @@ eleven runs in rainbow-emu and two probe runs, about a minute and a half in all,
 - MP3 at 320 kb/s and AAC at 256 kb/s with Crossfeed on and off: every 5 s window holds exactly 220,500 frames, so
   the output never ran dry, and the two differ.
 
-On the Video, `RAINBOS_MODEL=ipod-video-5g python3 crossfeed/test_crossfeed_video.py` (or `ipod-video-5-5g`) runs
-the same checks on that model, but for the instruction count and the MP3 and AAC runs, which need the 4G mono's
-audio-probe. `videotest.py` says what it needs.
+## On the 3G
+
+The same source builds for the iPod 3G against rainbos-3g's `sdk/` (ticket 0250). 2.3 runs its DSP chain, and so
+the core's audio stages, on the COP rather than the CPU; the stage sees the same 16-bit stereo slots after Apple's
+EQ. Its Settings row comes after Sound Check, as on the 4G, and the setting file is not written on FireWire power,
+GPIO C4 low on the PP5002, through `RAINBOS_EXTERNAL_POWER()` in the 3G's `rainbos.h`. In rainbow-emu it costs
+34.5 COP instructions a frame, 1.52 M a second, 6.3% of the 24 MHz 2.3 runs at while a song plays; rainbos-3g's `docs/research/3g-audio-path.md` has the measurements. The 3G suite:
+
+    python3 crossfeed/test_crossfeed_3g.py
+
+## On the Video
+
+The same source builds for the iPod Video 5G and 5.5G against rainbos-video's `sdk/` (ticket 0243), where the stage
+runs as described under Where it runs. Its Settings row comes after Sound Check, and the setting file is not written
+on external power, GPIO L3 low or L4 high, through `RAINBOS_EXTERNAL_POWER()` in the Video's `rainbos.h`. The Video
+suite runs on the model `RAINBOS_MODEL` names, with the same checks but the instruction count and the MP3 and AAC runs, which need the 4G
+mono's audio-probe; `videotest.py` says what it needs:
+
+    RAINBOS_MODEL=ipod-video-5g python3 crossfeed/test_crossfeed_video.py
+    RAINBOS_MODEL=ipod-video-5-5g python3 crossfeed/test_crossfeed_video.py

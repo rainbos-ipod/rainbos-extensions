@@ -62,6 +62,9 @@ at its steps. Moving the highlight starts the new row's view from its start, as 
 python3 long-names/test_long_names.py
 ```
 
+On the iPod mini 2G, `RAINBOS_MODEL=ipod-mini-2g` runs it against rainbos-mini, whose 138-pixel rows cut more names
+than the 4G's.
+
 Needs what `core/test_e2e.py` needs, and testlib's `--long-names`, whose first artist, album and two songs have
 names too wide for a row. It boots nine runs in rainbow-emu at once, about 90 s in all, and screenshots the list every
 70 ms: Songs' long first title through each stage, a move to the next long title while it scrolls and back, a move

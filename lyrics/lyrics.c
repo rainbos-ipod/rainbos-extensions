@@ -41,34 +41,36 @@ extern u32 apple_ms(void);
 #define FUNCTION_CODE 0x34
 #define NATIVE_OBJECT 0x2c
 
-/* Scripts: the time bar, the show notes' step, their screen's on-enter handler, and their Select. */
-#define F_TIME_BAR 0x7ee
-#define F_SHOW_NOTES 0x853
-#define F_NOTES_SCREEN 0x854
-#define F_NOTES_SELECT 0x855
+/* Scripts: the time bar, the show notes' step, their screen's on-enter handler, and their Select. Each model numbers
+ * its scripts its own way, so the IDs come from its sdk/apple.ld; the comments here give 3.1.1's. */
+#define F_TIME_BAR APPLE_LD(apple_function_time_bar)          /* 0x7ee */
+#define F_SHOW_NOTES APPLE_LD(apple_function_show_notes)      /* 0x853 */
+#define F_NOTES_SCREEN APPLE_LD(apple_function_notes_screen)  /* 0x854 */
+#define F_NOTES_SELECT APPLE_LD(apple_function_notes_select)  /* 0x855 */
 /* The screen controller, whose + 0x104 is the level showing, with its on-enter handler at + 8; and the browse
  * object, which plays and steps Now Playing. */
-#define G_CONTROLLER 0x99d
-#define G_BROWSE 0x9ad
+#define G_CONTROLLER APPLE_LD(apple_global_controller)        /* 0x99d */
+#define G_BROWSE APPLE_LD(apple_global_browse)                /* 0x9ad */
+#define M_PODCAST_TEST APPLE_LD(apple_member_podcast_test)    /* 0x139 */
 #define CONTROLLER_LEVEL 0x104
 #define LEVEL_ON_ENTER 8
 
-/* The operands rewritten, by image offset, each word as stock holds it. 0x7fb's "3b 07 ee", push script 0x7ee, has
+/* The operands rewritten, by 3.1.1's image offset, each word as stock holds it, built from the model's IDs. 0x7fb's "3b 07 ee", push script 0x7ee, has
  * its operand at the start of the word at 0x1b9818. 0x855's "3b 09 ad 35 01 39", the browse object's member 0x139,
  * the podcast test, fills the word at 0x1bb5d4 and half the next, and becomes "3b id 06 00 03": the push of a
  * function, then a jump to the next instruction. 0x856's "3b 08 55", the timer's script, spans the words at
  * 0x1bb63c and 0x1bb640. */
 #define RATING_DONE APPLE_LD(apple_script_rating_done)
-#define RATING_DONE_STOCK 0x4339ee07u
+#define RATING_DONE_STOCK (0x43390000u | (F_TIME_BAR & 0xff) << 8 | F_TIME_BAR >> 8)
 #define NOTES_TEST APPLE_LD(apple_script_notes_test)
-#define NOTES_TEST_STOCK 0x35ad093bu
+#define NOTES_TEST_STOCK (0x3500003bu | (G_BROWSE >> 8) << 8 | (G_BROWSE & 0xff) << 16)
 #define NOTES_TEST_NEXT APPLE_LD(apple_script_notes_test_next)
-#define NOTES_TEST_NEXT_STOCK 0x3a393901u
+#define NOTES_TEST_NEXT_STOCK (0x3a390000u | (M_PODCAST_TEST & 0xff) << 8 | M_PODCAST_TEST >> 8)
 #define NOTES_TEST_NEXT_NEW 0x3a390300u
 #define NOTES_TIMER APPLE_LD(apple_script_notes_timer)
-#define NOTES_TIMER_STOCK 0x083b1027u
+#define NOTES_TIMER_STOCK (0x1027u | 0x3bu << 16 | (F_NOTES_SELECT >> 8) << 24)
 #define NOTES_TIMER_NEXT APPLE_LD(apple_script_notes_timer_next)
-#define NOTES_TIMER_NEXT_STOCK 0x02003a55u
+#define NOTES_TIMER_NEXT_STOCK (0x02003a00u | (F_NOTES_SELECT & 0xff))
 #define PATCHES 5
 
 /* A word holding the preferences object, whose + 4 is the audio object, whose + 0x2a8 is the playing node. */
@@ -90,9 +92,9 @@ extern u32 apple_ms(void);
  * its vtable + 0x48, as Apple's 0xa0ae8 does when a track starts, and draws nothing while it measures empty. */
 #define TYPE_STR 0x53747220u
 #define PROVIDER_CHANGED 0x48
-#define STR_TITLE 0x5001
-#define STR_LENGTH 0x5002
-#define STR_TEXT 0x5004
+#define STR_TITLE APPLE_LD(apple_string_notes_title)   /* 3.1.1's 0x5001 */
+#define STR_LENGTH APPLE_LD(apple_string_notes_length) /* 0x5002 */
+#define STR_TEXT APPLE_LD(apple_string_notes_text)     /* 0x5004 */
 
 #define READ 1
 #define FROM_START (-1)

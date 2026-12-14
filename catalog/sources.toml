@@ -17,6 +17,9 @@ path = "album-artists"
 [extensions.album-mix]
 path = "album-mix"
 
+[extensions.balance]
+path = "balance"
+
 [extensions.chapters]
 path = "chapters"
 
@@ -43,6 +46,9 @@ path = "mono-audio"
 
 [extensions.quick-scroll]
 path = "quick-scroll"
+
+[extensions.search]
+path = "search"
 
 [extensions.up-next]
 path = "up-next"
