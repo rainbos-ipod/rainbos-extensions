@@ -61,8 +61,8 @@ extern int apple_request_position(u32 request, u32 *ms);
 #define LEAD_SLOTS 2u
 #define TRIMMED_LEAD_SLOTS 3u
 
-/* Engine fields, 3.1.1's. The 4G Color's 1.2.1 has four bytes more in the engine before + 0x1000, so each moves by 4
- * there (ticket 0236, checked against the code that reads each). */
+/* Engine fields, 3.1.1's, which the mini 2G's 1.4.1 shares (ticket 0230). The 4G Color's 1.2.1 has four bytes more
+ * in the engine before + 0x1000, so each moves by 4 there (ticket 0236, checked against the code that reads each). */
 #if defined(RAINBOS_MODEL_IPOD_4G_COLOR)
 #define ENGINE_QUEUE 0x2e84
 #define ENGINE_RUNNING 0x1944
@@ -76,7 +76,7 @@ extern int apple_request_position(u32 request, u32 *ms);
 /* 1.2.1's track set-up sets this word to 1, and while it is 1 the next track is set up as for another decoder even
  * when it needs the same one (0x150f0c), which stops the output. A handoff clears it, as 3.1.1 has no such word. */
 #define ENGINE_REOPEN 0x34
-#elif defined(RAINBOS_MODEL_IPOD_4G_MONO)
+#elif defined(RAINBOS_MODEL_IPOD_4G_MONO) || defined(RAINBOS_MODEL_IPOD_MINI_2G)
 #define ENGINE_QUEUE 0x2e80
 #define ENGINE_RUNNING 0x1940
 #define ENGINE_COUNTERS 0x1948
