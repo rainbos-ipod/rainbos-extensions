@@ -131,3 +131,16 @@ same way, as MP3 with LAME tags, as MP3 without them but with the timing in the 
 
 A disk an earlier run saved holds Apple's Preferences, so it boots past the language screen; the runs on the disk
 the On run saved wait instead of pressing Select there.
+
+## On the mini 2G
+
+The same source builds for the mini 2G's 1.4.1 against rainbos-mini's `sdk/`, whose 18 sites ticket 0176 matched to
+3.1.1's instruction for instruction. The port added one name, `apple_preferences`, `0x103c9948` on 1.4.1.
+
+```sh
+RAINBOS_MODEL=ipod-mini-2g python3 gapless/test_gapless.py
+```
+
+runs the suite on rainbow-emu's mini 2G, with ticket 0049's probe from rainbos-4g's `research/` (or
+`RAINBOW_GAPLESS_PROBE`). Gapless needs the core's WAV fix, which rainbos-mini gets in ticket 0229: with it every check
+passes; on a core without it Gapless on leaves gaps and the suite is skipped.

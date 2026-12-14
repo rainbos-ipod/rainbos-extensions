@@ -1,7 +1,7 @@
 {
   "name": "volume-limit",
   "version": "1.0",
-  "models": ["ipod-4g-mono"],
+  "models": ["ipod-4g-mono", "ipod-mini-2g", "ipod-4g-color"],
   "display_name": "Volume Limit",
   "description": "Caps how loud the headphones can go, whatever the track or EQ, at a level you choose.",
   "where": "Settings › Volume Limit",

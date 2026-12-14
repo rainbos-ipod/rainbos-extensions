@@ -50,7 +50,7 @@ ROOT = Path(__file__).resolve().parent.parent
 FORMAT = 1
 MENUS = ("Music", "Settings")
 # The model ids the installer's model entries use (its models/<id>.toml). An extension lists the ones it is for.
-MODELS = ("ipod-4g-mono", "ipod-mini-2g", "ipod-video-5g", "ipod-video-5-5g", "ipod-3g")
+MODELS = ("ipod-4g-mono", "ipod-mini-2g", "ipod-video-5g", "ipod-video-5-5g", "ipod-3g", "ipod-4g-color")
 # A tag made before extension.json had `models` was built for the 4G mono only.
 MODELS_BEFORE_THE_FIELD = ["ipod-4g-mono"]
 # The model whose file an entry's own min_api, url, sha256 and size describe, as they did before other models, so

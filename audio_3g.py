@@ -16,6 +16,9 @@ import sys
 import unittest
 from pathlib import Path
 
+# A run for another model (RAINBOS_MODEL set to something else) skips these suites rather than building the 3G core
+# against that model's stock.
+OTHER_MODEL = os.environ.get("RAINBOS_MODEL", "ipod-3g") != "ipod-3g"
 os.environ["RAINBOS_MODEL"] = "ipod-3g"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from firmware import BUILD_EXT, CORE, FIRMWARE, ROOT  # noqa: E402,F401
@@ -70,7 +73,10 @@ def run(*cmd):
 
 def build(work, *extensions):
     """Builds the core into work/core, each extension folder into work, and work/area.bin, Apple's firmware with the
-    core. Skips the test when something it needs is missing. Returns the area's path."""
+    core. Skips the test when something it needs is missing, or when the run is for another model. Returns the area's
+    path."""
+    if OTHER_MODEL:
+        raise unittest.SkipTest("RAINBOS_MODEL names another model; these are the 3G's suites")
     for p in (STOCK, EMU, TESTLIB):
         if not p.exists():
             raise unittest.SkipTest(f"{p} is missing; see rainbos-3g's core/test_e2e.py")

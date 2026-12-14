@@ -43,7 +43,15 @@ extern u32 apple_volume_set(u32 audio, u32 level, u32 balance, u32 force);
 #define INTERFACE_PREFS 0x18
 #define INTERFACE_BAR_CEILING 0x184c
 #define PREFS_AUDIO 4
+/* The 4G Color's 1.2.1 keeps the ceiling 0x10 bytes further on (ticket 0236: its 0x77344 reads + 0xb58 where 3.1.1's
+ * 0x7048c reads + 0xb48); the mini 2G's 1.4.1 keeps + 0xb48 (ticket 0230). */
+#if defined(RAINBOS_MODEL_IPOD_4G_COLOR)
+#define PREFS_CEILING 0xb58
+#elif defined(RAINBOS_MODEL_IPOD_4G_MONO) || defined(RAINBOS_MODEL_IPOD_MINI_2G)
 #define PREFS_CEILING 0xb48
+#else
+#error "volume-limit: no values for this model; build it with rainbos-tools' build_ext.py, which names the model"
+#endif
 #define AUDIO_LEVEL 0x2770
 #define AUDIO_BALANCE 0x2774
 #define AUDIO_PLAYING 0x2a8

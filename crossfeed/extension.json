@@ -1,7 +1,7 @@
 {
   "name": "crossfeed",
   "version": "1.1",
-  "models": ["ipod-4g-mono", "ipod-3g", "ipod-video-5g", "ipod-video-5-5g"],
+  "models": ["ipod-4g-mono", "ipod-mini-2g", "ipod-3g", "ipod-4g-color", "ipod-video-5g", "ipod-video-5-5g"],
   "display_name": "Crossfeed",
   "description": "Mixes a little of each channel into the other, so hard-panned stereo sounds natural on headphones.",
   "where": "Settings › Crossfeed",

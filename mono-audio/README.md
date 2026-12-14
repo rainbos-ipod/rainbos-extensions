@@ -65,6 +65,16 @@ GPIO C4 low on the PP5002, through `RAINBOS_EXTERNAL_POWER()` in the 3G's `rainb
 
     python3 mono-audio/test_mono_audio_3g.py
 
+## On the mini 2G
+
+The same source builds for the mini 2G's 1.4.1 against rainbos-mini's `sdk/`, as Crossfeed does, with no new names.
+
+```sh
+RAINBOS_MODEL=ipod-mini-2g python3 mono-audio/test_mono_audio.py
+```
+
+runs the suite on rainbow-emu's mini 2G, as Crossfeed's README describes; the cost part is skipped there.
+
 ## On the Video
 
 The same source builds for the iPod Video 5G and 5.5G against rainbos-video's `sdk/` (ticket 0243), where the stage

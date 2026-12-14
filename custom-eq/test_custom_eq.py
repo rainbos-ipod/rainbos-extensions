@@ -20,6 +20,11 @@ each band's centre, with the extension. Then it boots them in rainbow-emu at onc
 
 Needs what core/test_e2e.py needs, found the same way by core/paths.py, and a rainbow-emu with `record` (00e3a7c or
 later). Everything it writes goes under build/custom-eq.
+
+RAINBOS_MODEL=ipod-mini-2g runs it on the mini 2G (firmware.py, emu_model.py). It needs the core's pre-cut and
+core/test_eq.py, which rainbos-mini has from ticket 0229. The mini plays Apple's first filter table, software stages
+only, so its R & B differs from the 4G mono's. RAINBOS_MODEL=ipod-4g-color runs it on the 4G Color's RetailOS 1.2.1,
+with the Color's own screens; it needs the Color core's lists (ticket 0237).
 """
 
 import cmath
@@ -32,21 +37,25 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from firmware import BUILD_EXT, CORE, ROOT  # noqa: E402
-from paths import EMU, INSTALLER, STOCK, TESTLIB  # noqa: E402
-from test_e2e import AREA_BYTES, png_pixels, run, screen_rows  # noqa: E402
-from test_eq import INPUT_RMS_DB, PRESETS, clipped, frames, level_db, songs  # noqa: E402
+from firmware import BUILD_EXT, ROOT  # noqa: E402
+from paths import EMU, STOCK, TESTLIB  # noqa: E402
+from test_e2e import png_pixels, run, screen_rows  # noqa: E402
+from test_eq import PRESETS, clipped, frames, level_db, songs  # noqa: E402
+from emu_model import COLOR, EMU_ARGS, FOUR_G, NEEDS, SCREEN, build_area  # noqa: E402
 
 WORK = ROOT / "build/custom-eq"
 EXT = "RainbOS/ext/custom-eq.rbx"
 RATE = 44100
-# The LCD's rows in rainbow-emu's screenshots.
-SCREEN = range(128)
+# testlib's tone, a sine at half of full scale, in dB of full scale: the level a band at 0 dB plays.
+INPUT_RMS_DB = 20 * math.log10(0.5 / math.sqrt(2))
 # In Settings with Custom EQ highlighted at the bottom, the EQ row above it and the Custom EQ row, and the columns
-# where Apple draws a row's arrow.
-EQ_ROW = range(92, 110)
-CUSTOM_EQ_ROW = range(110, 128)
-ARROW = slice(134, 150)
+# where Apple draws a row's arrow: rows 18 high on both, the mini's 138 pixels wide.
+EQ_ROW = range(92, 110) if FOUR_G else range(74, 92)
+CUSTOM_EQ_ROW = range(110, 128) if FOUR_G else range(92, 110)
+ARROW = slice(134, 150) if FOUR_G else slice(112, 128)
+if COLOR:
+    # 22-pixel rows, and three bytes a pixel, RGB, so the arrow's columns, x = 190 to 219, count bytes.
+    EQ_ROW, CUSTOM_EQ_ROW, ARROW = range(132, 154), range(154, 176), slice(3 * 190, 3 * 220)
 
 # The design, from README.md: five peaking bands one octave wide, at -12 to +12 dB in 3 dB steps.
 BANDS_HZ = (60, 250, 1000, 4000, 16000)
@@ -59,7 +68,10 @@ MAXIMUM = (12,) * 5
 SKIRT_DB = 1.0
 
 # Choose English, then Settings, and go down seven rows to Custom EQ, after EQ.
-BOOT = "wait 10s\npress select\nwait 1s\nturn 14\nwait 300ms\npress select\nwait 1s\n"
+# The 4G Color reaches its language screen 2 s later and has Settings fourth on its main menu, after Photos.
+SETTINGS = "turn 19\n" if COLOR else "turn 14\n"
+BOOT = (("wait 12s\n" if COLOR else "wait 10s\n") + "press select\nwait 1s\n" + SETTINGS
+        + "wait 300ms\npress select\nwait 1s\n")
 # A disk an earlier run saved holds Apple's Preferences with English chosen, so it boots to the main menu: the same
 # time, with no press.
 BOOT_SAVED = BOOT.replace("press select\nwait 1s\nturn", "wait 1100ms\nturn", 1)
@@ -90,7 +102,7 @@ RNB = (BOOT + TO_CUSTOM_EQ + "screenshot settings.png\nturn -40\nwait 300ms\ntur
 # Custom EQ to set 60 Hz to +12 dB while the songs play on, and 2 s more recorded.
 LIVE = (BOOT + "turn 34\nwait 500ms\npress select\nwait 1s\n" + ROW * 5 + "press select\nwait 1s\n"
         + PLAY.replace("record out.wav\npress select\nwait 3s\n", "press select\nwait 2s\nrecord before.wav\nwait 2s\n")
-        + "press menu\nwait 1s\n" * 3 + "turn -40\nwait 300ms\nturn 14\nwait 300ms\npress select\nwait 1s\n"
+        + "press menu\nwait 1s\n" * 3 + "turn -40\nwait 300ms\n" + SETTINGS + "wait 300ms\npress select\nwait 1s\n"
         "turn -40\nwait 300ms\n" + TO_CUSTOM_EQ + "press select\nwait 1s\n" + SELECT * 4
         + "wait 1500ms\nrecord after.wav\nwait 2s\nrecord-stop\n")
 LIVE_SETTING = (12, 0, 0, 0, 0)
@@ -98,10 +110,26 @@ LIVE_SETTING = (12, 0, 0, 0, 0)
 # SHA-256 of the screens, recorded from runs whose screenshots were checked by eye: Settings from Shuffle to Custom
 # EQ with Custom EQ highlighted; the list with every band at 0 dB; the list after SETTING, with 16 kHz highlighted;
 # and Settings > EQ from Off to Custom, Custom highlighted between Classical and Dance.
-SETTINGS_SCREEN = "9aa67c74c8e373220364a34101eab5a5c3872ee5e69877f380ca52b4404a7999"
-FLAT_SCREEN = "0747d0f9d1e4833aae31c51dab89b34d6ecc5b754c7ab05e20f404fde1ab0ddd"
-SET_SCREEN = "00a1619089069218973d9d090566e4b3de7345f060c85400c2a5493e8df24344"
-EQ_SCREEN = "785afd3d686e5f60a3f7a0c6f12b62e2d42ec4d92dd13b20d37bd26fd1524773"
+if COLOR:
+    SETTINGS_SCREEN = "92110f23170857274539b0e6ace6bd78d8f7efe48fdf1e0d1fa67724e5c91ed7"
+    FLAT_SCREEN = "9c7d36da0f5d483f8c0d6a4034fb6000f24f2d8b067139e8194138170639c877"
+    SET_SCREEN = "960c4d1ce30e53f9e5786cb2ed858161bb370e5626b4f0665c8e9cbffc4fc5e4"
+    EQ_SCREEN = "af49f010635c4b34af115d371fab2c1331393e8b7f172ded98c8717f4d0c7abb"
+elif FOUR_G:
+    SETTINGS_SCREEN = "9aa67c74c8e373220364a34101eab5a5c3872ee5e69877f380ca52b4404a7999"
+    FLAT_SCREEN = "0747d0f9d1e4833aae31c51dab89b34d6ecc5b754c7ab05e20f404fde1ab0ddd"
+    SET_SCREEN = "00a1619089069218973d9d090566e4b3de7345f060c85400c2a5493e8df24344"
+    EQ_SCREEN = "785afd3d686e5f60a3f7a0c6f12b62e2d42ec4d92dd13b20d37bd26fd1524773"
+else:
+    # Five rows: Settings from Repeat to Custom EQ, the list from 60 Hz to 16 kHz, and Settings > EQ from Acoustic
+    # to Custom.
+    SETTINGS_SCREEN = "517fa8fd0358e79604229f6ee48346c02febb1937f092191ee89d3f03412f4b4"
+    FLAT_SCREEN = "0896ae03ea79d1e98802b25da0bdc81c7e190621617b4a2ec889d6f1f6345398"
+    SET_SCREEN = "b209e0275650257d4f1a2aa2bc5d1ab4df765e19fd67984573cbbb80a9fd4f5b"
+    EQ_SCREEN = "9b7beeb2bee18d66a8ff87bda38ddaa39d7523c625c211c403ed2263792ebfb2"
+# R & B at 1 kHz and the core's pre-cut for it, from Apple's records: the 4G mono's second table, as ticket 0048
+# measured, and the 4G Color's too, and the mini's first (sdk/apple.ld's apple_eq_filters), filters 40, 41 and 42.
+RNB_1K_DB, RNB_CUT_DB = (-1.66, 7.4) if FOUR_G or COLOR else (-1.19, 7.4)
 
 
 def presses(gain_db):
@@ -165,7 +193,7 @@ def emulate(area, runs):
         (WORK / f"{name}.img").unlink(missing_ok=True)
         out.mkdir()
         procs[name] = subprocess.Popen(
-            [str(EMU), "--firmware", str(area), "--disk", str(WORK / disk), "--board", "0x50013", "--quiet",
+            [str(EMU), "--firmware", str(area), "--disk", str(WORK / disk), *EMU_ARGS, "--quiet",
              "--power", "battery", "--script", str(WORK / f"{name}.txt"), "--out", str(out),
              "--save-disk", str(WORK / f"{name}.img")],
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -179,21 +207,12 @@ def emulate(area, runs):
 class CustomEqInEmulator(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        for p in (STOCK, EMU, INSTALLER, TESTLIB):
+        for p in NEEDS:
             if not p.exists():
                 raise unittest.SkipTest(f"{p} is missing; see core/test_e2e.py")
         WORK.mkdir(parents=True, exist_ok=True)
-        run(sys.executable, CORE / "build.py", "--stock", STOCK, "--out", WORK / "core")
         run(sys.executable, *BUILD_EXT, "--stock", STOCK, "--out", WORK, HERE)
-        stock_area = WORK / "stock-area.bin"
-        stock_area.write_bytes(STOCK.read_bytes().ljust(AREA_BYTES, b"\0"))
-        base = WORK / "base.bin"
-        for p in (base, base.with_name(base.name + ".json")):
-            p.unlink(missing_ok=True)
-        run(INSTALLER, "backup", "--file", stock_area, "--out", base)
-        area = WORK / "area.bin"
-        run(INSTALLER, "build", "--stock", STOCK, "--base", base, "--patch", WORK / "core/rainbos-core.json",
-            "--out", area)
+        area = build_area(WORK)
         for hz in BANDS_HZ:
             run(TESTLIB, "--tracks", 5, "--tone", hz, "--add", f"{EXT}={WORK / 'custom-eq.rbx'}",
                 "--out", WORK / f"tone{hz}.img")
@@ -201,7 +220,9 @@ class CustomEqInEmulator(unittest.TestCase):
         run(TESTLIB, "--tracks", 60, "--tone", 1000, "--add", f"{EXT}={WORK / 'custom-eq.rbx'}",
             "--out", WORK / "long1000.img")
 
-        set_script = (BOOT + TO_CUSTOM_EQ + "screenshot settings.png\npress select\nwait 1s\nscreenshot flat.png\n"
+        # On the 4G Color, EQ highlighted on the last row first, for its arrow.
+        to_custom_eq = "turn 34\nwait 500ms\nscreenshot eq-row.png\n" + ROW if COLOR else TO_CUSTOM_EQ
+        set_script = (BOOT + to_custom_eq + "screenshot settings.png\npress select\nwait 1s\nscreenshot flat.png\n"
                       + set_bands(SETTING) + "wait 500ms\nscreenshot set.png\n" + CHOOSE_CUSTOM + PLAY)
         max_script = BOOT + TO_CUSTOM_EQ + "press select\nwait 1s\n" + set_bands(MAXIMUM) + CHOOSE_CUSTOM + PLAY
         runs = {f"set-{hz}": (f"tone{hz}.img", set_script) for hz in BANDS_HZ}
@@ -235,8 +256,16 @@ class CustomEqInEmulator(unittest.TestCase):
         self.assertEqual(self.screen("set-1000", "eq.png"), EQ_SCREEN)
 
     def test_the_custom_eq_row_shows_the_arrow_as_the_eq_row_does(self):
-        # Highlighted, the Custom EQ row draws white on black what the EQ row above draws black on white.
         pixels = png_pixels((WORK / "set-1000" / "settings.png").read_bytes())
+        if COLOR:
+            # Highlighted, the Custom EQ row draws the same arrow as the EQ row does highlighted at the same place,
+            # the screen's last row, before the list scrolls.
+            eq_row = png_pixels((WORK / "set-1000" / "eq-row.png").read_bytes())
+            custom = [pixels[y][ARROW] for y in CUSTOM_EQ_ROW]
+            self.assertEqual(custom, [eq_row[y][ARROW] for y in CUSTOM_EQ_ROW])
+            self.assertNotEqual(custom, [pixels[y][ARROW] for y in EQ_ROW])
+            return
+        # Highlighted, the Custom EQ row draws white on black what the EQ row above draws black on white.
         eq = [bytes(255 - v for v in pixels[y][ARROW]) for y in EQ_ROW]
         custom = [pixels[y][ARROW] for y in CUSTOM_EQ_ROW]
         self.assertIn(0, b"".join(pixels[y][ARROW] for y in EQ_ROW))
@@ -294,8 +323,8 @@ class CustomEqInEmulator(unittest.TestCase):
         for i, (r, c) in enumerate(zip(removed, core)):
             n = min(len(r), len(c)) if i == len(core) - 1 else max(len(r), len(c))
             self.assertTrue(r[:n] == c[:n], f"song {i + 1} differs")
-        # R & B played: 1 kHz at -1.66 dB, lowered by the core's 7.4 dB pre-cut.
-        self.assertAlmostEqual(self.gain["core"], -1.66 - 7.4, delta=0.3)
+        # R & B played: 1 kHz at -1.66 dB on the 4G mono, -1.19 dB on the mini, lowered by the core's 7.4 dB pre-cut.
+        self.assertAlmostEqual(self.gain["core"], RNB_1K_DB - RNB_CUT_DB, delta=0.3)
 
 
 if __name__ == "__main__":

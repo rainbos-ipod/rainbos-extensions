@@ -10,7 +10,8 @@
  *           the once-a-play Preferences save waits for a tick after the join.
  *   end:    on_eof_drain: the end-of-file drain stops waiting at once and arms the handoff; stock enters state 2
  *           with the ring still full. on_tx_mode: while armed, the TX does not read state 2 as stopped, so the ring
- *           keeps playing.
+ *           keeps playing. On the 4G Color, arming also clears the word that makes 1.2.1 set up every track as for
+ *           another decoder, which a disarm without a join puts back.
  *   UI:     on_command: play (5) passes, an EQ command that changes nothing (the interface resends both before each
  *           track) becomes a no-op, so the EQ's filter histories carry across the join, and anything else plays the
  *           ring out and disarms. on_play_stop: the play command neither fades, stops nor marks the output stopped.
@@ -60,7 +61,22 @@ extern int apple_request_position(u32 request, u32 *ms);
 #define LEAD_SLOTS 2u
 #define TRIMMED_LEAD_SLOTS 3u
 
-/* Engine fields. */
+/* Engine fields, 3.1.1's, which the mini 2G's 1.4.1 shares (ticket 0230). The 4G Color's 1.2.1 has four bytes more
+ * in the engine before + 0x1000, so each moves by 4 there (ticket 0236, checked against the code that reads each). */
+#if defined(RAINBOS_MODEL_IPOD_4G_COLOR)
+#define ENGINE_QUEUE 0x2e84
+#define ENGINE_RUNNING 0x1944
+#define ENGINE_COUNTERS 0x194c
+#define CMD 0x318
+#define CMD_ARG 0x31c
+#define CMD_ARG2 0x320
+#define ENGINE_START_MODE 0x2998
+/* The register site_gl_track_started stores into the running flag: 1.2.1 stores sl, 3.1.1 r0. */
+#define STARTED_REG 10
+/* 1.2.1's track set-up sets this word to 1, and while it is 1 the next track is set up as for another decoder even
+ * when it needs the same one (0x150f0c), which stops the output. A handoff clears it, as 3.1.1 has no such word. */
+#define ENGINE_REOPEN 0x34
+#elif defined(RAINBOS_MODEL_IPOD_4G_MONO) || defined(RAINBOS_MODEL_IPOD_MINI_2G)
 #define ENGINE_QUEUE 0x2e80
 #define ENGINE_RUNNING 0x1940
 #define ENGINE_COUNTERS 0x1948
@@ -68,6 +84,11 @@ extern int apple_request_position(u32 request, u32 *ms);
 #define CMD 0x314
 #define CMD_ARG 0x318
 #define CMD_ARG2 0x31c
+#define ENGINE_START_MODE 0x2994
+#define STARTED_REG 0
+#else
+#error "gapless: no values for this model; build it with rainbos-tools' build_ext.py, which names the model"
+#endif
 #define CMD_PLAY 5
 #define CMD_NOTHING 3
 #define CMD_EQ_PRESET 0x1f
@@ -109,9 +130,9 @@ static const char PATH[] = "RainbOS\\gapless.set";
 #define CARRY_MAX 512u
 /* The database's timing is kept for this many tracks; the others are read from their files. */
 #define TIMINGS 1024u
-/* A decoder's engine is at + 4, and the engine's + 0x2994 is 4 when a track starts within itself, not at its start. */
+/* A decoder's engine is at + 4, and the engine's ENGINE_START_MODE, + 0x2994, is 4 when a track starts within itself,
+ * not at its start. */
 #define DECODER_ENGINE 4
-#define ENGINE_START_MODE 0x2994
 #define START_WITHIN 4
 /* The MP3 decoder's open, from the decoder + 0x3000: the audio offset it seeks to after its probe. */
 #define MP3_AUDIO_OFFSET 0xbc4
@@ -153,6 +174,9 @@ struct state {
     u32 pending_lead, pending_count;
     u32 untrim;     /* a command may have moved the decoder: stop trimming the track the worker is in */
     u32 trimmed;    /* the track the decoder is in is trimmed */
+#ifdef ENGINE_REOPEN
+    u32 reopen;     /* the engine's ENGINE_REOPEN as the handoff armed */
+#endif
 };
 
 static struct state state;
@@ -230,6 +254,10 @@ void on_eof_drain(rainbos_u32 *r)
     apple_ring_count(word(word(r[4] + ENGINE_QUEUE) + QUEUE_RING), &queued);
     if (queued > (S.trimmed ? TRIMMED_LEAD_SLOTS : LEAD_SLOTS))
         return;
+#ifdef ENGINE_REOPEN
+    S.reopen = word(r[4] + ENGINE_REOPEN);
+    *(volatile u32 *)(r[4] + ENGINE_REOPEN) = 0;
+#endif
     S.armed = 1;
     S.hold = HOLD_TICKS;
     r[0] = 1;
@@ -268,6 +296,9 @@ void on_command(rainbos_u32 *r)
         return;
     }
     drain(r[6]);
+#ifdef ENGINE_REOPEN
+    *(volatile u32 *)(r[6] + ENGINE_REOPEN) = S.reopen;
+#endif
     S.armed = 0;
 }
 
@@ -307,9 +338,9 @@ void on_track_start(rainbos_u32 *r)
             S.saved[k] = word(r[5] + ENGINE_COUNTERS + counter(k));
 }
 
-/* The track set-up marks the output stopped (r0 = 0 into r8 + 0x940, the engine's + 0x1940). The output worker's
- * next slot is the track's first: hand it the trim its decoder's open found. While armed, put the counters back and
- * keep the flag as it is; the handoff ends. */
+/* The track set-up marks the output stopped (r0 = 0 into r8 + 0x940, the engine's + 0x1940; on the 4G Color sl, into
+ * + 0x944). The output worker's next slot is the track's first: hand it the trim its decoder's open found. While
+ * armed, put the counters back and keep the flag as it is; the handoff ends. */
 void on_track_started(rainbos_u32 *r)
 {
     /* A track that starts the output plays its lead: the output's first slot must be whole. */
@@ -322,7 +353,7 @@ void on_track_started(rainbos_u32 *r)
         return;
     for (u32 k = 0; k < 6; k++)
         *(volatile u32 *)(r[8] + ENGINE_COUNTERS - 0x1000 + counter(k)) = S.saved[k];
-    r[0] = word(r[8] + ENGINE_RUNNING - 0x1000);
+    r[STARTED_REG] = word(r[8] + ENGINE_RUNNING - 0x1000);
     S.armed = 0;
 }
 

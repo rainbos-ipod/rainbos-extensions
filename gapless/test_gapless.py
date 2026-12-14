@@ -28,6 +28,10 @@ Needs what core/test_e2e.py needs, found the same way by core/paths.py, and tick
 albums: `cd research/0049-gapless/probe && cargo build --release`, or name it with RAINBOW_GAPLESS_PROBE; and `lame`
 and macOS's `afconvert` for the lossy albums.
 Everything it writes goes under build/gapless.
+
+RAINBOS_MODEL=ipod-mini-2g runs it on the mini 2G (firmware.py, emu_model.py), with the probe from rainbos-4g's
+research/. Gapless needs the core's WAV fix, which rainbos-mini has from ticket 0229; on a core without it the suite is
+skipped. RAINBOS_MODEL=ipod-4g-color runs it on the 4G Color's RetailOS 1.2.1 in the same way.
 """
 
 import math
@@ -42,18 +46,22 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from firmware import BUILD_EXT, CORE, FIRMWARE, ROOT  # noqa: E402
-from paths import EMU, INSTALLER, STOCK, TESTLIB  # noqa: E402
-from test_e2e import AREA_BYTES, png_pixels, run, screen_rows  # noqa: E402
+from paths import EMU, STOCK, TESTLIB  # noqa: E402
+from test_e2e import png_pixels, run, screen_rows  # noqa: E402
+from emu_model import COLOR, EMU_ARGS, FOUR_G, NEEDS, SCREEN, build_area as build_core_area  # noqa: E402
 
 WORK = ROOT / "build/gapless"
-PROBE = Path(os.environ.get("RAINBOW_GAPLESS_PROBE",
-                            FIRMWARE / "research/0049-gapless/probe/target/release/gapless-probe"))
+# Ticket 0049's probe, which builds the albums' disks. It lives in rainbos-4g.
+PROBE = Path(os.environ.get("RAINBOW_GAPLESS_PROBE", (FIRMWARE if FOUR_G else Path(os.environ.get(
+    "RAINBOS_FIRMWARE", ROOT.parent / "rainbos-4g"))) / "research/0049-gapless/probe/target/release/gapless-probe"))
 RATE = 44100
 # Ticket 0049's first album: each length leaves a different short last slot of the WAV decoder's 1,152 frames.
 TRACKS = (44417, 30011, 52000, 40000)
 TOTAL = sum(TRACKS)
 STARTS = [sum(TRACKS[:k]) for k in range(len(TRACKS))]
 WAV_SLOT = 1152
+# Whether the core's WAV fix plays each WAV track's last slot, which stock loses and Gapless needs.
+WAV_FIX = "WAV_FIXES = [" in (CORE / "build.py").read_text()
 # The lossy albums split the same lengths, encoded at high rates so that the codecs reconstruct the signal closely:
 # MP3 at 320 kb/s, AAC at 256 kb/s. Their recordings are compared with the signal frame for frame in windows of 1,024
 # frames, as an RMS difference. The codecs' own error is largest where a track starts: up to about 210 in the first
@@ -63,17 +71,23 @@ WAV_SLOT = 1152
 LOSSY_TOTAL = TOTAL
 LOSSY_WINDOW = 1024
 LOSSY_TOLERANCE = 300
-SCREEN = range(128)
-# Settings' fifth row, where Gapless shows highlighted after Repeat, and the part of it that holds the value.
-ROW = range(96, 112)
-VALUE_COLUMNS = range(96, 160)
+# Settings' fifth row, where Gapless shows highlighted after Repeat, and the part of it that holds the value: 160 by
+# 128 pixels on the 4G mono, 138 by 110 on the mini, whose rows are 18 high, and 220 by 176 on the 4G Color, whose
+# rows are 22 high and whose screenshots hold three bytes a pixel, RGB, so its columns count bytes.
+if COLOR:
+    ROW, VALUE_COLUMNS = range(110, 132), range(3 * 150, 3 * 220)
+else:
+    ROW = range(96, 112) if FOUR_G else range(92, 110)
+    VALUE_COLUMNS = range(96, 160) if FOUR_G else range(80, 138)
 
 BOOT = "wait 12s\npress select\nwait 1s\n"
 # A disk an earlier run saved holds Apple's Preferences with English chosen, so it boots to the main menu: the same
 # time, with no press.
 BOOT_SAVED = "wait 13100ms\n"
-# From the main menu: Settings, then down four rows past About, Main Menu, Shuffle and Repeat to Gapless.
-TO_SETTING = "turn 14\nwait 300ms\npress select\nwait 1s\nturn 20\nwait 500ms\n"
+# From the main menu: Settings, the third row, or the fourth after Photos on the 4G Color, then down four rows past
+# About, Main Menu, Shuffle and Repeat to Gapless.
+SETTINGS = "turn 19\n" if COLOR else "turn 14\n"
+TO_SETTING = SETTINGS + "wait 300ms\npress select\nwait 1s\nturn 20\nwait 500ms\n"
 TOGGLE = "press select\nwait 1s\n"
 TOP = "turn -40\nwait 300ms\n"
 # Back to the main menu, then Music, Songs. The first turn after Menu can lose up to four positions, so each list is
@@ -88,7 +102,7 @@ TO_SONGS_FROM_BOOT = "press select\nwait 1s\nturn 19\nwait 300ms\npress select\n
 RNB = 16
 EQ_RNB = "turn 5\nwait 300ms\n" * RNB + "press select\nwait 1s\npress menu\nwait 1s\n"
 TO_EQ_WITH_GAPLESS = TO_SETTING + TOGGLE + "turn 15\nwait 500ms\npress select\nwait 1s\n" + EQ_RNB
-TO_EQ = "turn 14\nwait 300ms\npress select\nwait 1s\nturn 34\nwait 500ms\npress select\nwait 1s\n" + EQ_RNB
+TO_EQ = SETTINGS + "wait 300ms\npress select\nwait 1s\nturn 34\nwait 500ms\npress select\nwait 1s\n" + EQ_RNB
 
 
 def play(then="wait 8s\n"):
@@ -215,22 +229,14 @@ def order(played):
 
 def build_area():
     """Builds the core and Gapless, and a firmware area with the core."""
-    for p in (STOCK, EMU, INSTALLER, TESTLIB, PROBE):
+    for p in (*NEEDS, PROBE):
         if not p.exists():
             raise unittest.SkipTest(f"{p} is missing; see the docstring")
+    if not WAV_FIX:
+        raise unittest.SkipTest(f"{CORE} has no WAV fix, which Gapless needs: rainbos-mini gets it in ticket 0229")
     WORK.mkdir(parents=True, exist_ok=True)
-    run(sys.executable, CORE / "build.py", "--stock", STOCK, "--out", WORK / "core")
     run(sys.executable, *BUILD_EXT, "--stock", STOCK, "--out", WORK, HERE)
-    stock_area = WORK / "stock-area.bin"
-    stock_area.write_bytes(STOCK.read_bytes().ljust(AREA_BYTES, b"\0"))
-    base = WORK / "base.bin"
-    for p in (base, base.with_name(base.name + ".json")):
-        p.unlink(missing_ok=True)
-    run(INSTALLER, "backup", "--file", stock_area, "--out", base)
-    area = WORK / "area.bin"
-    run(INSTALLER, "build", "--stock", STOCK, "--base", base, "--patch", WORK / "core/rainbos-core.json",
-        "--out", area)
-    return area
+    return build_core_area(WORK)
 
 
 def build_albums():
@@ -286,7 +292,7 @@ def emulate(area, runs):
         out.mkdir()
         procs[name] = subprocess.Popen(
             [str(EMU), "--firmware", str(STOCK if firmware == "stock" else area), "--disk", str(WORK / disk),
-             "--board", "0x50013", "--quiet", "--power", "battery", "--script", str(WORK / f"{name}.txt"),
+             *EMU_ARGS, "--quiet", "--power", "battery", "--script", str(WORK / f"{name}.txt"),
              "--out", str(out), "--save-disk", str(WORK / f"{name}.img")],
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     for name, p in procs.items():

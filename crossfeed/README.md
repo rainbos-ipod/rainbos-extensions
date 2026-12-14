@@ -111,6 +111,21 @@ GPIO C4 low on the PP5002, through `RAINBOS_EXTERNAL_POWER()` in the 3G's `rainb
 
     python3 crossfeed/test_crossfeed_3g.py
 
+## On the mini 2G
+
+The same source builds for the mini 2G's 1.4.1 against rainbos-mini's `sdk/`. It is a stage in the core's audio chain,
+which rainbos-mini's core runs at 1.4.1's DSP output `0x10cb18`, and it names no Apple address of its own beyond the file
+calls, so the port needed no new names.
+
+```sh
+RAINBOS_MODEL=ipod-mini-2g python3 crossfeed/test_crossfeed.py
+```
+
+runs the suite on rainbow-emu's mini 2G (`--model mini2g`), with the firmware area built by rainbos-mini's
+`core/area.py`. Settings shows Crossfeed after Sound Check on the 138 by 110 screen as on the 4G mono, and every check
+passes. The cost part is skipped: ticket 0048's probe runs the 4G mono only. On a mini core without the WAV fix
+(ticket 0229), the comparison with stock expects whole songs of the same length.
+
 ## On the Video
 
 The same source builds for the iPod Video 5G and 5.5G against rainbos-video's `sdk/` (ticket 0243), where the stage

@@ -23,6 +23,11 @@ and records what the I2S output plays:
 Needs what core/test_e2e.py needs, found the same way by core/paths.py. The MP3 and AAC part also needs ffmpeg, lame,
 afconvert and ticket 0048's audio-probe, and is skipped without them. Everything it writes goes under
 build/crossfeed.
+
+RAINBOS_MODEL=ipod-mini-2g runs it on the mini 2G (firmware.py, emu_model.py), with the probe from rainbos-4g's
+research/ to build the MP3 and AAC disks. The cost part counts with the probe's own 4G mono and is skipped there. On a
+mini core without the WAV fix (ticket 0229), off plays stock's songs whole. RAINBOS_MODEL=ipod-4g-color runs it on
+the 4G Color's RetailOS 1.2.1 in the same way.
 """
 
 import math
@@ -37,13 +42,14 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from firmware import BUILD_EXT, CORE, FIRMWARE, ROOT  # noqa: E402
-from paths import EMU, INSTALLER, STOCK, TESTLIB  # noqa: E402
-from test_e2e import AREA_BYTES, png_pixels, run, screen_rows  # noqa: E402
+from paths import EMU, STOCK, TESTLIB  # noqa: E402
+from test_e2e import png_pixels, run, screen_rows  # noqa: E402
+from emu_model import COLOR, EMU_ARGS, FOUR_G, NEEDS, SCREEN, build_area as build_core_area  # noqa: E402
 
 WORK = ROOT / "build/crossfeed"
-# Ticket 0048's probe, which builds a library whose songs are one encoded file.
-PROBE = Path(os.environ.get("RAINBOW_AUDIO_PROBE",
-                            FIRMWARE / "research/0048-audio-path/probe/target/release/audio-probe"))
+# Ticket 0048's probe, which builds a library whose songs are one encoded file. It lives in rainbos-4g.
+PROBE = Path(os.environ.get("RAINBOW_AUDIO_PROBE", (FIRMWARE if FOUR_G else Path(os.environ.get(
+    "RAINBOS_FIRMWARE", ROOT.parent / "rainbos-4g"))) / "research/0048-audio-path/probe/target/release/audio-probe"))
 RATE = 44100
 
 # The design, from README.md: the opposite channel, delayed 13 frames, low-passed by a one-pole filter at 700 Hz,
@@ -55,27 +61,36 @@ CUTOFF_HZ = 700
 DIRECT_DB = -4.06
 # testlib's tone peaks at 16,384.
 TONE_PEAK = 16384
-# The frames Apple's WAV decoder reads a slot, which stock loses at the end of every WAV song.
+# The frames Apple's WAV decoder reads a slot, which stock loses at the end of every WAV song, and whether the core's
+# WAV fix plays them.
 WAV_SLOT_FRAMES = 1152
-# The LCD's rows in rainbow-emu's screenshots.
-SCREEN = range(128)
+WAV_FIX = "WAV_FIXES = [" in (CORE / "build.py").read_text()
 # Settings' last visible row, where Crossfeed shows highlighted after Sound Check, and the part of it that holds the
-# value.
-ROW = range(112, 128)
-VALUE_COLUMNS = range(96, 160)
+# value: 160 by 128 pixels on the 4G mono, 138 by 110 on the mini, whose rows are 18 high, and 220 by 176 on the 4G
+# Color, whose rows are 22 high and whose screenshots hold three bytes a pixel, RGB, so its columns count bytes.
+if COLOR:
+    ROW, VALUE_COLUMNS = range(154, 176), range(3 * 150, 3 * 220)
+else:
+    ROW = range(112, 128) if FOUR_G else range(92, 110)
+    VALUE_COLUMNS = range(96, 160) if FOUR_G else range(80, 138)
 
 BOOT = "wait 12s\npress select\nwait 1s\n"
-# From the main menu: Settings, then down eight rows to Crossfeed, after Sound Check.
-TO_SETTING = "turn 14\nwait 300ms\npress select\nwait 1s\nturn 40\nwait 500ms\n"
+# From the main menu: Settings, then down eight rows to Crossfeed, after Sound Check. On the 4G Color Settings is the
+# main menu's fourth row, after Photos, and Crossfeed is a row further down than a turn of 40 reaches.
+TO_SETTING = ("turn 19\nwait 300ms\npress select\nwait 1s\nturn 45\nwait 500ms\n" if COLOR else
+              "turn 14\nwait 300ms\npress select\nwait 1s\nturn 40\nwait 500ms\n")
 TOGGLE = "press select\nwait 1s\n"
 # Back to the main menu, then Music, Songs, and play the first song, recording from the press. The first turn after
 # Menu can lose up to four positions, so each list is turned to its top first.
 TOP = "turn -40\nwait 300ms\n"
+# How long a recording runs from the press, so that the second song starts in it: on the mini with the core's WAV fix,
+# the first join takes about 520 ms in rainbow-emu, where stock's takes 42 ms.
+RECORD = "wait 1500ms\n" if FOUR_G else "wait 2500ms\n"
 PLAY = ("press menu\nwait 1500ms\n" + TOP + "press select\nwait 1s\n" + TOP + "turn 19\nwait 300ms\n"
-        + "press select\nwait 1s\nrecord song.wav\npress select\nwait 1500ms\nrecord-stop\n")
+        + "press select\nwait 1s\nrecord song.wav\npress select\n" + RECORD + "record-stop\n")
 # Stock and a player with Crossfeed off: Music, Songs, the first song, the first turn after boot losing four positions.
 PLAY_FROM_BOOT = ("press select\nwait 1s\nturn 19\nwait 300ms\npress select\nwait 1s\nrecord song.wav\npress select\n"
-                  "wait 1500ms\nrecord-stop\n")
+                  + RECORD + "record-stop\n")
 
 
 def wav_frames(path):
@@ -147,20 +162,12 @@ def build_area():
     area = WORK / "area.bin"
     if getattr(build_area, "done", False):
         return area
-    for p in (STOCK, EMU, INSTALLER, TESTLIB):
+    for p in NEEDS:
         if not p.exists():
             raise unittest.SkipTest(f"{p} is missing; see core/test_e2e.py")
     WORK.mkdir(parents=True, exist_ok=True)
-    run(sys.executable, CORE / "build.py", "--stock", STOCK, "--out", WORK / "core")
     run(sys.executable, *BUILD_EXT, "--stock", STOCK, "--out", WORK, HERE)
-    stock_area = WORK / "stock-area.bin"
-    stock_area.write_bytes(STOCK.read_bytes().ljust(AREA_BYTES, b"\0"))
-    base = WORK / "base.bin"
-    for p in (base, base.with_name(base.name + ".json")):
-        p.unlink(missing_ok=True)
-    run(INSTALLER, "backup", "--file", stock_area, "--out", base)
-    run(INSTALLER, "build", "--stock", STOCK, "--base", base, "--patch", WORK / "core/rainbos-core.json",
-        "--out", area)
+    build_core_area(WORK)
     build_area.done = True
     return area
 
@@ -177,7 +184,7 @@ def emulate(area, runs):
         out.mkdir()
         firmware = STOCK if name.startswith("stock") else area
         procs[name] = subprocess.Popen(
-            [str(EMU), "--firmware", str(firmware), "--disk", str(WORK / disk), "--board", "0x50013",
+            [str(EMU), "--firmware", str(firmware), "--disk", str(WORK / disk), *EMU_ARGS,
              "--quiet", "--power", "battery", "--script", str(WORK / f"{name}.txt"), "--out", str(out),
              "--save-disk", str(WORK / f"{name}.img")],
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -256,7 +263,7 @@ class CrossfeedInEmulator(unittest.TestCase):
         self.assertGreaterEqual(len(stock), 2)
         self.assertGreaterEqual(len(off), 2)
         self.assertEqual(off[0][:len(stock[0])], stock[0])
-        self.assertEqual(len(off[0]), len(stock[0]) + WAV_SLOT_FRAMES)
+        self.assertEqual(len(off[0]), len(stock[0]) + WAV_SLOT_FRAMES * WAV_FIX)
         n = min(len(off[1]), len(stock[1]))
         self.assertEqual(off[1][:n], stock[1][:n])
         self.assertTrue(all(f[1] == 0 for f in self.song("off")))
@@ -286,9 +293,9 @@ SONG_MS = 20000
 RECORD_S = 5
 # Crossfeed on, then 5 s recorded from 2 s into the first song; the same with Crossfeed left off.
 DECODE_ON = (BOOT + TO_SETTING + TOGGLE + PLAY.replace("record song.wav\n", "").replace(
-    "wait 1500ms\nrecord-stop\n", f"wait 2s\nrecord song.wav\nwait {RECORD_S}s\nrecord-stop\n"))
+    RECORD + "record-stop\n", f"wait 2s\nrecord song.wav\nwait {RECORD_S}s\nrecord-stop\n"))
 DECODE_OFF = (BOOT + PLAY_FROM_BOOT.replace("record song.wav\n", "").replace(
-    "wait 1500ms\nrecord-stop\n", f"wait 2s\nrecord song.wav\nwait {RECORD_S}s\nrecord-stop\n"))
+    RECORD + "record-stop\n", f"wait 2s\nrecord song.wav\nwait {RECORD_S}s\nrecord-stop\n"))
 
 
 class CrossfeedOnMp3AndAac(unittest.TestCase):
@@ -343,6 +350,8 @@ class CrossfeedCost(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        if not FOUR_G:
+            raise unittest.SkipTest("ticket 0048's audio-probe runs the 4G mono only")
         if not PROBE.exists():
             raise unittest.SkipTest("needs ticket 0048's audio-probe (cd research/0048-audio-path/probe && "
                                     "cargo build --release)")

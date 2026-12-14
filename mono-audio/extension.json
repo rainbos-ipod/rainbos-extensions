@@ -1,7 +1,7 @@
 {
   "name": "mono-audio",
   "version": "1.0",
-  "models": ["ipod-4g-mono", "ipod-3g", "ipod-video-5g", "ipod-video-5-5g"],
+  "models": ["ipod-4g-mono", "ipod-mini-2g", "ipod-3g", "ipod-4g-color", "ipod-video-5g", "ipod-video-5-5g"],
   "display_name": "Mono Audio",
   "description": "Plays both channels mixed together in each ear, for hearing in one ear or sharing a pair of earbuds.",
   "where": "Settings › Mono Audio",

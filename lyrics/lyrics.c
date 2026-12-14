@@ -84,8 +84,15 @@ extern u32 apple_ms(void);
 /* The browse object: + 0x28 the playing title, a count of UTF-16 units and the units; + 0x1999 set while a podcast
  * plays. The show notes' provider holds the browse object at + 0x14. */
 #define BROWSE_TITLE 0x28
+#ifdef RAINBOS_MODEL_IPOD_4G_COLOR
+/* 1.2.1's browse object: both found in rainbow-emu with a podcast playing, the provider as the object whose + 0x14 is
+ * the browse object, and the flag as the byte the podcast test's member reads. */
+#define BROWSE_PODCAST 0x19e0
+#define BROWSE_PROVIDER 0x19dc
+#else
 #define BROWSE_PODCAST 0x1999
 #define BROWSE_PROVIDER 0x19b4
+#endif
 #define PROVIDER_BROWSE 0x14
 #define TITLE_UNITS 128
 /* The provider's lines. Each line's view measures its text only when the provider says the string changed, through
@@ -113,6 +120,13 @@ static const struct rainbos_api *rb;
 static char *text;
 static char title[3 * TITLE_UNITS + 1], length[16];
 static u32 text_object, title_object, length_object;
+/* Where a string object holds its UTF-8: + 0 on 3.1.1 (0xc3504), + 4 on 1.2.1 (0xe3018). Each getter's hook hands
+ * Apple a stand-in this far before the word that holds the text. */
+#ifdef RAINBOS_MODEL_IPOD_4G_COLOR
+#define STRING_TEXT 4
+#else
+#define STRING_TEXT 0
+#endif
 static u32 controller, gone_since;
 
 static u32 word(u32 address) { return *(volatile u32 *)address; }
@@ -640,22 +654,37 @@ static int notes_timer(u32 receiver, u32 nargs, u32 *argv, u32 *result)
 void on_notes_title(u32 *r)
 {
     if (showing(word(r[5] + PROVIDER_BROWSE)))
-        r[4] = (u32)&title_object;
+        r[4] = (u32)&title_object - STRING_TEXT;
 }
+
+/* The length getter keeps the provider in r4 on 3.1.1; 1.2.1's loads r4 with a constant on the way to the site when
+ * the episode has no length, which is always so for a song, and keeps the provider's string object, provider + 0x50,
+ * in r5 (0x797e8). */
+#ifdef RAINBOS_MODEL_IPOD_4G_COLOR
+#define LENGTH_PROVIDER(r) ((r)[5] - 0x50)
+#else
+#define LENGTH_PROVIDER(r) ((r)[4])
+#endif
 
 void on_notes_length(u32 *r)
 {
-    if (showing(word(r[4] + PROVIDER_BROWSE)))
-        r[5] = (u32)&length_object;
+    if (showing(word(LENGTH_PROVIDER(r) + PROVIDER_BROWSE)))
+        r[5] = (u32)&length_object - STRING_TEXT;
 }
 
 void on_notes_text(u32 *r)
 {
     if (showing(word(r[4] + PROVIDER_BROWSE)))
-        r[7] = (u32)&text_object;
+        r[7] = (u32)&text_object - STRING_TEXT;
 }
 
-/* The music tick, a few times a second while something plays: frees the text once the show notes have gone. */
+/* The music tick, a few times a second while something plays: frees the text once the show notes have gone. The
+ * browse object is in r4 on 3.1.1 and in r5 on 1.2.1 (site_music_tick). */
+#ifdef RAINBOS_MODEL_IPOD_4G_COLOR
+#define MUSIC_TICK_BROWSE 5
+#else
+#define MUSIC_TICK_BROWSE 4
+#endif
 void on_music_tick(u32 *r)
 {
     u32 level, now;
@@ -671,7 +700,7 @@ void on_music_tick(u32 *r)
         gone_since = now;
     else if (now - gone_since >= FREE_AFTER_MS) {
         forget();
-        lines_changed(r[4]);
+        lines_changed(r[MUSIC_TICK_BROWSE]);
     }
 }
 
