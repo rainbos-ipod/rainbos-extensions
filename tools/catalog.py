@@ -61,9 +61,11 @@ RBX_HOOK = 36
 # half-word is 0 or 0xffff is a size, a base or a mask (0x10000, 0x200000, 0x10ffff); decimal is never an address.
 APPLE_MEMORY = ((0x10000, 0x52F014), (0x10000000, 0x1052F014), (0x40000000, 0x40018000))
 SOURCE_SUFFIXES = (".c", ".h", ".s", ".S")
-# Comments, strings and characters, which the check skips, and hex literals.
-C_TOKEN = re.compile(r"//[^\n]*|/\*.*?\*/|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'"
-                     r"|\b0[xX]([0-9a-fA-F]+)[uUlL]*\b", re.S)
+# Comments and characters, which the check skips; strings, which it reads only inside an asm statement; hex
+# literals; the asm keyword and parentheses, which bound an asm statement.
+C_TOKEN = re.compile(r"//[^\n]*|/\*.*?\*/|(\"(?:\\.|[^\"\\\n])*\")|'(?:\\.|[^'\\\n])*'"
+                     r"|\b0[xX]([0-9a-fA-F]+)[uUlL]*\b|\b(__asm__|__asm|asm)\b|([()])", re.S)
+ASM_HEX = re.compile(r"(?<![\w$.])0[xX]([0-9a-fA-F]+)")
 
 
 def parse_version(text):
@@ -264,20 +266,43 @@ def apple_address(value):
     return value & 0xFFFF not in (0, 0xFFFF) and any(lo <= value < hi for lo, hi in APPLE_MEMORY)
 
 
+def source_addresses(text):
+    """Each Apple address written as a hex number in C or assembly source, with its offset: in the code, and in the
+    strings of an asm statement, `asm`, `__asm` or `__asm__` and its parentheses; never in comments or other strings."""
+    pending, depth = False, 0
+    for m in C_TOKEN.finditer(text):
+        string, digits, asm, paren = m.groups()
+        if asm:
+            pending = True
+        elif paren == "(":
+            if pending or depth:
+                depth += 1
+            pending = False
+        elif paren == ")":
+            depth = max(depth - 1, 0)
+        elif digits:
+            if apple_address(int(digits, 16)):
+                yield m.start(), m.group(0)
+        elif string and depth:
+            for h in ASM_HEX.finditer(string):
+                if apple_address(int(h.group(1), 16)):
+                    yield m.start() + h.start(), h.group(0)
+
+
 def address_problems(root):
     """Every Apple address written as a number in a registered extension's C or assembly, outside comments and
-    strings. Extensions name Apple's addresses in sdk/apple.ld and use the name: a symbol, or APPLE_LD(name)."""
+    strings other than asm statements'. Extensions name Apple's addresses in sdk/apple.ld and use the name: a symbol,
+    or APPLE_LD(name)."""
     root = Path(root)
     problems = []
     for ext_id, path in load_sources(root)[1].items():
         folder = root / path
         for source in sorted(f for f in folder.rglob("*") if f.suffix in SOURCE_SUFFIXES and f.is_file()):
             text = source.read_text(errors="replace")
-            for m in C_TOKEN.finditer(text):
-                if m.group(1) and apple_address(int(m.group(1), 16)):
-                    line = text.count("\n", 0, m.start()) + 1
-                    problems.append(f"{ext_id}: {source.relative_to(root)}:{line}: {m.group(0)} is an Apple address; "
-                                    "name it in sdk/apple.ld and use APPLE_LD(name) or the symbol")
+            for at, literal in source_addresses(text):
+                line = text.count("\n", 0, at) + 1
+                problems.append(f"{ext_id}: {source.relative_to(root)}:{line}: {literal} is an Apple address; "
+                                "name it in sdk/apple.ld and use APPLE_LD(name) or the symbol")
     return problems
 
 

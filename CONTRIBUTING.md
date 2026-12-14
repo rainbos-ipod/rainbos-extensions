@@ -53,8 +53,9 @@ number itself; `core/build_ext.py` defines `APPLE_LD` for every name in `apple.l
 `apple.ld` by a pull request there first, as a hook site does. Comments may cite Apple's addresses.
 
 `python3 tools/catalog.py check` enforces it. It reads each registered extension's `.c`, `.h`, `.s` and `.S` files,
-its probes and harnesses too, skips comments and strings, and refuses a hexadecimal literal that lies in Apple's
-3.1.1 memory: `0x10000` to `0x52f014` (osos's code and statics), `0x10000000` to `0x1052f014` (the same through the
+its probes and harnesses too. It skips comments and strings, but reads the strings of an asm statement (`asm`,
+`__asm` or `__asm__` and its parentheses, top-level blocks included) as code, and refuses a hexadecimal literal that
+lies in Apple's 3.1.1 memory: `0x10000` to `0x52f014` (osos's code and statics), `0x10000000` to `0x1052f014` (the same through the
 uncached window) and `0x40000000` to `0x40018000` (fast RAM). So that constants are not taken for addresses, it
 ignores numbers below `0x10000` (IDs, offsets, keys), numbers whose low 16 bits are `0x0000` or `0xffff` (sizes,
 bases and masks such as `0x10000`, `0x200000`, `0x10ffff`, `0xffffff`), and decimal numbers. Magic words such as

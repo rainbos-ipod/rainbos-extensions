@@ -202,6 +202,23 @@ class Addresses(unittest.TestCase):
                          ["x: x/sub/probe.h:1: 0x29030u", "x: x/x.c:1: 0x1041bab4", "x: x/x.c:2: 0xa2fe0u",
                           "x: x/x.c:3: 0x40000588"])
 
+    def test_asm_strings_are_checked(self):
+        repo = WORK / "addresses-asm"
+        shutil.rmtree(repo, ignore_errors=True)
+        (repo / "catalog").mkdir(parents=True)
+        (repo / "x").mkdir()
+        (repo / "catalog" / "sources.toml").write_text('[extensions.x]\npath = "x"\n')
+        (repo / "x" / "x.c").write_text(
+            "__asm__(\n"
+            "    \"    ldr r0, =0x1041bab4\\n\"\n"               # a data word in a top-level block
+            "    \"    bic r2, r2, #0x8000\\n\"\n"               # a mask
+            "    \"    mov r6, #0x1800\\n\"); /* 0x29030 */\n"
+            "const char *s = \"0xa2fe0\";\n"                     # an ordinary string
+            "void f(void) { __asm__ volatile(\"mov %0, sp @ 0x40000588\" : \"=r\"(sp) : \"i\"(0x200000)); }\n"
+            "void g(void) { asm(\"b 0x0011640c\"); }\n")
+        self.assertEqual([p.split(" is ")[0] for p in catalog.address_problems(repo)],
+                         ["x: x/x.c:2: 0x1041bab4", "x: x/x.c:6: 0x40000588", "x: x/x.c:7: 0x0011640c"])
+
 
 class FetchStock(unittest.TestCase):
     """The workflow's firmware step, with a stand-in file, since the real one must not be copied around."""
