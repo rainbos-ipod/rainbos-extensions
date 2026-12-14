@@ -42,10 +42,12 @@ site's `sp + 4` and the driver is in `r4`. When a balance is set and the value i
 
 At Center, and for a mute, the handler changes nothing, so the codec gets stock's writes.
 
-A new balance reaches what plays now: the extension sets mode 2's cache at driver `+0x74` to `0xffffffff`, so that
-it writes though its input has not changed, and calls Apple's volume setter `0xa4008(audio, level, balance, 1)` with
-the level and balance Apple holds, as Volume Limit does for a lower limit. It does that only when a track is loaded
-(audio `+0x2a8`) and the hook has seen the driver; otherwise Apple's next write, when a song starts, carries it.
+A new balance reaches the codec. Once the hook has seen the driver, every change sets mode 2's cache at driver
+`+0x74` to `0xffffffff`, so that mode 2's next write goes through though its input has not changed. Mode 2 stores
+its gain there before the hook runs, so without that a balance chosen between songs would wait for the wheel: the
+next song starts at the same gain and mode 2 skips the write. While a track is loaded (audio `+0x2a8`) it also calls
+Apple's volume setter `0xa4008(audio, level, balance, 1)` with the level and balance Apple holds, as Volume Limit
+does for a lower limit, so the playing song changes at once; otherwise the next song's first write carries it.
 
 ## With Volume Limit
 

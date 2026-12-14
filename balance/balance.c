@@ -194,15 +194,19 @@ static u32 save(void)
     return wrote;
 }
 
-/* A new balance reaches what plays now: mode 2's cache is spoiled, so that it writes though the gain it gets has
- * not changed, and Apple's volume path runs again with force set, with the level and balance Apple holds. With
- * nothing loaded to play it waits for the next play, as the codec does. */
+/* A new balance reaches the codec. Mode 2's cache is spoiled whenever the driver is known, so that its next write
+ * goes through though the gain it gets has not changed: mode 2 stores the gain there before the hook runs, so a
+ * cache left alone would skip the next song's write, and the new balance with it. While a song plays, Apple's
+ * volume path runs again at once with force set, with the level and balance Apple holds; otherwise the next play
+ * writes the gain. */
 static void reach_codec(void)
 {
     u32 p = prefs(), audio = p ? word(p + PREFS_AUDIO) : 0, d = driver;
-    if (!audio || word(audio) != p || !word(audio + AUDIO_PLAYING) || !d)
+    if (!d)
         return;
     *(volatile u32 *)(d + DRIVER_HP_CACHE) = CACHE_NONE;
+    if (!audio || word(audio) != p || !word(audio + AUDIO_PLAYING))
+        return;
     apple_volume_set(audio, word(audio + AUDIO_LEVEL), word(audio + AUDIO_BALANCE), 1);
 }
 

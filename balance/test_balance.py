@@ -18,6 +18,10 @@ the full 256.
 - again: the steps disk booted again: the Settings row shows Left -6 dB and the song plays with the left ear 6 dB
   down. torn: one good file and one cut short: the good one's balance. damaged: both damaged: Center, and load.txt
   says so.
+- ended: on a disk of 3 s songs, the last song played to its end, then Left -6 dB chosen with nothing playing, and
+  the last song played again: the left ear is 6 dB down from its first write; then, after it ends, Center chosen and
+  the song played once more: both ears get Apple's 0x58 again. Apple's gain is the same on each play, so the new
+  balance reaches the codec only because Balance clears mode 2's cache of the last gain.
 - boost: a +100% track at the top of the wheel with Right -6 dB: the left ear gets Apple's top, 0x7b, and the right
   6 dB below it.
 - limit, when the firmware's sdk/apple.ld has site_codec_write and volume-limit lists the mini 2G: Volume Limit at
@@ -91,6 +95,23 @@ TOP = "turn 200\nwait 1s\n"
 TO_SETTINGS = MENU * 3 + to_row(2) + SELECT
 
 
+# From any screen with nothing playing, back to the main menu and into Settings.
+IDLE_TO_SETTINGS = MENU * 4 + to_row(2) + SELECT
+# From Settings, a balance chosen in Settings > Balance; Menu goes back to Settings and saves.
+def choose(step):
+    return to_row(BALANCE_ROW) + SELECT + to_row(STEPS.index(step)) + "press select\nwait 500ms\n" + MENU
+
+
+# The last of 5 songs of 3 s played to its end, recorded; when the play list ends nothing plays.
+LAST_SONG = 4
+def play_last(name):
+    return (TO_SONGS + to_row(LAST_SONG) + f"record {name}.wav {name}-hp.wav\npress select\nwait 2500ms\n"
+            "record-stop\nwait 3s\n")
+
+
+ENDED = (BOOT + play_last("first") + IDLE_TO_SETTINGS + choose(6) + play_last("left6") + IDLE_TO_SETTINGS
+         + choose(0) + play_last("center") + "codec-log codec.txt\n")
+
 # The first song at the first-boot volume, recorded, then the codec log.
 PLAY = TO_SONGS + "record song.wav song-hp.wav\npress select\nwait 3s\nrecord-stop\ncodec-log codec.txt\n"
 # The same with the wheel at the top.
@@ -134,6 +155,7 @@ def build():
     ext = ("--add", f"{EXT}={WORK / 'balance.rbx'}")
     tone = ("--tracks", 5, "--tone", 1000, "--full-scale", "--seconds", 60)
     disks = {"plain": (), "bal": ext}
+    run(TESTLIB, "--tracks", 5, "--tone", 1000, "--full-scale", "--seconds", 3, *ext, "--out", WORK / "short.img")
     files = {"torn": (balance_file(1, 4), balance_file(2, -9)[:12]),
              "damaged": (balance_file(3, 4)[:16] + b"\0\0\0\0", b"RBL1" + bytes(16)),
              "right6": (balance_file(1, -6),)}
@@ -233,6 +255,7 @@ class BalanceInEmulator(unittest.TestCase):
             "torn": ("torn-disk.img", BOOT + PLAY),
             "damaged": ("damaged-disk.img", BOOT + PLAY),
             "boost": ("boost-right6.img", BOOT + PLAY_TOP),
+            "ended": ("short.img", ENDED),
         }
         if has_volume_limit():
             cls.runs["limit"] = ("limit-disk.img", BOOT + to_row(LIMIT_ROW) + SELECT + to_row(6)
@@ -298,6 +321,14 @@ class BalanceInEmulator(unittest.TestCase):
     def test_two_damaged_files_give_center(self):
         self.assertIn("hold no good copy; Balance at Center", self.loads["damaged"])
         self.assert_ears("damaged", "song-hp.wav", FIRST_BOOT_GAIN, FIRST_BOOT_GAIN)
+
+    def test_a_balance_chosen_between_songs_reaches_the_next(self):
+        self.assert_ears("ended", "first-hp.wav", FIRST_BOOT_GAIN, FIRST_BOOT_GAIN, seconds=1)
+        self.assert_ears("ended", "left6-hp.wav", *split(6, FIRST_BOOT_GAIN), seconds=1)
+        self.assert_ears("ended", "center-hp.wav", FIRST_BOOT_GAIN, FIRST_BOOT_GAIN, seconds=1)
+        writes = self.codec("ended")
+        self.assertTrue(all(v & 0x7F <= FIRST_BOOT_GAIN for _, v in writes), writes)
+        self.assertEqual(ears(writes), (FIRST_BOOT_GAIN, FIRST_BOOT_GAIN))
 
     def test_a_boosted_track_at_the_top(self):
         self.assertEqual(ears(self.codec("boost")), split(-6, TOP_GAIN))
