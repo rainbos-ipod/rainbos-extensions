@@ -12,7 +12,8 @@
  * Up Next lists the entries after the playing one. Holding Select there opens Options with Clear Up Next, ticket
  * 0092, which removes them with Apple's own remove, 0x515e0. */
 
-#if defined(RAINBOS_MODEL_IPOD_4G_MONO) || defined(RAINBOS_MODEL_IPOD_MINI_2G) || defined(RAINBOS_MODEL_IPOD_4G_COLOR)
+#if defined(RAINBOS_MODEL_IPOD_4G_MONO) || defined(RAINBOS_MODEL_IPOD_MINI_2G) || defined(RAINBOS_MODEL_IPOD_4G_COLOR) \
+    || defined(RAINBOS_MODEL_IPOD_3G)
 
 #include "rainbos.h"
 
@@ -49,8 +50,19 @@ extern void apple_clear_key(u32 controller, u32 group, u32 code);
 /* The manager's fields, the audio object's, a list's and an entry's; see apple.ld. */
 #define MANAGER_QUEUE 0x44
 #define MANAGER_OTG 0x48
+#if defined(RAINBOS_MODEL_IPOD_3G)
+/* 2.3's manager is 0x208 bytes smaller from + 0x5c on. It has no browse list function or filter: its add to
+ * On-The-Go, apple_hold_add, reads the browse list's index at + 0x40 and the table of lists at + 0x870 itself, and
+ * passes 0 for the filter. */
+#define MANAGER_DB 0x868
+#define MANAGER_LIST_INDEX 0x40
+#define MANAGER_LISTS 0x870
+#elif defined(RAINBOS_MODEL_IPOD_4G_MONO) || defined(RAINBOS_MODEL_IPOD_MINI_2G) || defined(RAINBOS_MODEL_IPOD_4G_COLOR)
 #define MANAGER_DB 0xa70
 #define MANAGER_FILTER 0xa78
+#else
+#error "up-next: no values for this model; build it with rainbos-tools' build_ext.py, which names the model"
+#endif
 #define PREFS_AUDIO 4
 #define AUDIO_QUEUE 0x2a4
 #define AUDIO_PLAYING 0x2a8
@@ -63,7 +75,16 @@ extern void apple_clear_key(u32 controller, u32 group, u32 code);
  * opens to, by album and track. They differ for an album artist in Album Artists whose albums have other artists. */
 #define ORDER_ARTISTS 7
 #define ORDER_ARTIST_SONGS 6
+#if defined(RAINBOS_MODEL_IPOD_3G)
+/* 2.3 counts a list's songs in a word at + 0x2c of its root. Its count of what apple_add_all adds is inline in
+ * apple_hold_add: the browse list's nodes in order 0x29 that apple_browse_keep keeps. */
+#define ROOT_TRACKS 0x2c
+#define ORDER_COUNT 0x29
+#elif defined(RAINBOS_MODEL_IPOD_4G_MONO) || defined(RAINBOS_MODEL_IPOD_MINI_2G) || defined(RAINBOS_MODEL_IPOD_4G_COLOR)
 #define ROOT_TRACKS 0x2e
+#else
+#error "up-next: no values for this model; build it with rainbos-tools' build_ext.py, which names the model"
+#endif
 #define ENTRY_LIST 0
 #define ENTRY_NEXT 8
 #define ENTRY_PREVIOUS 0xc
@@ -137,26 +158,72 @@ static u32 playing_queue(u32 manager)
     return queue;
 }
 
+#if defined(RAINBOS_MODEL_IPOD_3G)
+extern u32 apple_browse_nth(u32 list, u32 order, u32 filter, u32 i);
+extern int apple_browse_keep(u32 manager, u32 node);
+
+static u32 queue_tracks(u32 queue)
+{
+    return word(word(queue + LIST_ROOT) + ROOT_TRACKS);
+}
+
+/* The browse list the held row is in, as apple_hold_add finds it. */
+static u32 browse_list(u32 manager)
+{
+    u32 i = word(manager + MANAGER_LIST_INDEX);
+    return i == 0xffffffffu ? 0 : word(word(manager + MANAGER_LISTS) + 4 * i);
+}
+
+/* How many songs apple_add_all adds, as apple_hold_add counts them. */
+static u32 count_all(u32 manager, u32 list)
+{
+    u32 db = word(manager + MANAGER_DB), n = word(word(list + LIST_ROOT) + ROOT_TRACKS), songs = 0, node;
+    apple_hold_pools(db);
+    for (u32 i = 0; i < n; i++)
+        if ((node = apple_browse_nth(list, ORDER_COUNT, 0, i)) && apple_browse_keep(manager, node))
+            songs++;
+    apple_release_pools(db);
+    return songs;
+}
+#elif defined(RAINBOS_MODEL_IPOD_4G_MONO) || defined(RAINBOS_MODEL_IPOD_MINI_2G) || defined(RAINBOS_MODEL_IPOD_4G_COLOR)
 static u32 queue_tracks(u32 queue)
 {
     return *(volatile u16 *)(word(queue + LIST_ROOT) + ROOT_TRACKS);
 }
+#else
+#error "up-next: no values for this model; build it with rainbos-tools' build_ext.py, which names the model"
+#endif
 
 /* Puts the held row's songs in the queue. Returns 0 if they all went in. */
 static int add(u32 manager, int row, enum choice how)
 {
+#if defined(RAINBOS_MODEL_IPOD_3G)
+    u32 queue = playing_queue(manager), list = browse_list(manager), songs = 1, before, order, filter = 0;
+    if (!queue || !list)
+        return -1;
+    if (row < 0)
+        songs = count_all(manager, list);
+#elif defined(RAINBOS_MODEL_IPOD_4G_MONO) || defined(RAINBOS_MODEL_IPOD_MINI_2G) || defined(RAINBOS_MODEL_IPOD_4G_COLOR)
     u32 queue = playing_queue(manager), list = apple_browse_list(manager), songs = 1, before, order, filter;
     if (!queue || !list)
         return -1;
     if (row < 0)
         apple_count_all(manager, list, 1, &songs, 0, 0);
+#else
+#error "up-next: no values for this model; build it with rainbos-tools' build_ext.py, which names the model"
+#endif
     before = queue_tracks(queue);
     if (!songs || before + songs > QUEUE_CAP)
         return -1;
     order = apple_play_order(manager);
     if (row < 0 && order == ORDER_ARTISTS)
         order = ORDER_ARTIST_SONGS;
+#if defined(RAINBOS_MODEL_IPOD_4G_MONO) || defined(RAINBOS_MODEL_IPOD_MINI_2G) || defined(RAINBOS_MODEL_IPOD_4G_COLOR)
     filter = *(volatile unsigned char *)(manager + MANAGER_FILTER);
+#elif defined(RAINBOS_MODEL_IPOD_3G)
+#else
+#error "up-next: no values for this model; build it with rainbos-tools' build_ext.py, which names the model"
+#endif
     if (how == PLAY_NEXT) {
         position[0] = word(queue + LIST_ROOT);
         position[1] = word(word(word(manager) + PREFS_AUDIO) + AUDIO_PLAYING);
