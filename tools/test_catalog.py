@@ -489,7 +489,7 @@ MODELS["made-up-ipod"] = Model(
 
 @unittest.skipUnless(STOCK.exists(), f"needs Apple's firmware at {STOCK}")
 class SecondModel(unittest.TestCase):
-    """A repository with hold-menu tagged for the 4G mono and made-up-ipod, and long-names for made-up-ipod only.
+    """A repository with hold-menu tagged for the 4G mono and made-up-ipod, and mono-audio for made-up-ipod only.
     made-up-ipod is a fixture: rainbos-tools with it in models.py, and its firmware repository, an sdk/ whose
     rainbos.h gives API 1.99. Its Apple firmware is the 4G mono's, so the hook sites check."""
 
@@ -524,13 +524,13 @@ class SecondModel(unittest.TestCase):
         (cls.repo / "catalog").mkdir()
         (cls.repo / "catalog" / "sources.toml").write_text(
             f'[catalog]\nrepository = "{REPOSITORY}"\n\n[extensions.hold-menu]\npath = "hold-menu"\n\n'
-            '[extensions.long-names]\npath = "long-names"\n')
-        for name, models in (("hold-menu", ["ipod-4g-mono", "made-up-ipod"]), ("long-names", ["made-up-ipod"])):
+            '[extensions.mono-audio]\npath = "mono-audio"\n')
+        for name, models in (("hold-menu", ["ipod-4g-mono", "made-up-ipod"]), ("mono-audio", ["made-up-ipod"])):
             shutil.copytree(ROOT / name, cls.repo / name, ignore=shutil.ignore_patterns("test_*", "__pycache__"))
             Generate.set_models(cls.repo / name, models)
         git(cls.repo, "add", ".")
         git(cls.repo, "commit", "-q", "-m", "two models")
-        for name in ("hold-menu", "long-names"):
+        for name in ("hold-menu", "mono-audio"):
             version = json.loads((cls.repo / name / "extension.json").read_text())["version"]
             git(cls.repo, "tag", f"{name}/v{version}")
         cls.stocks = {"ipod-4g-mono": STOCK, "made-up-ipod": STOCK}
@@ -550,7 +550,7 @@ class SecondModel(unittest.TestCase):
         assets = self.out / "assets"
         self.assertEqual(sorted(str(p.relative_to(assets)) for p in assets.rglob("*.rbx")),
                          ["hold-menu/hold-menu-made-up-ipod.rbx", "hold-menu/hold-menu.rbx",
-                          "long-names/long-names-made-up-ipod.rbx"])
+                          "mono-audio/mono-audio-made-up-ipod.rbx"])
         four_g, made_up = (assets / "hold-menu" / n for n in ("hold-menu.rbx", "hold-menu-made-up-ipod.rbx"))
         self.assertEqual(struct.unpack_from("<HH", four_g.read_bytes(), 4), catalog.parse_version(
             self.cat["extensions"][0]["min_api"]))
@@ -566,7 +566,7 @@ class SecondModel(unittest.TestCase):
         self.assertEqual(entry["files"]["made-up-ipod"]["url"],
                          f"{REPOSITORY}/releases/download/{entry['tag']}/hold-menu-made-up-ipod.rbx")
         self.assertEqual(entry["files"]["made-up-ipod"]["min_api"], "1.99")
-        self.assertEqual(other["id"], "long-names")
+        self.assertEqual(other["id"], "mono-audio")
         self.assertEqual(list(other["files"]), ["made-up-ipod"])
         self.assertFalse(set(catalog.FILE_FIELDS) & set(other))
 
@@ -575,7 +575,7 @@ class SecondModel(unittest.TestCase):
         self.assertEqual([(r["tag"].split("/")[0], r["asset"]) for r in releases],
                          [("hold-menu", "assets/hold-menu/hold-menu.rbx"),
                           ("hold-menu", "assets/hold-menu/hold-menu-made-up-ipod.rbx"),
-                          ("long-names", "assets/long-names/long-names-made-up-ipod.rbx")])
+                          ("mono-audio", "assets/mono-audio/mono-audio-made-up-ipod.rbx")])
 
     def test_a_model_without_its_firmware_fails(self):
         out = WORK / "out-models-no-stock"
@@ -614,7 +614,7 @@ class SecondModel(unittest.TestCase):
         sent = [c for c in gh.calls() if c[1] in ("create", "upload")]
         self.assertEqual([(c[1], c[2], Path(c[3]).name) for c in sent],
                          [("upload", tag, "hold-menu.rbx"), ("upload", tag, "hold-menu-made-up-ipod.rbx"),
-                          ("create", self.cat["other_extensions"][0]["tag"], "long-names-made-up-ipod.rbx")])
+                          ("create", self.cat["other_extensions"][0]["tag"], "mono-audio-made-up-ipod.rbx")])
         self.assertEqual(json.loads(bare(remote, "show", "catalog:catalog.json")), self.cat)
 
 
