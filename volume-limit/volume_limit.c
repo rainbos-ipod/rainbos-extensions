@@ -29,10 +29,6 @@ extern u32 apple_volume_set(u32 audio, u32 level, u32 balance, u32 force);
 /* GPIO C2 is low on FireWire power and D3 high on USB power; the core writes nothing then, and nor does this. */
 #define GPIOC_INPUT (*(volatile u32 *)0x6000d038)
 #define GPIOD_INPUT (*(volatile u32 *)0x6000d03c)
-/* A model whose pins differ says how to read them in its rainbos.h. */
-#ifndef RAINBOS_EXTERNAL_POWER
-#define RAINBOS_EXTERNAL_POWER() (!(GPIOC_INPUT & 0x04) || (GPIOD_INPUT & 0x08))
-#endif
 
 /* Apple's interface object, set before the extensions load: + 0x18 the preferences object, whose + 0xb48 is the
  * volume ceiling Apple sets at each start, 256 or 216 on EU players, and + 4 the audio object; and + 0x184c the
@@ -154,7 +150,7 @@ static u32 save(void)
     u32 slot = newest == 0 ? 1 : 0, gen = generation + 1;
     u32 f[FILE_WORDS] = {MAGIC, gen, ~gen, percent[limit], ~(u32)percent[limit]};
     int fd, wrote;
-    if (RAINBOS_EXTERNAL_POWER())
+    if (!(GPIOC_INPUT & 0x04) || (GPIOD_INPUT & 0x08))
         return 0;
     fd = apple_open(apple_current_volume(), path[slot], OPEN_WRITE);
     if (fd < 0)
