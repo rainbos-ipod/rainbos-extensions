@@ -12,7 +12,8 @@
  * Up Next lists the entries after the playing one. Holding Select there opens Options with Clear Up Next, ticket
  * 0092, which removes them with Apple's own remove, 0x515e0. */
 
-#if defined(RAINBOS_MODEL_IPOD_4G_MONO) || defined(RAINBOS_MODEL_IPOD_MINI_2G) || defined(RAINBOS_MODEL_IPOD_4G_COLOR)
+#if defined(RAINBOS_MODEL_IPOD_4G_MONO) || defined(RAINBOS_MODEL_IPOD_MINI_2G) || defined(RAINBOS_MODEL_IPOD_4G_COLOR) \
+    || defined(RAINBOS_MODEL_IPOD_3G)
 
 #include "rainbos.h"
 
