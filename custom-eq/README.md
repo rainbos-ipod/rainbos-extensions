@@ -95,6 +95,6 @@ records and appends its 40, as on the 4G mono.
 RAINBOS_MODEL=ipod-mini-2g python3 custom-eq/test_custom_eq.py
 ```
 
-runs the suite on rainbow-emu's mini 2G. It needs the core's pre-cut and `core/test_eq.py`, which rainbos-mini gets in
+runs the suite on rainbow-emu's mini 2G. It needs the core's pre-cut and `core/test_eq.py`, which rainbos-mini has from
 ticket 0229. R & B plays its 1 kHz tone at -1.19 dB there, from the first table's filters 40 to 42, lowered by the
 same 7.4 dB pre-cut.

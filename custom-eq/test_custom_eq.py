@@ -39,12 +39,14 @@ sys.path.insert(0, str(HERE.parent))
 from firmware import BUILD_EXT, ROOT  # noqa: E402
 from paths import EMU, STOCK, TESTLIB  # noqa: E402
 from test_e2e import png_pixels, run, screen_rows  # noqa: E402
-from test_eq import INPUT_RMS_DB, PRESETS, clipped, frames, level_db, songs  # noqa: E402
+from test_eq import PRESETS, clipped, frames, level_db, songs  # noqa: E402
 from emu_model import EMU_ARGS, FOUR_G, NEEDS, SCREEN, build_area  # noqa: E402
 
 WORK = ROOT / "build/custom-eq"
 EXT = "RainbOS/ext/custom-eq.rbx"
 RATE = 44100
+# testlib's tone, a sine at half of full scale, in dB of full scale: the level a band at 0 dB plays.
+INPUT_RMS_DB = 20 * math.log10(0.5 / math.sqrt(2))
 # In Settings with Custom EQ highlighted at the bottom, the EQ row above it and the Custom EQ row, and the columns
 # where Apple draws a row's arrow: rows 18 high on both, the mini's 138 pixels wide.
 EQ_ROW = range(92, 110) if FOUR_G else range(74, 92)
