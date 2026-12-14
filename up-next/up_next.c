@@ -12,6 +12,8 @@
  * Up Next lists the entries after the playing one. Holding Select there opens Options with Clear Up Next, ticket
  * 0092, which removes them with Apple's own remove, 0x515e0. */
 
+#if defined(RAINBOS_MODEL_IPOD_4G_MONO) || defined(RAINBOS_MODEL_IPOD_MINI_2G) || defined(RAINBOS_MODEL_IPOD_4G_COLOR)
+
 #include "rainbos.h"
 
 typedef rainbos_u32 u32;
@@ -415,3 +417,7 @@ void rainbos_init(const struct rainbos_api *api)
         if (api->add_option(RAINBOS_OPTION_UP_NEXT, &choices[i]))
             api->log("up-next: the core's options are full");
 }
+
+#elif !defined(RAINBOS_MODEL_IPOD_VIDEO_5G) && !defined(RAINBOS_MODEL_IPOD_VIDEO_5_5G)
+#error "up-next: no source for this model; build it with rainbos-tools' build_ext.py, which names the model"
+#endif
