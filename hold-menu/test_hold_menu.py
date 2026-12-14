@@ -16,7 +16,7 @@ times at once on 100-track testlib disks:
 - control: Album Artists alone, Menu held deep in Music, then pressed. stock: the same on Apple's firmware.
 
 Needs what core/test_e2e.py needs, found the same way by core/paths.py. Everything it writes goes under
-build/hold-menu.
+build/hold-menu. RAINBOS_MODEL=ipod-mini-2g runs it on the mini 2G (firmware.py), where the unwind is 0xa5060.
 """
 
 import shutil
@@ -27,12 +27,12 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from firmware import BUILD_EXT, CORE, ROOT  # noqa: E402
-from paths import EMU, INSTALLER, STOCK, TESTLIB  # noqa: E402
-from test_e2e import AREA_BYTES, run, screen_rows  # noqa: E402
+from firmware import BUILD_EXT, MODEL, ROOT  # noqa: E402
+from paths import EMU, STOCK, TESTLIB  # noqa: E402
+from test_e2e import run, screen_rows  # noqa: E402
+from emu_model import EMU_ARGS, NEEDS, SCREEN, build_area  # noqa: E402
 
 WORK = ROOT / "build/hold-menu"
-SCREEN = range(128)
 
 
 def turns(rows):
@@ -45,8 +45,9 @@ BACK = "press menu\nwait 1500ms\n"
 # Choose English and spend the wheel's first four positions, which move nothing. The main menu has Music
 # highlighted.
 BOOT = "wait 12s\npress select\nwait 1s\nturn 4\nwait 300ms\n"
-# The unwind to a screen in the history, 0xaad88, which script 1855 calls and a pressed Menu does not.
-UNWIND = "probe-at 0xaad88 heap\n"
+# The unwind to a screen in the history, 0xaad88 on the 4G mono, which script 1855 calls and a pressed Menu does not.
+UNWIND_AT = {"ipod-4g-mono": 0xAAD88, "ipod-mini-2g": 0xA5060}[MODEL]
+UNWIND = f"probe-at {UNWIND_AT:#x} heap\n"
 
 
 def held(depth):
@@ -101,23 +102,13 @@ UNHELD = BOOT + MUSIC + held(1) + BACK + "screenshot after.png\n"
 class HoldMenuInEmulator(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        for p in (STOCK, EMU, INSTALLER, TESTLIB):
+        for p in NEEDS:
             if not p.exists():
                 raise unittest.SkipTest(f"{p} is missing; see core/test_e2e.py")
         WORK.mkdir(parents=True, exist_ok=True)
-        run(sys.executable, CORE / "build.py", "--stock", STOCK, "--out", WORK / "core")
+        area = build_area(WORK)
         for ext in (HERE, HERE.parent / "album-artists"):
             run(sys.executable, *BUILD_EXT, "--stock", STOCK, "--out", WORK, ext)
-
-        stock_area = WORK / "stock-area.bin"
-        stock_area.write_bytes(STOCK.read_bytes().ljust(AREA_BYTES, b"\0"))
-        base = WORK / "base.bin"
-        for p in (base, base.with_name(base.name + ".json")):
-            p.unlink(missing_ok=True)
-        run(INSTALLER, "backup", "--file", stock_area, "--out", base)
-        area = WORK / "area.bin"
-        run(INSTALLER, "build", "--stock", STOCK, "--base", base, "--patch", WORK / "core/rainbos-core.json",
-            "--out", area)
 
         disks = {"ext": ("hold-menu", "album-artists"), "control": ("album-artists",)}
         for disk, names in disks.items():
@@ -132,7 +123,7 @@ class HoldMenuInEmulator(unittest.TestCase):
             out.mkdir()
             firmware = STOCK if name == "stock" else area
             return subprocess.Popen(
-                [str(EMU), "--firmware", str(firmware), "--disk", str(WORK / f"disk-{disk}.img"), "--board", "0x50013",
+                [str(EMU), *EMU_ARGS, "--firmware", str(firmware), "--disk", str(WORK / f"disk-{disk}.img"),
                  "--quiet", "--power", "battery", "--script", str(WORK / f"{name}.txt"), "--out", str(out),
                  "--save-disk", str(WORK / f"{name}.img")],
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -159,7 +150,7 @@ class HoldMenuInEmulator(unittest.TestCase):
 
     def unwound(self, name):
         """Whether the screen history was unwound after the hold."""
-        return "0x000aad88" in self.logs[name].split(" s] hold\n", 1)[1]
+        return f"{UNWIND_AT:#010x}" in self.logs[name].split(" s] hold\n", 1)[1]
 
     def test_all_runs_finish_their_scripts(self):
         for name, log in self.logs.items():

@@ -23,7 +23,8 @@ Then it boots them in rainbow-emu, on battery, all at once, or as a RAINBOW_EMU 
   counter, chapter title and show notes; and with Lyrics, AAC Lyrics, whose album has art, to its lyrics and back.
 
 Needs what core/test_e2e.py needs, found the same way by core/paths.py. Everything it writes goes under
-build/lyrics-test, or $LYRICS_WORK.
+build/lyrics-test, or $LYRICS_WORK. RAINBOS_MODEL=ipod-mini-2g runs it on the mini 2G (firmware.py), which has no
+Album Art: there the all-* and others-* disks hold Chapters and Long Names, without covers.
 """
 
 import os
@@ -35,9 +36,10 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from firmware import BUILD_EXT, CORE, ROOT  # noqa: E402
-from paths import EMU, INSTALLER, STOCK, TESTLIB  # noqa: E402
-from test_e2e import AREA_BYTES, png_pixels, run, samples, screen_rows  # noqa: E402
+from firmware import BUILD_EXT, MODEL, ROOT  # noqa: E402
+from paths import EMU, STOCK, TESTLIB  # noqa: E402
+from test_e2e import png_pixels, run, samples, screen_rows  # noqa: E402
+from emu_model import EMU_ARGS, FOUR_G, NEEDS, SCREEN, build_area  # noqa: E402
 
 WORK = Path(os.environ.get("LYRICS_WORK", ROOT / "build/lyrics-test"))
 
@@ -91,20 +93,16 @@ ART_RUN = (BOOT + OPEN + down(SONGS) + OPEN + DEAD + down(1) + "wait 4s\nscreens
 COMBO_LYRICS_RUN = play(AAC) + "screenshot np.png\n" + steps(4, "s") + "log end\n"
 
 
+# The other Now Playing extensions the all-* runs load with Lyrics: Album Art only where the model has it.
+OTHERS = ("album-art", "chapters", "long-names") if FOUR_G else ("chapters", "long-names")
+
+
 def build(work=WORK):
     """Builds the core, the extensions, the firmware area and the disks under work; returns the area."""
     work.mkdir(parents=True, exist_ok=True)
-    run(sys.executable, CORE / "build.py", "--stock", STOCK, "--out", work / "core")
-    for ext in ("lyrics", "album-art", "chapters", "long-names"):
+    area = build_area(work)
+    for ext in ("lyrics", *OTHERS):
         run(sys.executable, *BUILD_EXT, "--stock", STOCK, "--out", work, HERE.parent / ext)
-    stock_area = work / "stock-area.bin"
-    stock_area.write_bytes(STOCK.read_bytes().ljust(AREA_BYTES, b"\0"))
-    base = work / "base.bin"
-    for p in (base, base.with_name(base.name + ".json")):
-        p.unlink(missing_ok=True)
-    run(INSTALLER, "backup", "--file", stock_area, "--out", base)
-    area = work / "area.bin"
-    run(INSTALLER, "build", "--stock", STOCK, "--base", base, "--patch", work / "core/rainbos-core.json", "--out", area)
 
     def disk(name, exts, extra=()):
         run(TESTLIB, "--tracks", 10, "--audio", "--seconds", 300, "--podcasts", "--lyrics", *extra,
@@ -113,6 +111,11 @@ def build(work=WORK):
 
     disk("lyrics", ("lyrics",))
     disk("removed", ())
+    if not FOUR_G:
+        disk("all", (*OTHERS, "lyrics"), ("--long-names",))
+        disk("others", OTHERS, ("--long-names",))
+        return area
+    from paths import INSTALLER
     volume = work / "art-volume"
     shutil.rmtree(volume, ignore_errors=True)
     img = work / "disk-art.img"
@@ -132,26 +135,30 @@ def start(name, script, disk, firmware, work=WORK):
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir()
     return subprocess.Popen(
-        [str(EMU), "--firmware", str(firmware), "--disk", str(work / f"disk-{disk}.img"), "--board", "0x50013",
+        [str(EMU), *EMU_ARGS, "--firmware", str(firmware), "--disk", str(work / f"disk-{disk}.img"),
          "--quiet", "--power", "battery", "--script", str(work / f"{name}.txt"), "--out", str(out),
          "--save-disk", str(work / f"{name}.img")],
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
 
 # Below the title bar, whose battery icon changes as the emulator charges.
-BODY = range(20, 128)
+BODY = range(20, len(SCREEN))
+# Now Playing's bar on each model: the row of its outline's top, the time bar's and the scrubber's widths there, and
+# the row of the rating's grey dots.
+BAR = {"ipod-4g-mono": (102, 140, 144, 106), "ipod-mini-2g": (84, 118, 122, 88)}[MODEL]
 
 
 def np_step(png):
-    """Which of Now Playing's steps a screenshot shows, from its bar: the time bar's outline is 140 pixels wide on
-    rows 102 and 110, the scrubber's 144, and the rating draws grey dots there instead."""
+    """Which of Now Playing's steps a screenshot shows, from its bar: on the 4G mono the time bar's outline is 140
+    pixels wide on row 102 (and 110), the scrubber's 144, and the rating draws grey dots there instead."""
+    top, time_bar, scrubber, rating = BAR
     pixels = png_pixels(png.read_bytes())
-    edge = sum(p < 128 for p in pixels[102])
-    if edge == 140:
+    edge = sum(p < 128 for p in pixels[top])
+    if edge == time_bar:
         return "time bar"
-    if edge == 144:
+    if edge == scrubber:
         return "scrubber"
-    if RATING_GREY in pixels[106]:
+    if RATING_GREY in pixels[rating]:
         return "rating"
     return "other"
 
@@ -160,24 +167,35 @@ RATING_GREY = 184
 # SHA-256 of screens below the title bar, from runs whose screenshots were checked by eye. Each is the show notes with
 # the song's title, its length, 5:00, an empty release date line, and the lyrics: Short Lyrics' three lines with
 # Café and Señor über; Long Lyrics from Line 001, and at its end, Line 239 to Line 241, cut at "song goes o" by the
-# 8,192-byte cap, with the scroll bar at the bottom; UTF-16 Lyrics' "Sixteen bits ÿé" and "Second  line" (the font
+# 8,192-byte cap, with the scroll bar at the bottom (on the mini 2G, three lines show); UTF-16 Lyrics' "Sixteen bits ÿé" and "Second  line" (the font
 # has no ☺); UTF-16BE Lyrics' "Big end ÿan"; and AAC Lyrics' "From the ilst". Rainbow Test is the list Menu goes
 # back to, with Long Lyrics playing.
 SCREENS = {
-    "short": "8867de3fd1adf5c7323051c7f067600d22923f3c543439f8aec9a1b494682f78",
-    "long": "08b1a142339bb4d702f10e94d428817961ab49fd8799a01289f2d2fe0f3b2c30",
-    "long-end": "265abddb17581685079225e5acbf2e43aaa38d6f7fc1cfd6dc15547ad9214778",
-    "utf16": "e3106f83619cce4ef2c0d3e42fc00ed561a8018218fc571e2905d39786c8173d",
-    "utf16be": "178e189251bf428e63901d7546ac80a6e6ae21ff5bff9c58deca501ca1324451",
-    "aac": "aa31343b980e61a23b5ad77047a7df11f71854b876c6813c6cca8a2f2298c0eb",
-    "rainbow-test": "0e7bb06ff847c289bbc2a59f660f2208e366c4ca616aeb2dcb5d3d78f6145672",
-}
+    "ipod-4g-mono": {
+        "short": "8867de3fd1adf5c7323051c7f067600d22923f3c543439f8aec9a1b494682f78",
+        "long": "08b1a142339bb4d702f10e94d428817961ab49fd8799a01289f2d2fe0f3b2c30",
+        "long-end": "265abddb17581685079225e5acbf2e43aaa38d6f7fc1cfd6dc15547ad9214778",
+        "utf16": "e3106f83619cce4ef2c0d3e42fc00ed561a8018218fc571e2905d39786c8173d",
+        "utf16be": "178e189251bf428e63901d7546ac80a6e6ae21ff5bff9c58deca501ca1324451",
+        "aac": "aa31343b980e61a23b5ad77047a7df11f71854b876c6813c6cca8a2f2298c0eb",
+        "rainbow-test": "0e7bb06ff847c289bbc2a59f660f2208e366c4ca616aeb2dcb5d3d78f6145672",
+    },
+    "ipod-mini-2g": {
+        "short": "69c8980a897fc96a5ab24f67980edf96b48ccf34d20d19b5330da8240c30d7c2",
+        "long": "cc187ca0b0013862c430218642b2c4eac2c6d9b9a823307f197818be8c6fe3f7",
+        "long-end": "8e8e4f6eec569b414f7bdc32743941035305b14fdce0054e2a423c2bb5b27a0b",
+        "utf16": "78856b79a650c07001dff6d078001708879e886fde23f696561eb51456be58f6",
+        "utf16be": "70f44da48192b56c79e80fa85b1011823246716b6b33f104d08ef94765501da9",
+        "aac": "73f3c8f70f1ac0d0504425167993e4860704caa373dd97f7b11d9749a323d24b",
+        "rainbow-test": "c464b784f52116dd93ffb2f9d85d5e6b3836022748e2391aa9c5a6e4d79d11f3",
+    },
+}[MODEL]
 
 
 class LyricsInEmulator(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        for p in (STOCK, EMU, INSTALLER, TESTLIB):
+        for p in NEEDS:
             if not p.exists():
                 raise unittest.SkipTest(f"{p} is missing; see core/test_e2e.py")
         area = build()
@@ -265,7 +283,7 @@ class LyricsInEmulator(unittest.TestCase):
         self.assertEqual([self.step("all-lyrics", f) for f in ("np.png", "s1.png", "s2.png", "s4.png")],
                          ["time bar", "scrubber", "rating", "time bar"])
         self.assertNotIn("refuse", self.loads["all-art"])
-        self.assertEqual(self.loads["all-art"].count("\nload "), 4, self.loads["all-art"])
+        self.assertEqual(self.loads["all-art"].count("\nload "), 1 + len(OTHERS), self.loads["all-art"])
 
 
 if __name__ == "__main__":

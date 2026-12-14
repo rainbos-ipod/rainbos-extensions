@@ -19,7 +19,7 @@ rainbow-emu at once, on battery, and screenshots the list every 70 ms, half a st
   naming a resource the lookup does not answer, which the core must refuse, and once on top of the extension's.
 
 Needs what core/test_e2e.py needs, found the same way by core/paths.py. Everything it writes goes under
-build/long-names-test.
+build/long-names-test. RAINBOS_MODEL=ipod-mini-2g runs it on the mini 2G (firmware.py).
 """
 
 import shutil
@@ -30,16 +30,18 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from firmware import BUILD_EXT, CORE, ROOT  # noqa: E402
-from paths import EMU, INSTALLER, STOCK, TESTLIB  # noqa: E402
-from test_e2e import AREA_BYTES, png_pixels, run  # noqa: E402
+from firmware import BUILD_EXT, ROOT  # noqa: E402
+from paths import EMU, STOCK, TESTLIB  # noqa: E402
+from test_e2e import png_pixels, run  # noqa: E402
+from emu_model import EMU_ARGS, FOUR_G, NEEDS, SCREEN, build_area  # noqa: E402
 
 WORK = ROOT / "build/long-names-test"
 # A list row is 18 pixels high; the first starts under the title bar.
 ROW_TOP, ROW_HEIGHT = 20, 18
-SCREEN_ROWS = 128
-# The text of a row, inside the highlight's left margin and left of the arrow and the scroll bar.
-TEXT_COLUMNS = (10, 140)
+SCREEN_ROWS = len(SCREEN)
+# The text of a row, inside the highlight's left margin and left of the arrow and the scroll bar: the 4G mono's
+# 160-pixel rows or the mini 2G's 138.
+TEXT_COLUMNS = (10, 140) if FOUR_G else (10, 118)
 FRAME_MS = 70
 STEP_PX = 8
 # The pauses: at the start, partway, which Songs' long title reaches at 128 px, and at the end.
@@ -150,11 +152,11 @@ def stages(bands):
 class LongNamesInEmulator(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        for p in (STOCK, EMU, INSTALLER, TESTLIB):
+        for p in NEEDS:
             if not p.exists():
                 raise unittest.SkipTest(f"{p} is missing; see core/test_e2e.py")
         WORK.mkdir(parents=True, exist_ok=True)
-        run(sys.executable, CORE / "build.py", "--stock", STOCK, "--out", WORK / "core")
+        area = build_area(WORK)
         probe = WORK / "resource-probe"
         shutil.rmtree(probe, ignore_errors=True)
         probe.mkdir()
@@ -162,16 +164,6 @@ class LongNamesInEmulator(unittest.TestCase):
         (probe / "extension.json").write_text('{"name": "resource-probe", "sources": ["probe.c"], "hooks": []}')
         for ext in (HERE, HERE.parent / "up-next", probe):
             run(sys.executable, *BUILD_EXT, "--stock", STOCK, "--out", WORK, ext)
-
-        stock_area = WORK / "stock-area.bin"
-        stock_area.write_bytes(STOCK.read_bytes().ljust(AREA_BYTES, b"\0"))
-        base = WORK / "base.bin"
-        for p in (base, base.with_name(base.name + ".json")):
-            p.unlink(missing_ok=True)
-        run(INSTALLER, "backup", "--file", stock_area, "--out", base)
-        area = WORK / "area.bin"
-        run(INSTALLER, "build", "--stock", STOCK, "--base", base, "--patch", WORK / "core/rainbos-core.json",
-            "--out", area)
 
         def add(*names):
             return [a for n in names for a in ("--add", f"RainbOS/ext/{n}.rbx={WORK / n}.rbx")]
@@ -189,8 +181,8 @@ class LongNamesInEmulator(unittest.TestCase):
             (WORK / f"{name}.img").unlink(missing_ok=True)
             out.mkdir()
             return subprocess.Popen(
-                [str(EMU), "--firmware", str(firmware), "--disk", str(WORK / f"disk-{disk}.img"), "--board",
-                 "0x50013", "--quiet", "--power", "battery", "--script", str(WORK / f"{name}.txt"), "--out", str(out),
+                [str(EMU), *EMU_ARGS, "--firmware", str(firmware), "--disk", str(WORK / f"disk-{disk}.img"),
+                 "--quiet", "--power", "battery", "--script", str(WORK / f"{name}.txt"), "--out", str(out),
                  "--save-disk", str(WORK / f"{name}.img")],
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 

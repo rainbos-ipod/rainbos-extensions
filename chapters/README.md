@@ -47,6 +47,9 @@ The extension opens a file only within a hold or a row's draw and closes it befo
 python3 chapters/test_chapters.py
 ```
 
+On the iPod mini 2G, `RAINBOS_MODEL=ipod-mini-2g` runs it against rainbos-mini, without Album Art. The counter past
+127 chapters, Ch 200 of 200, needs the core's audiobook fixes, which come to the mini with ticket 0229.
+
 It needs what `core/test_e2e.py` needs. It takes about two minutes, nine runs of rainbow-emu at once, on a testlib
 disk that [`chapter_disk.py`](chapter_disk.py) gives a podcast playlist: "Chapter track", an AAC book of an hour
 with six named chapters, one of them UTF-16 and one too long for a row; "Database chapters", a 600 s MP3 with a

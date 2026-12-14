@@ -44,7 +44,7 @@ The id is lower-case words joined by hyphens, at most 19 characters. `extension.
 `name`, `version`, `models`, `display_name`, `description`, `where` and `sources` are required; `menu_item`, `hooks`,
 `developer` and `conflicts` are optional. `models` lists the model ids the extension is for; the installer offers it
 only for those players, and the firmware never reads it. The catalog builds the extension once for each model it
-lists, against that model's firmware repository's `sdk/`. `ipod-4g-mono` is the only id so far. rainbos-tools' `release.py` describes each field. A new
+lists, against that model's firmware repository's `sdk/`. The ids so far are `ipod-4g-mono` and `ipod-mini-2g`; a test runs on the mini with `RAINBOS_MODEL=ipod-mini-2g`. rainbos-tools' `release.py` describes each field. A new
 hook site goes in the firmware repository's `sdk/apple.ld` by a pull request there first.
 
 ## Apple addresses

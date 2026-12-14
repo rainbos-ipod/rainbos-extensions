@@ -41,9 +41,11 @@ battery:
   on Kelor Elvelven and opens On-The-Go.
 
 Needs what core/test_e2e.py needs, found the same way by core/paths.py. Everything it writes goes under
-build/up-next-test, or $UP_NEXT_WORK.
+build/up-next-test, or $UP_NEXT_WORK. RAINBOS_MODEL=ipod-mini-2g runs it on the mini 2G (firmware.py); there the
+both and clear-gapless runs wait until Custom EQ and Gapless list the mini, and are skipped until then.
 """
 
+import json
 import os
 import shutil
 import subprocess
@@ -53,9 +55,10 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from firmware import BUILD_EXT, CORE, ROOT  # noqa: E402
-from paths import EMU, INSTALLER, STOCK, TESTLIB  # noqa: E402
-from test_e2e import AREA_BYTES, png_pixels, run, screen_rows  # noqa: E402
+from firmware import BUILD_EXT, MODEL, ROOT  # noqa: E402
+from paths import EMU, STOCK, TESTLIB  # noqa: E402
+from test_e2e import png_pixels, run, screen_rows  # noqa: E402
+from emu_model import EMU_ARGS, NEEDS, SCREEN, build_area  # noqa: E402
 
 WORK = Path(os.environ.get("UP_NEXT_WORK", ROOT / "build/up-next-test"))
 # rainbow-emu plays only what Apple's read-ahead cache holds, about 24.9 MB read when a song starts, and never
@@ -66,20 +69,26 @@ SECONDS = 70
 LONG_TRACKS = 600
 # Enough songs for an album artist, Various Artists, that is no song's artist.
 ALBUM_ARTIST_TRACKS = 100
-SCREEN = range(128)
-# Below the title bar, whose battery icon moves while it charges.
-BODY = range(20, 128)
-# The title bar left of the battery icon.
-TITLE_COLUMNS = 128
-# Now Playing's title, artist and album lines.
-NOW_PLAYING_TRACK = range(39, 87)
-# Now Playing's "1 of 20".
-NOW_PLAYING_POSITION = range(23, 33)
-# Where the audio object stores a new playing entry at + 0x2a8, once each time another song starts. 0xa9424 and
-# 0xa96b8 clear it just before.
-PLAYING_STORE = 0xA9210
-# Where it clears the playing entry, before each new one and when playback stops.
-PLAYING_CLEAR = 0xA9424
+# Each model's screen: below the title bar, whose battery icon moves while it charges; the title bar left of the
+# battery icon; Now Playing's title, artist and album lines (the mini's has no album line) and its "1 of 20"; and a
+# list's rows, from the top of the first, their height, how many show, and the columns left of arrows and scroll
+# bar. Then where the audio object stores a new playing entry at + 0x2a8, once each time another song starts
+# (0xa9424 and 0xa96b8 clear it just before on the 4G mono), and where it clears the playing entry, before each new
+# one and when playback stops.
+MODELS = {
+    "ipod-4g-mono": dict(body=range(20, 128), title_columns=128, track=range(39, 87), position=range(23, 33),
+                         rows=(20, 18, 6, range(0, 120)), store=0xA9210, clear=0xA9424),
+    "ipod-mini-2g": dict(body=range(20, 110), title_columns=105, track=range(39, 75), position=range(23, 33),
+                         rows=(20, 18, 5, range(0, 115)), store=0xA34E8, clear=0xA36FC),
+}
+SHAPE = MODELS[MODEL]
+BODY = SHAPE["body"]
+TITLE_COLUMNS = SHAPE["title_columns"]
+NOW_PLAYING_TRACK = SHAPE["track"]
+NOW_PLAYING_POSITION = SHAPE["position"]
+ROW_TOP, ROW_HEIGHT, ROWS, ROW_COLUMNS = SHAPE["rows"]
+PLAYING_STORE = SHAPE["store"]
+PLAYING_CLEAR = SHAPE["clear"]
 
 # Choose English and spend the wheel's first four positions, which move nothing; from then on every five positions
 # move a list one row. The main menu has Music highlighted.
@@ -230,55 +239,88 @@ WITHOUT = (BOOT + PLAY_ELWYN + down(KELOR) + "screenshot before.png\n" + HOLD + 
 # 0 dB, and with 60 Hz at +3 dB; Up Next after Play Next on Kelor Elvelven with Custom EQ loaded; On-The-Go empty,
 # with Apple's hint; Options from a hold in Up Next, with Clear Up Next; the question, Cancel highlighted over Clear;
 # a list with no rows; and On-The-Go on Apple's firmware after a hold on Kelor Elvelven.
-OPTIONS_SCREEN = "06eba5591f0c43c845930ceb9d31207185697218b38c591ae114d8626fb5b46d"
-UP_NEXT_SCREEN = "0fed14a476fcca420bf8f06b89f5923bbd050e5cc9aaedf101d5809e986fe770"
-UP_NEXT_END_SCREEN = "1ead2ee35073d5899aae6af2e8f92a2b71ebb786f08477361a35b0f170c3fc6b"
-ALBUM_UP_NEXT_SCREEN = "b535fb4541306975fae551964792e4d8800097b295f7832c9800043f0e25266c"
-OTG_SCREEN = "f58494dec4bf42424468e557fc8b98947de51f4953cd7eced5333ee6f0c2045e"
-EQ_SCREEN = "848abf5db678c631a4ab9641f7e9aa8bcdcd1b052f8655cea368d118f464736b"
-EQ_SET_SCREEN = "a95565ed8dba10c74a09e3d7c709a103fe3a2b92dd72151bfd634e93785275d9"
-BOTH_UP_NEXT_SCREEN = "8c4cd9f021e914cc9bfbd69ad0e7e98227da4a164360ac88054be435e039f393"
-EMPTY_OTG_SCREEN = "37dc856d53b8a31ecaa552cde2e18af0fcccb40d14f2c1c2c341d234cf1d9030"
-EDIT_OPTIONS_SCREEN = "0eca49503058cb7cb9963d4a1f9577242658bac1fe1d47563101e0f95d88f87c"
-QUESTION_SCREEN = "250938bb81d0b9f755cc1380ca159def3e9ee85b14ca99d2d84f881d4805a53c"
-EMPTY_LIST_SCREEN = "1a444bc64681053901afee9284b0a9f0958a9a81109ce11dbcfc107819fb6967"
-STOCK_OTG_SCREEN = "115b309ce2388c3334219e10993cbd72463f0b9433b7c1bc2435e77765b80cdb"
+HASHES = {
+    "ipod-4g-mono": {
+        "OPTIONS_SCREEN": "06eba5591f0c43c845930ceb9d31207185697218b38c591ae114d8626fb5b46d",
+        "UP_NEXT_SCREEN": "0fed14a476fcca420bf8f06b89f5923bbd050e5cc9aaedf101d5809e986fe770",
+        "UP_NEXT_END_SCREEN": "1ead2ee35073d5899aae6af2e8f92a2b71ebb786f08477361a35b0f170c3fc6b",
+        "ALBUM_UP_NEXT_SCREEN": "b535fb4541306975fae551964792e4d8800097b295f7832c9800043f0e25266c",
+        "OTG_SCREEN": "f58494dec4bf42424468e557fc8b98947de51f4953cd7eced5333ee6f0c2045e",
+        "EQ_SCREEN": "848abf5db678c631a4ab9641f7e9aa8bcdcd1b052f8655cea368d118f464736b",
+        "EQ_SET_SCREEN": "a95565ed8dba10c74a09e3d7c709a103fe3a2b92dd72151bfd634e93785275d9",
+        "BOTH_UP_NEXT_SCREEN": "8c4cd9f021e914cc9bfbd69ad0e7e98227da4a164360ac88054be435e039f393",
+        "EMPTY_OTG_SCREEN": "37dc856d53b8a31ecaa552cde2e18af0fcccb40d14f2c1c2c341d234cf1d9030",
+        "EDIT_OPTIONS_SCREEN": "0eca49503058cb7cb9963d4a1f9577242658bac1fe1d47563101e0f95d88f87c",
+        "QUESTION_SCREEN": "250938bb81d0b9f755cc1380ca159def3e9ee85b14ca99d2d84f881d4805a53c",
+        "EMPTY_LIST_SCREEN": "1a444bc64681053901afee9284b0a9f0958a9a81109ce11dbcfc107819fb6967",
+        "STOCK_OTG_SCREEN": "115b309ce2388c3334219e10993cbd72463f0b9433b7c1bc2435e77765b80cdb",
+    },
+    "ipod-mini-2g": {
+        "OPTIONS_SCREEN": "5b6b00714b726dba3574a6b9eb55c681d04f1753084393730ed6502d62a1186c",
+        "UP_NEXT_SCREEN": "3a74521aae0ee92d345afa00baef61140e9aa1c01ac216d9f3f527bba4a26ab5",
+        "UP_NEXT_END_SCREEN": "0d316944c06102593bda3587fbc351fdc1f39e203aa420b3bcceed989b66a95b",
+        "ALBUM_UP_NEXT_SCREEN": "fbbe7d5b775c4675a52d82f6b7a3f708483cc1ccd8292ef30821a45747200396",
+        "OTG_SCREEN": "e26af21c114522aa4c2717c208116d9523135b7548d08a2ae6b321bbc2810939",
+        # Recorded once Custom EQ lists the mini 2G (ticket 0230); until then its run is skipped.
+        "EQ_SCREEN": "",
+        "EQ_SET_SCREEN": "",
+        "BOTH_UP_NEXT_SCREEN": "",
+        "EMPTY_OTG_SCREEN": "cc7e506985c86a5fba4f5140018d4e0b2102f061787bf7dab1956bb953594e16",
+        "EDIT_OPTIONS_SCREEN": "5fbf929d32fe9ecd6e3f2b3dc3f61a166e79fff59647bb4890aaa1836b806177",
+        "QUESTION_SCREEN": "b3a6949bcea83e3f27615cc3cffb19bcd6cf4bec5dd772257fe18f3b5c4e94d1",
+        "EMPTY_LIST_SCREEN": "4d09d4e61b0d67f52aef3132ab1cc91a84ff3d3c9fe9ce0752ad18c9f6028cf6",
+        "STOCK_OTG_SCREEN": "03ebb0bf827efe4b3c72e73ded266f3c71ffe8ffee44502d1f94403a72695513",
+    },
+}[MODEL]
+OPTIONS_SCREEN = HASHES["OPTIONS_SCREEN"]
+UP_NEXT_SCREEN = HASHES["UP_NEXT_SCREEN"]
+UP_NEXT_END_SCREEN = HASHES["UP_NEXT_END_SCREEN"]
+ALBUM_UP_NEXT_SCREEN = HASHES["ALBUM_UP_NEXT_SCREEN"]
+OTG_SCREEN = HASHES["OTG_SCREEN"]
+EQ_SCREEN = HASHES["EQ_SCREEN"]
+EQ_SET_SCREEN = HASHES["EQ_SET_SCREEN"]
+BOTH_UP_NEXT_SCREEN = HASHES["BOTH_UP_NEXT_SCREEN"]
+EMPTY_OTG_SCREEN = HASHES["EMPTY_OTG_SCREEN"]
+EDIT_OPTIONS_SCREEN = HASHES["EDIT_OPTIONS_SCREEN"]
+QUESTION_SCREEN = HASHES["QUESTION_SCREEN"]
+EMPTY_LIST_SCREEN = HASHES["EMPTY_LIST_SCREEN"]
+STOCK_OTG_SCREEN = HASHES["STOCK_OTG_SCREEN"]
 
 
-def list_row(png, n, columns=range(0, 120)):
-    """The pixels of row n of a list screen, six rows of 18 pixels under the title bar, left of arrows and scroll
-    bar."""
+# The other extensions two runs use, each with whether it lists this model.
+OTHERS = {n: MODEL in json.loads((HERE.parent / n / "extension.json").read_text())["models"]
+          for n in ("custom-eq", "gapless")}
+
+
+def list_row(png, n, columns=ROW_COLUMNS):
+    """The pixels of row n of a list screen, ROWS rows of ROW_HEIGHT pixels under the title bar, left of arrows and
+    scroll bar."""
     pixels = png_pixels(png)
-    return b"".join(bytes(pixels[y][x] for x in columns) for y in range(20 + 18 * n, 38 + 18 * n))
+    top = ROW_TOP + ROW_HEIGHT * n
+    return b"".join(bytes(pixels[y][x] for x in columns) for y in range(top, top + ROW_HEIGHT))
 
 
 class UpNextInEmulator(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        for p in (STOCK, EMU, INSTALLER, TESTLIB):
+        for p in NEEDS:
             if not p.exists():
                 raise unittest.SkipTest(f"{p} is missing; see core/test_e2e.py")
         WORK.mkdir(parents=True, exist_ok=True)
-        run(sys.executable, CORE / "build.py", "--stock", STOCK, "--out", WORK / "core")
-        for ext in (HERE, HERE.parent / "custom-eq", HERE.parent / "gapless", HERE.parent / "album-artists"):
+        area = build_area(WORK)
+        for ext in (HERE, HERE.parent / "album-artists", *(HERE.parent / n for n in OTHERS if OTHERS[n])):
             run(sys.executable, *BUILD_EXT, "--stock", STOCK, "--out", WORK, ext)
-        stock_area = WORK / "stock-area.bin"
-        stock_area.write_bytes(STOCK.read_bytes().ljust(AREA_BYTES, b"\0"))
-        base = WORK / "base.bin"
-        for p in (base, base.with_name(base.name + ".json")):
-            p.unlink(missing_ok=True)
-        run(INSTALLER, "backup", "--file", stock_area, "--out", base)
-        area = WORK / "area.bin"
-        run(INSTALLER, "build", "--stock", STOCK, "--base", base, "--patch", WORK / "core/rainbos-core.json",
-            "--out", area)
-        disks = {"up-next": ("up-next",), "both": ("up-next", "custom-eq"), "none": ()}
+        disks = {"up-next": ("up-next",), "none": ()}
+        if OTHERS["custom-eq"]:
+            disks["both"] = ("up-next", "custom-eq")
         for disk, names in disks.items():
             run(TESTLIB, "--tracks", TRACKS, "--audio", "--seconds", SECONDS,
                 *(a for n in names for a in ("--add", f"RainbOS/ext/{n}.rbx={WORK / n}.rbx")),
                 "--out", WORK / f"disk-{disk}.img")
-        run(TESTLIB, "--tracks", TRACKS, "--audio", "--seconds", SECONDS,
-            *(a for n in ("up-next", "gapless") for a in ("--add", f"RainbOS/ext/{n}.rbx={WORK / n}.rbx")),
-            "--out", WORK / "disk-gapless.img")
+        if OTHERS["gapless"]:
+            run(TESTLIB, "--tracks", TRACKS, "--audio", "--seconds", SECONDS,
+                *(a for n in ("up-next", "gapless") for a in ("--add", f"RainbOS/ext/{n}.rbx={WORK / n}.rbx")),
+                "--out", WORK / "disk-gapless.img")
         run(TESTLIB, "--tracks", ALBUM_ARTIST_TRACKS, "--audio",
             *(a for n in ("up-next", "album-artists") for a in ("--add", f"RainbOS/ext/{n}.rbx={WORK / n}.rbx")),
             "--out", WORK / "disk-album-artists.img")
@@ -291,8 +333,8 @@ class UpNextInEmulator(unittest.TestCase):
             shutil.rmtree(out, ignore_errors=True)
             out.mkdir()
             return subprocess.Popen(
-                [str(EMU), "--firmware", str(firmware), "--disk", str(WORK / f"disk-{disk}.img"), "--board",
-                 "0x50013", "--quiet", "--power", "battery", "--script", str(WORK / f"{name}.txt"), "--out", str(out)],
+                [str(EMU), *EMU_ARGS, "--firmware", str(firmware), "--disk", str(WORK / f"disk-{disk}.img"),
+                 "--quiet", "--power", "battery", "--script", str(WORK / f"{name}.txt"), "--out", str(out)],
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
         runs = {"queue": (QUEUE, "up-next", area), "song-end": (SONG_END, "up-next", area),
@@ -309,6 +351,8 @@ class UpNextInEmulator(unittest.TestCase):
                 "list-end-next": (LAST_SONG + NEXT_AT_END, "up-next", area),
                 "clear-gapless": (CLEAR_GAPLESS, "gapless", area), "clear-add": (CLEAR_ADD, "up-next", area),
                 "clear-otg": (CLEAR_OTG, "up-next", area), "clear-playlist": (CLEAR_PLAYLIST, "up-next", area)}
+        needs = {"both": "custom-eq", "gapless": "gapless"}
+        runs = {name: args for name, args in runs.items() if OTHERS.get(needs.get(args[1]), True)}
         procs = {name: start(name, *args) for name, args in runs.items()}
         cls.logs = {}
         for name, p in procs.items():
@@ -367,13 +411,13 @@ class UpNextInEmulator(unittest.TestCase):
     def test_up_next_lists_every_song_to_come_past_500(self):
         # Songs' last rows are the queue's last songs, in play order.
         songs, up_next = self.shot("long", "songs-end.png"), self.shot("long", "up-next-end.png")
-        for n in range(6):
+        for n in range(ROWS):
             with self.subTest(row=n):
                 self.assertEqual(list_row(up_next, n), list_row(songs, n))
 
     def test_play_next_on_an_album_puts_its_songs_next_in_order(self):
         album, up_next = self.shot("album", "album.png"), self.shot("album", "up-next.png")
-        for n in range(6):
+        for n in range(ROWS):
             with self.subTest(row=n):
                 self.assertEqual(list_row(up_next, n), list_row(album, n))
         self.assertEqual(self.screen("album", "up-next.png"), ALBUM_UP_NEXT_SCREEN)
@@ -409,6 +453,8 @@ class UpNextInEmulator(unittest.TestCase):
         self.assertEqual(self.screen("clear-next", "end.png"), self.screen("list-end-next", "end.png"))
 
     def test_with_gapless_the_song_that_was_next_does_not_play_after_clear(self):
+        if not OTHERS["gapless"]:
+            self.skipTest(f"Gapless does not list {MODEL}")
         # Elwyn ends a second after the press on Clear.
         self.assert_stopped("clear-gapless", "clearing")
         # Up Next, still showing, has no rows.
@@ -439,18 +485,18 @@ class UpNextInEmulator(unittest.TestCase):
 
     def test_play_next_on_an_artist_puts_its_songs_next_in_order(self):
         songs, up_next = self.shot("artist-next", "artist-songs.png"), self.shot("artist-next", "up-next.png")
-        for n in range(6):
+        for n in range(ROWS):
             with self.subTest(row=n):
                 self.assertEqual(list_row(up_next, n), list_row(songs, n))
         # The queue's own songs come after them, ending as Songs ends.
         songs, up_next = self.shot("artist-next", "songs-end.png"), self.shot("artist-next", "up-next-end.png")
-        for n in range(6):
+        for n in range(ROWS):
             with self.subTest(end_row=n):
                 self.assertEqual(list_row(up_next, n), list_row(songs, n))
 
     def test_play_last_on_an_artist_puts_its_songs_last_in_order(self):
         songs, up_next = self.shot("artist-last", "artist-songs-end.png"), self.shot("artist-last", "up-next-end.png")
-        for n in range(6):
+        for n in range(ROWS):
             with self.subTest(row=n):
                 self.assertEqual(list_row(up_next, n), list_row(songs, n))
 
@@ -465,7 +511,7 @@ class UpNextInEmulator(unittest.TestCase):
         songs, up_next = self.shot("album-artist", "songs.png"), self.shot("album-artist", "up-next.png")
         # Various Artists' albums have other artists, so the songs go in by album, as the list shows them, not by
         # artist as Apple's add to On-The-Go puts them.
-        for n in range(6):
+        for n in range(ROWS):
             with self.subTest(row=n):
                 self.assertEqual(list_row(up_next, n), list_row(songs, n))
         self.assertEqual(self.titled("album-artist", "closed.png"), self.titled("album-artist", "album-artists.png"))
@@ -475,6 +521,8 @@ class UpNextInEmulator(unittest.TestCase):
         self.assertEqual(self.screen("artist", "otg.png"), self.screen("artist-stock", "otg.png"))
 
     def test_custom_eq_and_up_next_lists_work_together(self):
+        if not OTHERS["custom-eq"]:
+            self.skipTest(f"Custom EQ does not list {MODEL}")
         self.assertEqual(self.screen("both", "eq.png"), EQ_SCREEN)
         self.assertEqual(self.screen("both", "eq-set.png"), EQ_SET_SCREEN)
         self.assertEqual(self.screen("both", "options.png"), OPTIONS_SCREEN)

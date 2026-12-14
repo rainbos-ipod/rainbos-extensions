@@ -69,6 +69,10 @@ With the extension removed, holding Select adds to On-The-Go as on stock and Mus
 python3 up-next/test_up_next.py
 ```
 
+On the iPod mini 2G, `RAINBOS_MODEL=ipod-mini-2g` runs it against rainbos-mini, with 1.4.1's script IDs from its
+`sdk/apple.ld`; the runs with Custom EQ and Gapless wait until those extensions list the mini, and are skipped until
+then.
+
 It needs what `core/test_e2e.py` needs, and rainbos-tools' testlib with `--seconds`. It takes about five minutes,
 24 runs of rainbow-emu at once: 22 on 20 silent songs of 70 s, one on 600 songs of 1 s and one on 100 songs of
 1 s with Album Artists. It checks:

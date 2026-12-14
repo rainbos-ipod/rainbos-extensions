@@ -82,6 +82,10 @@ Long Names the marquee's.
 python3 lyrics/test_lyrics.py
 ```
 
+On the iPod mini 2G, `RAINBOS_MODEL=ipod-mini-2g` runs it against rainbos-mini, with 1.4.1's script words and IDs from
+its `sdk/apple.ld`. The mini's show notes screen shows the title, the length and about two lines of lyrics at a time;
+the mini has no Album Art, so the combined runs load Chapters and Long Names only.
+
 It needs what `core/test_e2e.py` needs and takes about three minutes; it runs rainbow-emu as `RAINBOW_EMU` names it,
 all its runs at once unless that is a wrapper that queues them. Its disks are testlib's `--podcasts --lyrics`
 libraries of 300-second songs, whose Rainbow Test playlist starts with six songs: Short Lyrics, Long Lyrics, UTF-16

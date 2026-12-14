@@ -26,7 +26,9 @@ Playing's counter (ticket 0141) is checked in the screenshots: the chapter after
 crossing, and Apple's counter for the episode without chapters and the song.
 
 Needs what core/test_e2e.py needs, found the same way by core/paths.py. Everything it writes goes under
-build/chapters-test, or $CHAPTERS_WORK.
+build/chapters-test, or $CHAPTERS_WORK. RAINBOS_MODEL=ipod-mini-2g runs it on the mini 2G (firmware.py), which has
+no Album Art: there the art run plays on the disk without it. Where the firmware repository's core has no
+test_audiobooks.py to read Now Playing's time with, the seek probe alone checks where a chapter plays from.
 """
 
 import os
@@ -38,15 +40,18 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from firmware import BUILD_EXT, CORE, ROOT  # noqa: E402
+from firmware import BUILD_EXT, MODEL, ROOT  # noqa: E402
 sys.path.insert(0, str(HERE))
-from paths import DISK_FORMAT, EMU, INSTALLER, STOCK, TESTLIB  # noqa: E402
-from test_e2e import AREA_BYTES, run, screen_rows  # noqa: E402
-from test_audiobooks import now_playing_times  # noqa: E402
+from paths import DISK_FORMAT, EMU, STOCK, TESTLIB  # noqa: E402
+from test_e2e import run, screen_rows  # noqa: E402
+from emu_model import EMU_ARGS, FOUR_G, NEEDS, SCREEN, build_area  # noqa: E402
+try:
+    from test_audiobooks import now_playing_times  # noqa: E402
+except ImportError:
+    now_playing_times = None
 import chapter_disk  # noqa: E402
 
 WORK = Path(os.environ.get("CHAPTERS_WORK", ROOT / "build/chapters-test"))
-SCREEN_ROWS = 6
 
 BOOT = "wait 10s\npress select\nwait 1s\nturn 4\nwait 300ms\n"
 OPEN = "press select\nwait 2s\n"
@@ -72,9 +77,13 @@ UP_NEXT_ROWS = 3
 # The audio object, which Apple makes at boot before the core loads extensions, so at one address on every disk
 # of a format here; its + 0x2778 is the playing position in ms, which the seek 0xa9c14 stores at 0xa9cbc, so the probe
 # after it logs each seek's target. Next and Previous to a chapter seek through the same call. On HFS+ Apple's file
-# system takes 108,948 more bytes of heap first; that address is r4 at 0xa9cc0, read over GDB.
-AUDIO = {"fat32": 0x11F377D4, "hfs": 0x11F1CE40}[DISK_FORMAT]
-SEEKS = f"probe-define position {AUDIO + 0x2778:#x} w32\nprobe-at 0xa9cc0 position\n"
+# system takes 108,948 more bytes of heap first; that address is r4 at 0xa9cc0, read over GDB. On the mini 2G the seek
+# is 0xa3eec, its store 0xa3f94, and the object, read through apple_preferences + 4 while a song plays, is at
+# 0x11f37d90; the mini's suites run on FAT32 only.
+AUDIO = {("ipod-4g-mono", "fat32"): 0x11F377D4, ("ipod-4g-mono", "hfs"): 0x11F1CE40,
+         ("ipod-mini-2g", "fat32"): 0x11F37D90}[MODEL, DISK_FORMAT]
+AFTER_SEEK = {"ipod-4g-mono": 0xA9CC0, "ipod-mini-2g": 0xA3F98}[MODEL]
+SEEKS = f"probe-define position {AUDIO + 0x2778:#x} w32\nprobe-at {AFTER_SEEK:#x} position\n"
 
 # Choosing a chapter opens Now Playing; Menu there goes back to the episodes.
 TRACK_RUN = (SEEKS + BOOT + RAINBOW_CAST + HOLD + "screenshot options.png\n" + OPEN + "screenshot chapters.png\n"
@@ -109,17 +118,9 @@ ART_RUN = (BOOT + RAINBOW_CAST + down(DATABASE) + OPEN + "wait 3s\nscreenshot np
 def build(work=WORK):
     """Builds the core, the extensions, the firmware area and the disks under work; returns the area."""
     work.mkdir(parents=True, exist_ok=True)
-    run(sys.executable, CORE / "build.py", "--stock", STOCK, "--out", work / "core")
-    for ext in (HERE, HERE.parent / "up-next", HERE.parent / "album-art"):
+    area = build_area(work)
+    for ext in (HERE, HERE.parent / "up-next", *((HERE.parent / "album-art",) if FOUR_G else ())):
         run(sys.executable, *BUILD_EXT, "--stock", STOCK, "--out", work, ext)
-    stock_area = work / "stock-area.bin"
-    stock_area.write_bytes(STOCK.read_bytes().ljust(AREA_BYTES, b"\0"))
-    base = work / "base.bin"
-    for p in (base, base.with_name(base.name + ".json")):
-        p.unlink(missing_ok=True)
-    run(INSTALLER, "backup", "--file", stock_area, "--out", base)
-    area = work / "area.bin"
-    run(INSTALLER, "build", "--stock", STOCK, "--base", base, "--patch", work / "core/rainbos-core.json", "--out", area)
     book = work / "book.m4b"
     run(TESTLIB, "m4b", "--hours", 1, "--rate", 22050, "--channels", 1, "--out", book)
     named, many = work / "named.m4b", work / "many.m4b"
@@ -137,6 +138,9 @@ def build(work=WORK):
 
     disk("chapters", ("chapters", "up-next"))
     disk("removed", ("up-next",))
+    if not FOUR_G:
+        return area
+    from paths import INSTALLER
     # With covers, so that the episodes' album has art, and Album Art's covers.bin, which the installer writes from
     # the songs before chapter_disk.py makes them episodes; the album stays the same, so its art does.
     art = ("chapters", "up-next", "album-art")
@@ -156,59 +160,98 @@ def start(name, script, disk, firmware, work=WORK):
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir()
     return subprocess.Popen(
-        [str(EMU), "--firmware", str(firmware), "--disk", str(work / f"disk-{disk}.img"), "--board", "0x50013",
+        [str(EMU), *EMU_ARGS, "--firmware", str(firmware), "--disk", str(work / f"disk-{disk}.img"),
          "--quiet", "--power", "battery", "--script", str(work / f"{name}.txt"), "--out", str(out)],
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
 
 # Below the title bar, whose battery icon changes as the emulator charges.
-BODY = range(20, 128)
+BODY = range(20, len(SCREEN))
 # SHA-256 of screens below the title bar, from runs whose screenshots were checked by eye: Options with Chapters
 # alone; Chapters for "Chapter track", 0:00 Cold Open to 50:00 Credits, with Héllo Wörld, the UTF-16 Sixteen-bit Title
 # and the long name cut short as Apple's lists cut it; Chapters for "Database chapters", 0:00 Intro to 8:00 Outro;
 # the end of Chapters for "Many chapters", 58:12 Chapter 195 to 59:42 Chapter 200, highlighted; and Up Next's Options,
 # Play Next, Play Last and Add to On-The-Go, as its own test records it.
-OPTIONS_SCREEN = "448943c6c3a9d4eb5cb28cd9650699e1082a18b9d826857486547fe3b70c480b"
-TRACK_SCREEN = "a583b824d8291267f66f373654b01e91114d85739f812f61d9d39d2512611757"
-DATABASE_SCREEN = "4d9f86303fb1cac64ce91cf8e86d26ef9e7f0fd571056191dce6c8028eae56c3"
-MANY_END_SCREEN = "da027ade36f07b35cd5cb10a3c7be4ed834da8fdd195bfefe2e0de9101c9f6cd"
-UP_NEXT_OPTIONS_SCREEN = "06eba5591f0c43c845930ceb9d31207185697218b38c591ae114d8626fb5b46d"
+SCREENS = {
+    "ipod-4g-mono": {
+        "OPTIONS_SCREEN": "448943c6c3a9d4eb5cb28cd9650699e1082a18b9d826857486547fe3b70c480b",
+        "TRACK_SCREEN": "a583b824d8291267f66f373654b01e91114d85739f812f61d9d39d2512611757",
+        "DATABASE_SCREEN": "4d9f86303fb1cac64ce91cf8e86d26ef9e7f0fd571056191dce6c8028eae56c3",
+        "MANY_END_SCREEN": "da027ade36f07b35cd5cb10a3c7be4ed834da8fdd195bfefe2e0de9101c9f6cd",
+        "UP_NEXT_OPTIONS_SCREEN": "06eba5591f0c43c845930ceb9d31207185697218b38c591ae114d8626fb5b46d",
+    },
+    "ipod-mini-2g": {
+        "OPTIONS_SCREEN": "24b4315e2cb5bff63d0a99dbb25801a134c060c88832526af2cbf339b09a562a",
+        "TRACK_SCREEN": "3aa1fbca7958e6798ebeedaef5f3941ed1d833006a54fa1fd3e122b3b2d7c131",
+        "DATABASE_SCREEN": "a010719ab3aefaf8b8a4292ef513e9bbad7542111169e672b753723fed079d11",
+        "MANY_END_SCREEN": "72adeb2634dbac793e9a82bad064b3a2a9ad7ea3992c7370abd0cb5012b3d15c",
+        "UP_NEXT_OPTIONS_SCREEN": "5b6b00714b726dba3574a6b9eb55c681d04f1753084393730ed6502d62a1186c",
+    },
+}[MODEL]
+OPTIONS_SCREEN = SCREENS["OPTIONS_SCREEN"]
+TRACK_SCREEN = SCREENS["TRACK_SCREEN"]
+DATABASE_SCREEN = SCREENS["DATABASE_SCREEN"]
+MANY_END_SCREEN = SCREENS["MANY_END_SCREEN"]
+UP_NEXT_OPTIONS_SCREEN = SCREENS["UP_NEXT_OPTIONS_SCREEN"]
 # Now Playing's counter, the rows it takes at the top left, by what it reads, checked by eye; "song" is Apple's
 # "3 of 10" for Junfa.
 COUNTER = range(20, 34)
 COUNTERS = {
-    "1 of 1": "34c7ddb1a8ba66c47662a09434ea10af520676a1814542af6f956e5873429106",
-    "song": "0cca3736ccaa7ae52fe0767f71efd3be5f842f626d834d75af6038e11e174a72",
-    "Ch 1 of 5": "ef46f6db0d86005cab0edea4f182e5ce6875891ce0433a34d3fe9cb4a7793b73",
-    "Ch 2 of 5": "ee8dbb3b35509b4d26482f1a9ebb2179b76cdec0a395d3b773b76ce5c5bdd8be",
-    "Ch 3 of 5": "fc7a87759ff3cebef26ea09004290fe27bb1364eb1af2ca451ef6a9735f67e5b",
-    "Ch 4 of 5": "28008d0d0b343baef20a387db7a2ae510036c990fe6d3d85ccd3f56903ec83c5",
-    "Ch 5 of 5": "b4e0956ca9b6564a73c335a267cd39ed39162e11ac2c2ff59203ba275bef287c",
-    "Ch 3 of 6": "2f4eb178f6edd34262b779878d932ed18fa8e351276e898bf83ed3a0ed4827f6",
-    "Ch 5 of 6": "8e5a284bb7fce9902083fbc3613276b399839b3177b6cee573648eab752c442d",
-    "Ch 200 of 200": "009716431148b46a5cf5d21bcb95f4b5488b1cedab9e45db271edb4958069614",
-}
+    "ipod-4g-mono": {
+        "1 of 1": "34c7ddb1a8ba66c47662a09434ea10af520676a1814542af6f956e5873429106",
+        "song": "0cca3736ccaa7ae52fe0767f71efd3be5f842f626d834d75af6038e11e174a72",
+        "Ch 1 of 5": "ef46f6db0d86005cab0edea4f182e5ce6875891ce0433a34d3fe9cb4a7793b73",
+        "Ch 2 of 5": "ee8dbb3b35509b4d26482f1a9ebb2179b76cdec0a395d3b773b76ce5c5bdd8be",
+        "Ch 3 of 5": "fc7a87759ff3cebef26ea09004290fe27bb1364eb1af2ca451ef6a9735f67e5b",
+        "Ch 4 of 5": "28008d0d0b343baef20a387db7a2ae510036c990fe6d3d85ccd3f56903ec83c5",
+        "Ch 5 of 5": "b4e0956ca9b6564a73c335a267cd39ed39162e11ac2c2ff59203ba275bef287c",
+        "Ch 3 of 6": "2f4eb178f6edd34262b779878d932ed18fa8e351276e898bf83ed3a0ed4827f6",
+        "Ch 5 of 6": "8e5a284bb7fce9902083fbc3613276b399839b3177b6cee573648eab752c442d",
+        "Ch 200 of 200": "009716431148b46a5cf5d21bcb95f4b5488b1cedab9e45db271edb4958069614",
+    },
+    "ipod-mini-2g": {
+        "1 of 1": "c1ae30573af4a6d20a9b0a5481c9999425578cdd1535f3f01b4e8d884db664cd",
+        "song": "0cf37e30cb6ff3849c0fdd48027edd4667498e92801c95d31ff65cce90b35c42",
+        "Ch 1 of 5": "4317030725c1f37eb5e3fd2908302baa446c5f33378c72e1403ecc77af7bfdc8",
+        "Ch 2 of 5": "de8376c3f47f586d22a6d3b48ac778249964add932425bcfbc6ddad146384f3c",
+        "Ch 3 of 5": "ce588d5f79bf2070ebdfc81ef2bde9c36a96a250dc19100d31bc06e6a1665d98",
+        "Ch 4 of 5": "665be9877d04cb66a5e135fffec664a748ecd06463b3180d87ad6a5c2f48f9bf",
+        "Ch 5 of 5": "7dfade7c70bbcf885a34f86eb3d65a9fc2ec80c720e755bd0da4c1018712181f",
+        "Ch 3 of 6": "c3d2a248091fb48f4952e47085ca40580276742c5c2a322eb09c8fbc1e61c122",
+        "Ch 5 of 6": "5b99dca6056e067285f365df07431f3324f3dcd0c618e6f58aa019a5ab523af9",
+        "Ch 200 of 200": "",
+    },
+}[MODEL]
 # With Album Art, below the counter: Apple's podcast Now Playing of "Database chapters", the title, the album and the
 # release date, on which Album Art draws no art, as its lines are other views than the song Now Playing's; the
 # chapter title screen, "Intro" above the bar; and the show notes.
-ART_BODY = range(34, 128)
+ART_BODY = range(34, len(SCREEN))
 ART_SCREENS = {
-    "np.png": "19c3d70d9e7e5e234205399f07137d3c49635203cd39671b920a899e0b3c216b",
-    "chapter.png": "c2716ddbc90a20beb7409f4ee96364735b7c9df4b81e90d9844ce044d97bafd0",
-    "notes.png": "de496604ae0ecc2a84e30ee3b7d93cbe159e27fbaaf5167400e6f7bcf654d51b",
-}
+    "ipod-4g-mono": {
+        "np.png": "19c3d70d9e7e5e234205399f07137d3c49635203cd39671b920a899e0b3c216b",
+        "chapter.png": "c2716ddbc90a20beb7409f4ee96364735b7c9df4b81e90d9844ce044d97bafd0",
+        "notes.png": "de496604ae0ecc2a84e30ee3b7d93cbe159e27fbaaf5167400e6f7bcf654d51b",
+    },
+    "ipod-mini-2g": {
+        "np.png": "09decad0a15d85b77b97997c54b99b7778069f76eb266e70b508d3dd4ef7ad08",
+        "chapter.png": "73c386fcccfd1f6dcda09fa45e0aeafd4918b08b0df91d0d9f499b2215bdebc9",
+        "notes.png": "f5a4d387b1f2c1ec1232249816bede889f932c3655fa5b22dddc8117df5a8b71",
+    },
+}[MODEL]
 
 
 class ChaptersInEmulator(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        for p in (STOCK, EMU, INSTALLER, TESTLIB):
+        for p in NEEDS:
             if not p.exists():
                 raise unittest.SkipTest(f"{p} is missing; see core/test_e2e.py")
         area = build()
         runs = {"track": (TRACK_RUN, "chapters"), "database": (DATABASE_RUN, "chapters"),
                 "many": (MANY_RUN, "chapters"), "none": (NONE_RUN, "chapters"), "removed": (REMOVED_RUN, "removed"),
                 "crossing": (CROSSING_RUN, "chapters"), "plain": (PLAIN_RUN, "chapters"), "song": (SONG_RUN, "chapters"), "art": (ART_RUN, "art")}
+        if not FOUR_G:
+            runs["art"] = (ART_RUN, "chapters")
         procs = {name: start(name, script, disk, area) for name, (script, disk) in runs.items()}
         cls.logs = {}
         for name, p in procs.items():
@@ -225,7 +268,8 @@ class ChaptersInEmulator(unittest.TestCase):
         return [int(line.rsplit("(", 1)[1].rstrip(")")) for line in log.splitlines() if "probe position" in line]
 
     def elapsed(self, name, shot):
-        return now_playing_times(WORK / name / shot)[0]
+        """Now Playing's elapsed seconds, or None where the core has no reader for this model's screen."""
+        return now_playing_times(WORK / name / shot)[0] if now_playing_times else None
 
     def test_all_runs_finish_their_scripts(self):
         for name, log in self.logs.items():
@@ -244,7 +288,8 @@ class ChaptersInEmulator(unittest.TestCase):
         self.assertEqual(self.screen("many", "chapters-end.png"), MANY_END_SCREEN)
         start = chapter_disk.many_chapters()[-1][0]
         self.assertEqual(self.seeks("many", "choose last"), [start])
-        self.assertIn(self.elapsed("many", "np.png") - start // 1000, range(0, 3))
+        if self.elapsed("many", "np.png") is not None:
+            self.assertIn(self.elapsed("many", "np.png") - start // 1000, range(0, 3))
 
     def test_choosing_a_chapter_plays_from_its_start(self):
         for name, marker, row, chapters, shot in (
@@ -253,7 +298,8 @@ class ChaptersInEmulator(unittest.TestCase):
                 ("database", "choose 3", 3, chapter_disk.DB_CHAPTERS, "np.png")):
             start = chapters[row][0]
             self.assertEqual(self.seeks(name, marker, "next")[:1], [start], marker)
-            self.assertIn(self.elapsed(name, shot) - start // 1000, range(0, 3), marker)
+            if self.elapsed(name, shot) is not None:
+                self.assertIn(self.elapsed(name, shot) - start // 1000, range(0, 3), marker)
 
     def test_next_from_a_chosen_chapter_goes_where_apples_next_goes(self):
         self.assertEqual(self.seeks("track", "next"), [chapter_disk.AAC_CHAPTERS[5][0]])
