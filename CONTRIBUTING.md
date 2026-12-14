@@ -29,6 +29,7 @@ The id is lower-case words joined by hyphens, at most 19 characters. `extension.
 {
   "name": "my-extension",
   "version": "1.0",
+  "models": ["ipod-4g-mono"],
   "display_name": "My Extension",
   "description": "One plain sentence about what it does for the person.",
   "where": "Settings › My Extension",
@@ -38,8 +39,9 @@ The id is lower-case words joined by hyphens, at most 19 characters. `extension.
 }
 ```
 
-`name`, `version`, `display_name`, `description`, `where` and `sources` are required; `menu_item`, `hooks`,
-`developer` and `conflicts` are optional. The firmware repository's `tools/release.py` describes each field. A new
+`name`, `version`, `models`, `display_name`, `description`, `where` and `sources` are required; `menu_item`, `hooks`,
+`developer` and `conflicts` are optional. `models` lists the model ids the extension is for; the installer offers it
+only for those players, and the firmware never reads it. `ipod-4g-mono` is the only id so far. The firmware repository's `tools/release.py` describes each field. A new
 hook site goes in the firmware repository's `sdk/apple.ld` by a pull request there first.
 
 Register it in [`catalog/sources.toml`](catalog/sources.toml):
