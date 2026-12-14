@@ -48,7 +48,7 @@ extern int apple_view_shown(u32 view);
 #define SCOPE (*(volatile u32 *)APPLE_LD(apple_script_scope))
 #define FUNCTION_CODE 0x34
 /* The main menu's Now Playing item's action. */
-#define F_NOW_PLAYING 0x7dc
+#define F_NOW_PLAYING APPLE_LD(apple_function_now_playing) /* 3.1.1's 0x7dc */
 
 /* A word holding the preferences object, whose + 4 is the audio object. */
 #define PREFS APPLE_LD(apple_preferences)

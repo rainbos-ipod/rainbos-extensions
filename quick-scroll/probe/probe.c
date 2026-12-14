@@ -16,7 +16,8 @@ extern int apple_open(void *vol, const char *path, int mode);
 extern int apple_write(int fd, const void *buf, u32 len);
 extern int apple_close(int fd);
 
-/* 216 bytes of fast RAM that nothing uses while the core's fast EQ runs (core/README.md). */
+/* Fast RAM that nothing uses, apple_fast_spare in the model's sdk/apple.ld: on the 4G mono 216 bytes the core's fast EQ
+ * leaves unused (core/README.md). */
 #define MB ((volatile u32 *)APPLE_LD(apple_fast_spare))
 #define MB_LIST 0     /* the list's model ID */
 #define MB_ROW 1      /* the highlighted row */
@@ -42,7 +43,7 @@ static const unsigned short row_ids[] = {0x3367, 0x336a, 0x336b, 0x336c, 0x336d}
 #define LISTS (sizeof models / sizeof models[0])
 #define DUMP_ROWS 4096
 #define MUSIC_MENU 0x25ee
-#define AUDIOBOOKS_ACTION RAINBOS_TAG_ID(0x812)
+#define AUDIOBOOKS_ACTION RAINBOS_TAG_ID(APPLE_LD(apple_function_audiobooks))
 #define PROBE_ROWS 40
 static u32 dumped;
 
