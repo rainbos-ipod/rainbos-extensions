@@ -82,31 +82,3 @@ plays R & B the same, sample for sample. The Settings screens are checked agains
 Custom EQ row's arrow against the EQ row's.
 
 `gen_records.py` writes `records.h` from the table above; run it after changing the design.
-
-## On the mini 2G
-
-The same source builds for the mini 2G's 1.4.1 against rainbos-mini's `sdk/`. The mini plays Apple's EQ through its
-first filter table, `0x103925c0`, 54 software biquads and the empty record: `0x14ab38` picks the second, the 4G's,
-only for hardware IDs 5, 6, 8 and 9, and the mini is 7. Its WM8711 has no bass or treble, so no preset uses the codec.
-`sdk/apple.ld` names that table, its count `0x103925bc` and the table word `0x1041ac48`; Custom copies those 55
-records and appends its 40, as on the 4G mono.
-
-```sh
-RAINBOS_MODEL=ipod-mini-2g python3 custom-eq/test_custom_eq.py
-```
-
-runs the suite on rainbow-emu's mini 2G. It needs the core's pre-cut and `core/test_eq.py`, which rainbos-mini has from
-ticket 0229. R & B plays its 1 kHz tone at -1.19 dB there, from the first table's filters 40 to 42, lowered by the
-same 7.4 dB pre-cut.
-
-## On the Video
-
-The same source builds for the iPod Video 5G and 5.5G against rainbos-video's `sdk/` (ticket 0243). 1.3 keeps the
-preset list, the preset and node layout, the player's preset name and the Preferences offset of 3.1.1; its EQ reads
-the other of Apple's two 55-record tables, `0x1082375c`, and the extension copies and extends that one, as
-`apple_eq_filters` in the Video's `apple.ld` names it. The Settings row shows the Video's arrow, About's `0x5ecc`,
-and the band list is the core's list on 1.3's screens (ticket 0244). The RainbOS Video core lowers a boost by its
-peak as the 4G core does (ticket 0242). The Video suite runs the same checks on the model `RAINBOS_MODEL` names:
-
-    RAINBOS_MODEL=ipod-video-5g python3 custom-eq/test_custom_eq_video.py
-    RAINBOS_MODEL=ipod-video-5-5g python3 custom-eq/test_custom_eq_video.py

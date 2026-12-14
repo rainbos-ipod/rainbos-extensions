@@ -46,9 +46,6 @@ channel's low-pass, from slot to slot. Turning Crossfeed on clears the state, an
 with no frames, because Mono Audio, earlier in the chain, is on and ended it. With Crossfeed off the stage returns
 before reading the slot, so the output is stock's sample for sample.
 
-On the iPod Video (5G and 5.5G, RetailOS 1.3) the RainbOS Video core runs the same chain at `0x24ac78`, in the decoder
-step `0x24ab48`, after Apple's EQ and the format step; the item goes after Sound Check there too.
-
 ## The setting
 
 Settings > Crossfeed, after Sound Check, shows Apple's Off or On in the chosen language and flips on Select,
@@ -100,39 +97,3 @@ eleven runs in rainbow-emu and two probe runs, about a minute and a half in all,
   less than 36 a frame, and every frame plays. Skipped without the probe.
 - MP3 at 320 kb/s and AAC at 256 kb/s with Crossfeed on and off: every 5 s window holds exactly 220,500 frames, so
   the output never ran dry, and the two differ.
-
-## On the 3G
-
-The same source builds for the iPod 3G against rainbos-3g's `sdk/` (ticket 0250). 2.3 runs its DSP chain, and so
-the core's audio stages, on the COP rather than the CPU; the stage sees the same 16-bit stereo slots after Apple's
-EQ. Its Settings row comes after Sound Check, as on the 4G, and the setting file is not written on FireWire power,
-GPIO C4 low on the PP5002, through `RAINBOS_EXTERNAL_POWER()` in the 3G's `rainbos.h`. In rainbow-emu it costs
-34.5 COP instructions a frame, 1.52 M a second, 6.3% of the 24 MHz 2.3 runs at while a song plays; rainbos-3g's `docs/research/3g-audio-path.md` has the measurements. The 3G suite:
-
-    python3 crossfeed/test_crossfeed_3g.py
-
-## On the mini 2G
-
-The same source builds for the mini 2G's 1.4.1 against rainbos-mini's `sdk/`. It is a stage in the core's audio chain,
-which rainbos-mini's core runs at 1.4.1's DSP output `0x10cb18`, and it names no Apple address of its own beyond the file
-calls, so the port needed no new names.
-
-```sh
-RAINBOS_MODEL=ipod-mini-2g python3 crossfeed/test_crossfeed.py
-```
-
-runs the suite on rainbow-emu's mini 2G (`--model mini2g`), with the firmware area built by rainbos-mini's
-`core/area.py`. Settings shows Crossfeed after Sound Check on the 138 by 110 screen as on the 4G mono, and every check
-passes. The cost part is skipped: ticket 0048's probe runs the 4G mono only. On a mini core without the WAV fix
-(ticket 0229), the comparison with stock expects whole songs of the same length.
-
-## On the Video
-
-The same source builds for the iPod Video 5G and 5.5G against rainbos-video's `sdk/` (ticket 0243), where the stage
-runs as described under Where it runs. Its Settings row comes after Sound Check, and the setting file is not written
-on external power, GPIO L3 low or L4 high, through `RAINBOS_EXTERNAL_POWER()` in the Video's `rainbos.h`. The Video
-suite runs on the model `RAINBOS_MODEL` names, with the same checks but the instruction count and the MP3 and AAC runs, which need the 4G
-mono's audio-probe; `videotest.py` says what it needs:
-
-    RAINBOS_MODEL=ipod-video-5g python3 crossfeed/test_crossfeed_video.py
-    RAINBOS_MODEL=ipod-video-5-5g python3 crossfeed/test_crossfeed_video.py

@@ -116,33 +116,3 @@ alternates files, survives a torn write and reads two damaged files as Off; that
 that Reset All Settings sets 70% back to Off on the screen, in both files and at the codec, where the top of the wheel
 reaches Apple's `0x7b`, and that it stays Off after a restart, while Cancel keeps 70% across a restart; and the
 screens.
-
-## On the mini 2G
-
-The same source builds for the mini 2G's 1.4.1 against rainbos-mini's `sdk/`. 1.4.1 drives the mini's WM8711 with its
-own two functions; the copies of 3.1.1's WM8975 functions in its image never run. The headphone path is 3.1.1's up to
-the driver: `0x146440` mode 2 makes the register from the left input alone with 3.1.1's arithmetic and writes register
-2 once, with `0x180`, so that the codec's LRHPBOTH bit sets the right channel too.
-
-| Address on 1.4.1 | What | Found |
-|---|---|---|
-| `0x156e5c` | `site_codec_write`, in the WM8711 write `0x156e58(driver, register, value)` after its push; `mov r4, r0` | disassembly; the emulator's codec log |
-| `0xb81fc` | `site_reset_all_settings`, in `0xb81f8`; `mov r4, r0` | masked match of `0xbec8c` |
-| driver `+0xa`, `+0xb` | the headphone registers, 2 and 3 | `0x146440` and `0x156e58`; read in the emulator |
-| `0x1041e7b4` | Apple's interface object | 61 loads of 3.1.1's word, mapped, agree |
-| `0xa4008` | `apple_volume_set` | masked match of `0xa9d30` |
-| `0x14503dc8` | `apple_codec_hp_cache`, the static driver `0x14503d54`'s `+0x74`: the last register `0x146440` wrote, which it does not write again while it equals | `0x146440` |
-
-The offsets in the interface, preferences and audio objects are 3.1.1's. A lower limit reaches a playing song because
-the extension writes `0xffff` to the low half of `apple_codec_hp_cache`, which then matches no register, so the
-driver writes the register again and the hook caps it, as on the 4G mono. Balance (ticket 0232) writes register 3
-through `0x156e58` too, so the cap holds there as well.
-
-```sh
-RAINBOS_MODEL=ipod-mini-2g python3 volume-limit/test_volume_limit.py
-```
-
-runs the suite on rainbow-emu's mini 2G through its WM8711 headphone model. Each change of volume is one register
-write there where the 4G mono's is two, an input of 0 is register `0x2f` where the 4G mono's is 0, and the codec's
-set-up write of `0x180` at start-up is left out of the gain writes. It needs `core/test_eq.py`, which rainbos-mini gets
-in ticket 0229. Volume Limit's title is cut to "Volume Li…" on the 138-pixel screen, as Apple cuts any long title.

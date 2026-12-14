@@ -26,9 +26,6 @@ on, ends the chain: Crossfeed on one signal in both ears would only blur it, and
 that. Crossfeed sees the slot pass with no frames and starts afresh once Mono Audio goes off. With Mono Audio off the
 stage returns before reading the slot, so the output is stock's sample for sample.
 
-On the iPod Video (5G and 5.5G, RetailOS 1.3) the RainbOS Video core runs the same chain at `0x24ac78`, in the decoder
-step `0x24ab48`, after Apple's EQ and the format step; the item goes after Sound Check there too.
-
 ## The setting
 
 Settings > Mono Audio, after Sound Check (after Crossfeed when Crossfeed loaded first), shows Apple's Off or On in
@@ -54,34 +51,3 @@ It checks that a left-only tone plays at half amplitude in both channels, sample
 arithmetic; that with Mono Audio off, and with no extension, the output is stock's; that the setting shows, changes
 and survives a restart; that Mono Audio and Crossfeed load together, with both on giving Mono Audio's output and with
 Crossfeed alone on Crossfeed's; and the cost, when the probe is built.
-
-## On the 3G
-
-The same source builds for the iPod 3G against rainbos-3g's `sdk/` (ticket 0250). 2.3 runs its DSP chain, and so
-the core's audio stages, on the COP rather than the CPU; the stage sees the same 16-bit stereo slots after Apple's
-EQ. Its Settings row comes after Sound Check, as on the 4G, and the setting file is not written on FireWire power,
-GPIO C4 low on the PP5002, through `RAINBOS_EXTERNAL_POWER()` in the 3G's `rainbos.h`. In rainbow-emu it costs
-9.8 COP instructions a frame, 0.43 M a second, 1.8% of the 24 MHz 2.3 runs at while a song plays; rainbos-3g's `docs/research/3g-audio-path.md` has the measurements. The 3G suite:
-
-    python3 mono-audio/test_mono_audio_3g.py
-
-## On the mini 2G
-
-The same source builds for the mini 2G's 1.4.1 against rainbos-mini's `sdk/`, as Crossfeed does, with no new names.
-
-```sh
-RAINBOS_MODEL=ipod-mini-2g python3 mono-audio/test_mono_audio.py
-```
-
-runs the suite on rainbow-emu's mini 2G, as Crossfeed's README describes; the cost part is skipped there.
-
-## On the Video
-
-The same source builds for the iPod Video 5G and 5.5G against rainbos-video's `sdk/` (ticket 0243), where the stage
-runs as described under Where it runs. Its Settings row comes after Sound Check, and the setting file is not written
-on external power, GPIO L3 low or L4 high, through `RAINBOS_EXTERNAL_POWER()` in the Video's `rainbos.h`. The Video
-suite runs on the model `RAINBOS_MODEL` names, with the same checks but the instruction count, which needs the 4G
-mono's audio-probe; `videotest.py` says what it needs:
-
-    RAINBOS_MODEL=ipod-video-5g python3 mono-audio/test_mono_audio_video.py
-    RAINBOS_MODEL=ipod-video-5-5g python3 mono-audio/test_mono_audio_video.py

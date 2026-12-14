@@ -139,14 +139,12 @@ writes an Apple address as a number ([CONTRIBUTING.md](../CONTRIBUTING.md#apple-
 `tools/test_catalog.py`; it needs no firmware. Its `publish` job checks out the firmware repository and
 [rainbos-tools](https://github.com/rainbos-ipod/rainbos-tools) beside this one, installs `lld` and the ARM binutils,
 fetches Apple's firmware with rainbos-tools' `fetch_stock.py`, and runs `build
---reuse-releases`, `validate` and `publish`. It checks out and fetches for the 4G mono and the mini 2G, and for
-the 4G Color when the `RAINBOS_COLOR_STOCK_URL` secret is set: each model's firmware repository and Apple's firmware
-for it, given to `build` as `--stock FILE` for the 4G mono and `--stock <model>=FILE` for another. Without the
-Color's firmware, `build` stops with the model's name only once a tag lists the Color.
+--reuse-releases`, `validate` and `publish`. It checks out each model's firmware repository and fetches Apple's
+firmware for it, given to `build` as `--stock FILE` for the 4G mono and `--stock <model>=FILE` for another model.
+Without a model's firmware, `build` stops with the model's name only once a tag lists that model.
 
-Building needs Apple's firmware for each of those models, which never goes in a repository. The workflow downloads
-the 4G mono's Firmware-4.3.1.1 from the `RAINBOS_STOCK_URL` secret, the mini 2G's from `RAINBOS_MINI_STOCK_URL` and
-the 4G Color's Firmware-11.4.2.1 from `RAINBOS_COLOR_STOCK_URL`, links to private storage, with the optional
+Building needs Apple's firmware for each model, which never goes in a repository. The workflow downloads the 4G
+mono's Firmware-4.3.1.1 from the `RAINBOS_STOCK_URL` secret, a link to private storage, with the optional
 `RAINBOS_STOCK_TOKEN` secret, and `fetch_stock.py` refuses anything whose SHA-256 is not Apple's. Each goes in the
 runner's temporary folder and is deleted at the end. The workflow's header lists its secrets and variables.
 
@@ -154,9 +152,8 @@ To run the same steps locally, with `gh` signed in to the repository:
 
 ```sh
 S=~/ipod-research/4g-mono/stock/Firmware-4.3.1.1
-C=~/ipod-research/4g-color/stock/x-iPod_11.1.2.1/Firmware-11.4.2.1
 python3 tools/catalog.py check
-python3 tools/catalog.py build --stock $S --stock ipod-4g-color=$C --repository https://github.com/<owner>/rainbos-extensions
+python3 tools/catalog.py build --stock $S --repository https://github.com/<owner>/rainbos-extensions
 python3 tools/catalog.py validate build/catalog/catalog.json --assets build/catalog/assets
 python3 tools/catalog.py publish        # creates releases and pushes the catalog branch: only when publishing
 python3 tools/test_catalog.py           # the tools' own tests, against a scratch repository under build/

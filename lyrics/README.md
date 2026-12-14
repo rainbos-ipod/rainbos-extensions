@@ -82,10 +82,6 @@ Long Names the marquee's.
 python3 lyrics/test_lyrics.py
 ```
 
-On the iPod mini 2G, `RAINBOS_MODEL=ipod-mini-2g` runs it against rainbos-mini, with 1.4.1's script words and IDs from
-its `sdk/apple.ld`. The mini's show notes screen shows the title, the length and about two lines of lyrics at a time;
-the mini has no Album Art, so the combined runs load Chapters and Long Names only.
-
 It needs what `core/test_e2e.py` needs and takes about three minutes; it runs rainbow-emu as `RAINBOW_EMU` names it,
 all its runs at once unless that is a wrapper that queues them. Its disks are testlib's `--podcasts --lyrics`
 libraries of 300-second songs, whose Rainbow Test playlist starts with six songs: Short Lyrics, Long Lyrics, UTF-16
@@ -105,16 +101,3 @@ Lyrics, UTF-16BE Lyrics, AAC Lyrics and No Lyrics ([testlib's README](https://gi
 The first visit keeps 172 bytes more than stock's first rating keeps, and a podcast's first show notes 32 bytes more
 with Lyrics loaded than without; later visits keep nothing. `LYRICS_WORK` moves the test's output from
 `build/lyrics-test`; `LYRICS_RUNS` limits it to some runs.
-
-On the 4G Color (ticket 0237), `test_lyrics_color.py` builds rainbos-color's core and Lyrics for `ipod-4g-color` and
-runs the same runs but those with Album Art and Long Names: short, long, utf16, utf16be, aac, none, removed, podcast
-and podcast-removed. On 1.2.1 the script words and IDs come from rainbos-color's `sdk/apple.ld`, and the code differs
-in four places, behind `RAINBOS_MODEL_IPOD_4G_COLOR`, which rainbos-tools' `build_ext.py` defines: a string object
-holds its text at `+4`, so each getter gets a stand-in 4 bytes earlier; the browse object keeps the podcast flag at
-`+0x19e0` and the show notes' provider at `+0x19dc`; the music tick has the browse object in r5; and the length
-getter holds the provider's string object, provider `+0x50`, in r5 where 3.1.1 holds the provider in r4. The show
-notes leave out an empty release date line, so the lyrics start a line higher than on the 4G.
-
-```sh
-python3 lyrics/test_lyrics_color.py
-```

@@ -69,10 +69,6 @@ With the extension removed, holding Select adds to On-The-Go as on stock and Mus
 python3 up-next/test_up_next.py
 ```
 
-On the iPod mini 2G, `RAINBOS_MODEL=ipod-mini-2g` runs it against rainbos-mini, with 1.4.1's script IDs from its
-`sdk/apple.ld`; the runs with Custom EQ and Gapless wait until those extensions list the mini, and are skipped until
-then.
-
 It needs what `core/test_e2e.py` needs, and rainbos-tools' testlib with `--seconds`. It takes about five minutes,
 24 runs of rainbow-emu at once: 22 on 20 silent songs of 70 s, one on 600 songs of 1 s and one on 100 songs of
 1 s with Album Artists. It checks:
@@ -116,15 +112,3 @@ runs rainbow-emu never refilled it, so a song past what the cache read at play s
 and the player skipped on; the 20 songs of 70 s at 128 kb/s, 22.4 MB, all fit in its 24.9 MB.
 
 `UP_NEXT_WORK` moves the test's output from `build/up-next-test`.
-
-On the 4G Color (ticket 0237), `test_up_next_color.py` runs eleven of those runs with 1.2.1's addresses on
-rainbos-color's core and Up Next built for `ipod-4g-color`: queue, references, song-end, album, otg, cancel,
-clear-end, list-end, artist-next, removed and stock. It checks the same things for them, comparing screens with each
-other; Options, the edit Options, the question and an empty list are checked against hashes recorded from runs
-checked by eye. On the Color, Up Next is Music's tenth row, after Audiobooks, and its lists use the core's list.c on
-1.2.1's browse screens. `UP_NEXT_ONLY=queue,otg` runs only some runs, and `UP_NEXT_REUSE=1` checks the last runs
-again without running them.
-
-```sh
-python3 up-next/test_up_next_color.py
-```

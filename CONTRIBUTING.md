@@ -44,8 +44,8 @@ The id is lower-case words joined by hyphens, at most 19 characters. `extension.
 `name`, `version`, `models`, `display_name`, `description`, `where` and `sources` are required; `menu_item`, `hooks`,
 `developer` and `conflicts` are optional. `models` lists the model ids the extension is for; the installer offers it
 only for those players, and the firmware never reads it. The catalog builds the extension once for each model it
-lists, against that model's firmware repository's `sdk/`. The ids so far are `ipod-4g-mono`, `ipod-mini-2g` and
-`ipod-4g-color`; a test runs on the mini with `RAINBOS_MODEL=ipod-mini-2g`. rainbos-tools' `release.py` describes each field. A new
+lists, against that model's firmware repository's `sdk/`. Today only `ipod-4g-mono` is released. rainbos-tools'
+`release.py` describes each field. A new
 hook site goes in the firmware repository's `sdk/apple.ld` by a pull request there first.
 
 ## Apple addresses
@@ -68,7 +68,7 @@ ranges. A number in a range that is not an address, a colour such as `0x123456` 
 
 An offset inside one of Apple's objects, or a register at a hook site, that differs on another model is not an
 address: give each model's value in the extension, selected by the model's macro, which `build_ext.py` defines as
-`RAINBOS_MODEL_<ID>`, such as `RAINBOS_MODEL_IPOD_4G_MONO` or `RAINBOS_MODEL_IPOD_4G_COLOR`, one `#if defined(...)`
+`RAINBOS_MODEL_<ID>`, such as `RAINBOS_MODEL_IPOD_4G_MONO`, one `#if defined(...)`
 or `#elif` for each model the extension lists and an `#error` after them, so that a model with no values, or a
 build without the macro, stops rather than taking another model's (see Gapless, Custom EQ and Volume Limit).
 
@@ -91,10 +91,6 @@ python3 my-extension/test_my_extension.py
 python3 tools/catalog.py check          # the registry, every extension.json and no Apple address as a number
 python3 regress.py -j 2                 # every extension's test, to show yours breaks none of them
 ```
-
-An extension that lists another model passes its test there too: `RAINBOS_MODEL=ipod-4g-color` runs a test on the
-4G Color, against rainbos-color beside this repository (or `RAINBOS_COLOR_FIRMWARE`), and `emu_model.py` holds what
-differs between the models' emulator runs.
 
 The [README](README.md#build-and-test) lists what the tests need. In the pull request, say what the extension
 does, which Apple functions and addresses it relies on, and paste the test's result; the reviewer runs the same

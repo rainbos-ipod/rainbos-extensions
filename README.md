@@ -15,7 +15,6 @@ you want. To change them later, open the installer again.
 | Album Art | Shows the album's cover beside the song on Now Playing. The installer makes small grey copies of your covers ahead of time, so songs start as quickly as before. See [how album art works](https://github.com/rainbos-ipod/rainbos-ipod-installer#album-art). |
 | Album Artists | Browse by album artist, so compilations and guest spots stop cluttering Artists. |
 | Album Mix | With Shuffle set to Albums, plays the albums in a random order and shuffles each album's songs. |
-| Balance | iPod mini 2G only: turns the left or right headphone down by 1 to 12 dB, in Settings. |
 | Chapters | Hold Select on a podcast episode or audiobook to list its chapters and play from one. Now Playing shows the chapter, such as Ch 3 of 12. |
 | Crossfeed | Mixes a little of each channel into the other, so hard-panned stereo sounds natural on headphones. |
 | Custom EQ | Set five EQ bands yourself. |
@@ -25,7 +24,6 @@ you want. To change them later, open the installer again.
 | Lyrics | Shows a song's lyrics on Now Playing, one Select after the rating. |
 | Mono Audio | Plays both channels in each ear, for hearing in one ear or sharing earbuds. |
 | Quick Scroll | Spin fast through a long list and a big letter shows where you are. |
-| Search | On an iPod Video 5G, turns on Apple's own Search in Music, which Apple's software shows only on the 5.5G. |
 | Up Next | Hold Select on a song, album or artist to play it next or last, and see what plays next. |
 | Volume Limit | Caps how loud the headphones can go, whatever the track or EQ, at a level you choose in Settings. |
 
@@ -33,7 +31,7 @@ you want. To change them later, open the installer again.
 
 Each folder is one extension: its C source, its `extension.json`, a README and an end-to-end test in rainbow-emu.
 The core and the SDK live in the firmware repository, [rainbos-4g](https://github.com/rainbos-ipod/rainbos-4g), and
-the build and test tools every model shares, `build_ext.py`, testlib, `regress.py` and `fetch_stock.py`, in
+the shared build and test tools, `build_ext.py`, testlib, `regress.py` and `fetch_stock.py`, in
 [rainbos-tools](https://github.com/rainbos-ipod/rainbos-tools). Start a new extension from `extensions/hello` in
 rainbos-4g, and
 see [CONTRIBUTING.md](CONTRIBUTING.md) to add one by pull request.
@@ -57,7 +55,6 @@ never commit Apple's firmware.
 | [`lyrics`](lyrics/) | Gives a song whose file holds lyrics one more step on Now Playing: the Select after the rating shows them. |
 | [`mono-audio`](mono-audio/) | Plays both channels mixed together in each ear, switched in Settings. |
 | [`quick-scroll`](quick-scroll/) | Shows a large letter when the wheel spins fast in the music lists, and each step of the wheel then jumps a letter. |
-| [`search`](search/) | For the Video 5G: changes 1.3's Search gate so that the 5G answers as the 5.5G does, and Music shows Apple's Search. Built against rainbos-video. |
 | [`up-next`](up-next/) | Adds Play Next and Play Last to a hold of Select on a song, album or artist, and an Up Next list to Music. |
 | [`volume-limit`](volume-limit/) | Caps the codec's headphone gain at a limit chosen in Settings, from 95% of the volume bar down to 50%, and lowers Apple's volume ceiling to match. |
 
@@ -106,17 +103,8 @@ each test's docstring says which. Everything a test writes goes under `build/` h
 `regress.py` runs every test through rainbos-tools' `regress.py`, with each test's output in
 `build/regress/`. `RAINBOW_DISK_FORMAT=hfs python3 regress.py` runs them on Mac-formatted disks, an Apple partition
 map and HFS+, in place of FAT32.
-`RAINBOS_MODEL=ipod-4g-color python3 regress.py crossfeed custom-eq gapless mono-audio volume-limit` runs the suites
-of the extensions that list the 4G Color on its RetailOS 1.2.1, against rainbos-color beside this repository (or
-`RAINBOS_COLOR_FIRMWARE`), with `RAINBOW_STOCK` naming its Firmware-11.4.2.1; the Color needs no installer, since
-rainbos-color's `core/area.py` builds its area. Custom EQ and Volume Limit need the Color core's lists (ticket
-0237). Gapless, Custom EQ and Volume Limit need a rainbos-tools whose `build_ext.py` names the model to the code
+Gapless, Custom EQ and Volume Limit need a rainbos-tools whose `build_ext.py` names the model to the code
 (`RAINBOS_MODEL_<ID>`); without it they stop with an `#error`.
-
-`RAINBOS_MODEL=ipod-mini-2g python3 regress.py` runs the suites against the iPod mini 2G's firmware repository,
-rainbos-mini, beside this one or named by `RAINBOS_MINI_FIRMWARE`, with Apple's Firmware-7.2.6.1 as `RAINBOW_STOCK`.
-`emu_model.py` holds what differs between the models' runs. Only the suites of extensions that list the mini are
-meant to pass there.
 
 ## Releases and versions
 
