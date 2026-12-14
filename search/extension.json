@@ -1,0 +1,10 @@
+{
+  "name": "search",
+  "version": "1.0",
+  "models": ["ipod-video-5g"],
+  "display_name": "Search",
+  "description": "Turns on Apple's own Search on a 5G, which 1.3 shows only on the 5.5G: type a few letters to find songs and albums.",
+  "where": "Music › Search",
+  "sources": ["search.c"],
+  "hooks": []
+}
