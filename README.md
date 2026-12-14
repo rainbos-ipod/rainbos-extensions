@@ -109,9 +109,9 @@ map and HFS+, in place of FAT32.
 `RAINBOS_MODEL=ipod-4g-color python3 regress.py crossfeed custom-eq gapless mono-audio volume-limit` runs the suites
 of the extensions that list the 4G Color on its RetailOS 1.2.1, against rainbos-color beside this repository (or
 `RAINBOS_COLOR_FIRMWARE`), with `RAINBOW_STOCK` naming its Firmware-11.4.2.1; the Color needs no installer, since
-rainbos-color's `core/area.py` builds its area. Custom EQ and Volume Limit need the Color core's EQ fixes and
-lists (tickets 0235 and 0237), and Gapless's and the audio suites' WAV comparisons follow whether the core has the
-WAV fix.
+rainbos-color's `core/area.py` builds its area. Custom EQ and Volume Limit need the Color core's lists (ticket
+0237). Gapless, Custom EQ and Volume Limit need a rainbos-tools whose `build_ext.py` names the model to the code
+(`RAINBOS_MODEL_<ID>`); without it they stop with an `#error`.
 
 `RAINBOS_MODEL=ipod-mini-2g python3 regress.py` runs the suites against the iPod mini 2G's firmware repository,
 rainbos-mini, beside this one or named by `RAINBOS_MINI_FIRMWARE`, with Apple's Firmware-7.2.6.1 as `RAINBOW_STOCK`.

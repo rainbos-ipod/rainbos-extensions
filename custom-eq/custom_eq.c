@@ -62,10 +62,12 @@ static const char PREFS_PATH[] = "iPod_Control\\Device\\Preferences";
 /* The value ID of Apple's About row. Its 'BMap' is Apple's arrow and it has no 'Str ', so a row with it shows the
  * arrow and no value, as Settings' rows that open a list do. The 4G Color's 1.2.1 renumbered it: its Settings menu,
  * Menu 0x278d, gives About 0x25a7 where 3.1.1's gives 0x25ae (ticket 0236). */
-#ifdef RAINBOS_MODEL_IPOD_4G_COLOR
+#if defined(RAINBOS_MODEL_IPOD_4G_COLOR)
 #define ARROW_VALUE 0x25a7
-#else
+#elif defined(RAINBOS_MODEL_IPOD_4G_MONO)
 #define ARROW_VALUE 0x25ae
+#else
+#error "custom-eq: no values for this model; build it with rainbos-tools' build_ext.py, which names the model"
 #endif
 
 #define MAGIC 0x31454352u /* "RCE1" */

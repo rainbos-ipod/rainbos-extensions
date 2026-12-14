@@ -63,7 +63,7 @@ extern int apple_request_position(u32 request, u32 *ms);
 
 /* Engine fields, 3.1.1's. The 4G Color's 1.2.1 has four bytes more in the engine before + 0x1000, so each moves by 4
  * there (ticket 0236, checked against the code that reads each). */
-#ifdef RAINBOS_MODEL_IPOD_4G_COLOR
+#if defined(RAINBOS_MODEL_IPOD_4G_COLOR)
 #define ENGINE_QUEUE 0x2e84
 #define ENGINE_RUNNING 0x1944
 #define ENGINE_COUNTERS 0x194c
@@ -76,7 +76,7 @@ extern int apple_request_position(u32 request, u32 *ms);
 /* 1.2.1's track set-up sets this word to 1, and while it is 1 the next track is set up as for another decoder even
  * when it needs the same one (0x150f0c), which stops the output. A handoff clears it, as 3.1.1 has no such word. */
 #define ENGINE_REOPEN 0x34
-#else
+#elif defined(RAINBOS_MODEL_IPOD_4G_MONO)
 #define ENGINE_QUEUE 0x2e80
 #define ENGINE_RUNNING 0x1940
 #define ENGINE_COUNTERS 0x1948
@@ -86,6 +86,8 @@ extern int apple_request_position(u32 request, u32 *ms);
 #define CMD_ARG2 0x31c
 #define ENGINE_START_MODE 0x2994
 #define STARTED_REG 0
+#else
+#error "gapless: no values for this model; build it with rainbos-tools' build_ext.py, which names the model"
 #endif
 #define CMD_PLAY 5
 #define CMD_NOTHING 3

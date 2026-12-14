@@ -56,11 +56,6 @@ extension. Declare a function or word `extern` by its name, or write `APPLE_LD(n
 number itself; rainbos-tools' `build_ext.py` defines `APPLE_LD` for every name in `apple.ld`. A new address goes in
 `apple.ld` by a pull request there first, as a hook site does. Comments may cite Apple's addresses.
 
-An offset inside one of Apple's objects, or a register at a hook site, that differs on another model is not an
-address: keep the 4G mono's value in the extension and the other model's behind the model's macro, which
-`build_ext.py` defines as `RAINBOS_MODEL_<ID>`, such as `RAINBOS_MODEL_IPOD_4G_COLOR` (see Gapless, Custom EQ and
-Volume Limit).
-
 `python3 tools/catalog.py check` enforces it. It reads each registered extension's `.c`, `.h`, `.s` and `.S` files,
 its probes and harnesses too. It skips comments and strings, but reads the strings of an asm statement (`asm`,
 `__asm` or `__asm__` and its parentheses, top-level blocks included) as code, and refuses a hexadecimal literal that
@@ -70,6 +65,12 @@ ignores numbers below `0x10000` (IDs, offsets, keys), numbers whose low 16 bits 
 bases and masks such as `0x10000`, `0x200000`, `0x10ffff`, `0xffffff`), and decimal numbers. Magic words such as
 `0x314c4752` ("RGL1"), colours above `0x52f014` and the PortalPlayer's registers (`0x6000d038`) lie outside those
 ranges. A number in a range that is not an address, a colour such as `0x123456` say, can be written in decimal.
+
+An offset inside one of Apple's objects, or a register at a hook site, that differs on another model is not an
+address: give each model's value in the extension, selected by the model's macro, which `build_ext.py` defines as
+`RAINBOS_MODEL_<ID>`, such as `RAINBOS_MODEL_IPOD_4G_MONO` or `RAINBOS_MODEL_IPOD_4G_COLOR`, one `#if defined(...)`
+or `#elif` for each model the extension lists and an `#error` after them, so that a model with no values, or a
+build without the macro, stops rather than taking another model's (see Gapless, Custom EQ and Volume Limit).
 
 Register it in [`catalog/sources.toml`](catalog/sources.toml):
 
