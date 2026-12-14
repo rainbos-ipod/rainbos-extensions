@@ -6,12 +6,15 @@
 #
 # Secrets:
 #   RAINBOS_STOCK_URL      where to download Apple's Firmware-4.3.1.1 from: private storage, never a repository
-#                          file. tools/fetch_stock.py checks its SHA-256.
+#                          file. rainbos-tools' fetch_stock.py checks its SHA-256.
 #   RAINBOS_STOCK_TOKEN    optional: a token for that URL, such as one that reads a private repository's release.
 #   RAINBOS_FIRMWARE_TOKEN optional: a token that reads the firmware repository, while it is private.
+#   RAINBOS_TOOLS_TOKEN    optional: a token that reads rainbos-tools, while it is private.
 # Variables:
 #   RAINBOS_FIRMWARE_REPOSITORY  the firmware repository, by default <owner>/rainbos-4g.
 #   RAINBOS_FIRMWARE_REF         the firmware's branch or tag to build against, by default main.
+#   RAINBOS_TOOLS_REPOSITORY     the shared tools, build_ext.py and fetch_stock.py, by default <owner>/rainbos-tools.
+#   RAINBOS_TOOLS_REF            the tools' branch or tag, by default main.
 name: Catalog
 
 on:
@@ -50,6 +53,7 @@ jobs:
       cancel-in-progress: false
     env:
       RAINBOS_FIRMWARE: ${{ github.workspace }}/rainbos-4g
+      RAINBOS_TOOLS: ${{ github.workspace }}/rainbos-tools
       GH_TOKEN: ${{ github.token }}
     steps:
       # The default branch, whatever triggered the run: its registry and tools, and every tag.
@@ -64,6 +68,12 @@ jobs:
           ref: ${{ vars.RAINBOS_FIRMWARE_REF || 'main' }}
           token: ${{ secrets.RAINBOS_FIRMWARE_TOKEN || github.token }}
           path: rainbos-4g
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.RAINBOS_TOOLS_REPOSITORY || format('{0}/rainbos-tools', github.repository_owner) }}
+          ref: ${{ vars.RAINBOS_TOOLS_REF || 'main' }}
+          token: ${{ secrets.RAINBOS_TOOLS_TOKEN || github.token }}
+          path: rainbos-tools
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -73,7 +83,7 @@ jobs:
         env:
           RAINBOS_STOCK_URL: ${{ secrets.RAINBOS_STOCK_URL }}
           RAINBOS_STOCK_TOKEN: ${{ secrets.RAINBOS_STOCK_TOKEN }}
-        run: python3 tools/fetch_stock.py --out "$RUNNER_TEMP/Firmware-4.3.1.1"
+        run: python3 "$RAINBOS_TOOLS/fetch_stock.py" --model ipod-4g-mono --out "$RUNNER_TEMP/Firmware-4.3.1.1"
       - name: Build each tagged extension and the catalog
         run: >
           python3 tools/catalog.py build --stock "$RUNNER_TEMP/Firmware-4.3.1.1" --reuse-releases

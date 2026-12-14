@@ -6,7 +6,9 @@ extension, publishes it on a GitHub Release and lists it in the catalog the inst
 
 Start from `extensions/hello` in the firmware repository, [rainbos-4g](https://github.com/rainbos-ipod/rainbos-4g), the smallest extension. The
 SDK is that repository's `sdk/rainbos.h`, and the hook sites are in its `sdk/apple.ld`; its README explains both.
-The extensions here are fuller examples.
+The extensions here are fuller examples. The builder, `build_ext.py`, and the test disks' testlib are in
+[rainbos-tools](https://github.com/rainbos-ipod/rainbos-tools): check out rainbos-4g and rainbos-tools beside this
+repository, as the [README](README.md#finding-the-firmware-repository-and-the-tools) shows.
 
 **Never add Apple's firmware, a dump, a screenshot or a built `.rbx` to a commit.** `build/` is ignored for that
 reason.
@@ -41,7 +43,7 @@ The id is lower-case words joined by hyphens, at most 19 characters. `extension.
 
 `name`, `version`, `models`, `display_name`, `description`, `where` and `sources` are required; `menu_item`, `hooks`,
 `developer` and `conflicts` are optional. `models` lists the model ids the extension is for; the installer offers it
-only for those players, and the firmware never reads it. `ipod-4g-mono` is the only id so far. The firmware repository's `tools/release.py` describes each field. A new
+only for those players, and the firmware never reads it. `ipod-4g-mono` is the only id so far. rainbos-tools' `release.py` describes each field. A new
 hook site goes in the firmware repository's `sdk/apple.ld` by a pull request there first.
 
 ## Apple addresses
@@ -49,7 +51,7 @@ hook site goes in the firmware repository's `sdk/apple.ld` by a pull request the
 Every Apple address an extension uses, a function, a data word, a vtable, a script's bytecode, has a name in the
 firmware repository's `sdk/apple.ld`, so that a port to another model changes the symbol file and not the
 extension. Declare a function or word `extern` by its name, or write `APPLE_LD(name)` where the code needs the
-number itself; `core/build_ext.py` defines `APPLE_LD` for every name in `apple.ld`. A new address goes in
+number itself; rainbos-tools' `build_ext.py` defines `APPLE_LD` for every name in `apple.ld`. A new address goes in
 `apple.ld` by a pull request there first, as a hook site does. Comments may cite Apple's addresses.
 
 `python3 tools/catalog.py check` enforces it. It reads each registered extension's `.c`, `.h`, `.s` and `.S` files,
@@ -76,7 +78,7 @@ rainbow-emu on a testlib disk, drive the screens, and assert on screenshots and 
 
 ```sh
 S=~/ipod-research/4g-mono/stock/Firmware-4.3.1.1
-python3 ../rainbos-4g/core/build_ext.py --stock $S --out build/ext my-extension
+python3 ../rainbos-tools/build_ext.py --stock $S --out build/ext my-extension
 python3 my-extension/test_my_extension.py
 python3 tools/catalog.py check          # the registry, every extension.json and no Apple address as a number
 python3 regress.py -j 2                 # every extension's test, to show yours breaks none of them

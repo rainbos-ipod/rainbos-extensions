@@ -37,7 +37,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from firmware import CORE, ROOT  # noqa: E402
+from firmware import BUILD_EXT, CORE, ROOT  # noqa: E402
 sys.path.insert(0, str(HERE))
 import build_ext  # noqa: E402
 import oddnames  # noqa: E402
@@ -217,11 +217,11 @@ class QuickScrollInEmulator(unittest.TestCase):
         WORK.mkdir(parents=True, exist_ok=True)
         run(sys.executable, CORE / "build.py", "--stock", STOCK, "--out", WORK / "core")
         for ext in (HERE, HERE.parent / "album-artists"):
-            run(sys.executable, CORE / "build_ext.py", "--stock", STOCK, "--out", WORK, ext)
+            run(sys.executable, *BUILD_EXT, "--stock", STOCK, "--out", WORK, ext)
         stock_sites = build_ext.sites
-        build_ext.sites = lambda: {**stock_sites(), **PROBE_SITES}
+        build_ext.sites = lambda sdk: {**stock_sites(sdk), **PROBE_SITES}
         argv = sys.argv
-        sys.argv = ["build_ext.py", "--stock", str(STOCK), "--out", str(WORK), str(PROBE)]
+        sys.argv = ["build_ext.py", *map(str, BUILD_EXT[1:]), "--stock", str(STOCK), "--out", str(WORK), str(PROBE)]
         try:
             build_ext.main()
         finally:

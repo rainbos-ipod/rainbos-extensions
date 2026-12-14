@@ -9,8 +9,8 @@
     python3 tools/catalog.py publish [--out build/catalog] [--remote origin] [--branch catalog]
 
 The registry, catalog/sources.toml, names each extension the catalog lists and its folder. `build` finds each
-registered extension's newest tag, `<id>/vX.Y`, builds the extension as it was at that tag with the firmware
-repository's core/build_ext.py, and writes into --out:
+registered extension's newest tag, `<id>/vX.Y`, builds the extension as it was at that tag with rainbos-tools'
+build_ext.py against the firmware repository's sdk/ (firmware.py finds both), and writes into --out:
 
     catalog.json                 the catalog, in the format catalog/README.md describes
     assets/<id>/<id>.rbx         each extension's container, the asset of its tag's GitHub Release
@@ -339,10 +339,9 @@ def download_release_asset(gh, root, tag, name, dest):
 def build(root, stock, out, repository=None, gh=None, firmware=None):
     """Write the catalog, its assets and the release list into out, or exit naming what is wrong."""
     root, out = Path(root), Path(out)
-    if firmware is None:
-        sys.path.insert(0, str(ROOT))
-        from firmware import FIRMWARE as firmware
-    builder = Path(firmware) / "core" / "build_ext.py"
+    sys.path.insert(0, str(ROOT))
+    import firmware as located  # finds the firmware repository and rainbos-tools, or exits naming them
+    builder = (located.TOOLS / "build_ext.py", "--model", located.MODEL, "--firmware", firmware or located.FIRMWARE)
     registry_repository, sources = load_sources(root)
     repository = repository or os.environ.get("RAINBOS_CATALOG_REPOSITORY") or registry_repository
     if out.exists():
@@ -377,7 +376,7 @@ def build(root, stock, out, repository=None, gh=None, firmware=None):
         if published:
             print(f"{tag}: using the asset already on its release")
         else:
-            built = subprocess.run([sys.executable, builder, "--stock", stock, "--out", work / "ext" / ext_id, folder])
+            built = subprocess.run([sys.executable, *builder, "--stock", stock, "--out", work / "ext" / ext_id, folder])
             if built.returncode:
                 sys.exit(f"{tag}: the build failed; no catalog made")
             assets.mkdir(parents=True, exist_ok=True)

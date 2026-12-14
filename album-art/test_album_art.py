@@ -63,7 +63,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from firmware import CORE, ROOT  # noqa: E402
+from firmware import BUILD_EXT, CORE, ROOT  # noqa: E402
 from paths import EMU, INSTALLER, STOCK, TESTLIB  # noqa: E402
 from test_e2e import AREA_BYTES, png_pixels, run, samples  # noqa: E402
 
@@ -191,7 +191,7 @@ class AlbumArtInEmulator(unittest.TestCase):
                 raise unittest.SkipTest(f"{p} is missing; see core/test_e2e.py")
         WORK.mkdir(parents=True, exist_ok=True)
         run(sys.executable, CORE / "build.py", "--stock", STOCK, "--out", WORK / "core")
-        run(sys.executable, CORE / "build_ext.py", "--stock", STOCK, "--out", WORK, HERE)
+        run(sys.executable, *BUILD_EXT, "--stock", STOCK, "--out", WORK, HERE)
 
         stock_area = WORK / "stock-area.bin"
         stock_area.write_bytes(STOCK.read_bytes().ljust(AREA_BYTES, b"\0"))
@@ -473,7 +473,7 @@ class UpdateAlbumArtInEmulator(unittest.TestCase):
                 raise unittest.SkipTest(f"{p} is missing; see core/test_e2e.py")
         UPDATE.mkdir(parents=True, exist_ok=True)
         run(sys.executable, CORE / "build.py", "--stock", STOCK, "--out", UPDATE / "core")
-        run(sys.executable, CORE / "build_ext.py", "--stock", STOCK, "--out", UPDATE, HERE)
+        run(sys.executable, *BUILD_EXT, "--stock", STOCK, "--out", UPDATE, HERE)
         stock_area = UPDATE / "stock-area.bin"
         stock_area.write_bytes(STOCK.read_bytes().ljust(AREA_BYTES, b"\0"))
         base = UPDATE / "base.bin"
@@ -782,7 +782,7 @@ def firmware_area(work):
     """Builds the core, Album Art and Hold Menu into `work`, and the firmware area with the core."""
     run(sys.executable, CORE / "build.py", "--stock", STOCK, "--out", work / "core")
     for extension in (HERE, HERE.parent / "hold-menu"):
-        run(sys.executable, CORE / "build_ext.py", "--stock", STOCK, "--out", work, extension)
+        run(sys.executable, *BUILD_EXT, "--stock", STOCK, "--out", work, extension)
     stock_area = work / "stock-area.bin"
     stock_area.write_bytes(STOCK.read_bytes().ljust(AREA_BYTES, b"\0"))
     base = work / "base.bin"

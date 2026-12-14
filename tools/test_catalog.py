@@ -4,10 +4,11 @@
     python3 tools/test_catalog.py
 
 The validator and address tests need nothing but Python. The generator and publishing tests make a small git
-repository under build/test-catalog with two extensions copied from here, tag one, and build it with the firmware
-repository's core/build_ext.py, so they need what that needs: Apple's Firmware-4.3.1.1 (RAINBOW_STOCK), clang, ld.lld
-and the arm-none-eabi binutils. Without the firmware they are skipped. Publishing runs against a bare repository standing in
-for GitHub and a stand-in for the gh command that records what it was asked to do.
+repository under build/test-catalog with two extensions copied from here, tag one, and build it with rainbos-tools'
+build_ext.py against the firmware repository, so they need what that needs: Apple's Firmware-4.3.1.1 (RAINBOW_STOCK),
+clang, ld.lld and the arm-none-eabi binutils. Without the firmware they are skipped. Publishing runs against a bare
+repository standing in for GitHub and a stand-in for the gh command that records what it was asked to do. fetch_stock.py,
+the workflow's firmware step, is rainbos-tools' and tested there.
 """
 
 import copy
@@ -218,27 +219,6 @@ class Addresses(unittest.TestCase):
             "void g(void) { asm(\"b 0x0011640c\"); }\n")
         self.assertEqual([p.split(" is ")[0] for p in catalog.address_problems(repo)],
                          ["x: x/x.c:2: 0x1041bab4", "x: x/x.c:6: 0x40000588", "x: x/x.c:7: 0x0011640c"])
-
-
-class FetchStock(unittest.TestCase):
-    """The workflow's firmware step, with a stand-in file, since the real one must not be copied around."""
-
-    def test_url_and_hash(self):
-        import fetch_stock
-        folder = WORK / "fetch"
-        shutil.rmtree(folder, ignore_errors=True)
-        folder.mkdir(parents=True)
-        source = folder / "source.bin"
-        source.write_bytes(b"not apple's firmware")
-        digest = hashlib.sha256(source.read_bytes()).hexdigest()
-        fetch_stock.fetch(folder / "got", url=source.as_uri(), expect=digest)
-        self.assertEqual((folder / "got").read_bytes(), source.read_bytes())
-        with self.assertRaises(SystemExit) as raised:
-            fetch_stock.fetch(folder / "bad", local=source, expect="0" * 64)
-        self.assertIn("SHA-256", str(raised.exception))
-        self.assertFalse((folder / "bad").exists())
-        with self.assertRaises(SystemExit):
-            fetch_stock.fetch(folder / "none")
 
 
 def git(repo, *args):

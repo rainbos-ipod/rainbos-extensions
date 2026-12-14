@@ -32,7 +32,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from firmware import CORE, FIRMWARE, ROOT  # noqa: E402
+from firmware import BUILD_EXT, CORE, FIRMWARE, ROOT  # noqa: E402
 sys.path.insert(0, str(HERE.parent / "crossfeed"))
 from paths import EMU, INSTALLER, STOCK, TESTLIB  # noqa: E402
 from test_e2e import AREA_BYTES, png_pixels, run, screen_rows  # noqa: E402
@@ -76,7 +76,7 @@ def build_area():
     WORK.mkdir(parents=True, exist_ok=True)
     run(sys.executable, CORE / "build.py", "--stock", STOCK, "--out", WORK / "core")
     for ext in (HERE, HERE.parent / "crossfeed"):
-        run(sys.executable, CORE / "build_ext.py", "--stock", STOCK, "--out", WORK, ext)
+        run(sys.executable, *BUILD_EXT, "--stock", STOCK, "--out", WORK, ext)
     stock_area = WORK / "stock-area.bin"
     stock_area.write_bytes(STOCK.read_bytes().ljust(AREA_BYTES, b"\0"))
     base = WORK / "base.bin"
