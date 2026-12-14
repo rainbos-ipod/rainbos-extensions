@@ -42,7 +42,7 @@ static const unsigned short models[] = {0x3301, 0x3302, 0x3303, 0x3304, 0x3305};
 static const unsigned short row_ids[] = {0x3367, 0x336a, 0x336b, 0x336c, 0x336d};
 #define LISTS (sizeof models / sizeof models[0])
 #define DUMP_ROWS 4096
-#define MUSIC_MENU 0x25ee
+#define MUSIC_MENU APPLE_LD(apple_menu_music)
 #define AUDIOBOOKS_ACTION RAINBOS_TAG_ID(APPLE_LD(apple_function_audiobooks))
 #define PROBE_ROWS 40
 static u32 dumped;

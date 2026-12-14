@@ -44,7 +44,7 @@ extern void apple_record_artist(u32 record, u32 *text, u32 *units);
 #define KIND_SORT_ALBUM_ARTIST 29
 
 /* The Music menu, Menu 0x25ee. Album Artists goes after Artists, whose action is F_ARTISTS. */
-#define MUSIC_MENU_ID 0x25ee
+#define MUSIC_MENU_ID APPLE_LD(apple_menu_music)
 
 /* Apple's script globals and functions this uses: the screen controller, the browse object, Artists' opening
  * function, its on-enter handler and the back handler its Menu key runs. Each model numbers them its own way, so
@@ -56,10 +56,10 @@ extern void apple_record_artist(u32 record, u32 *text, u32 *units);
 #define F_DEFAULT_KEYS APPLE_LD(apple_function_default_keys) /* 0x79e */
 #define F_PUSH APPLE_LD(apple_function_push)           /* 0x74a */
 #define F_BACK APPLE_LD(apple_function_back)           /* 0x744 */
-#define TITLE_ELEMENT 0x261f
+#define TITLE_ELEMENT APPLE_LD(apple_view_title)     /* 0x261f */
 #define TITLE_PROVIDER 0x80
-#define HEADER_VIEW 0x261d
-#define LIST_SCREEN 0x2610
+#define HEADER_VIEW APPLE_LD(apple_view_list_header) /* 0x261d */
+#define LIST_SCREEN APPLE_LD(apple_view_artists)     /* 0x2610 */
 /* Artists' keys, each a group and a code, and their handlers. In group 3, Menu and a click on a row; (3, 0x10) and
  * (2, 0x6f) are keys whose inputs ticket 0055 will name. */
 #define GROUP_3 3
