@@ -219,7 +219,8 @@ COUNTERS = {
         "Ch 5 of 5": "7dfade7c70bbcf885a34f86eb3d65a9fc2ec80c720e755bd0da4c1018712181f",
         "Ch 3 of 6": "c3d2a248091fb48f4952e47085ca40580276742c5c2a322eb09c8fbc1e61c122",
         "Ch 5 of 6": "5b99dca6056e067285f365df07431f3324f3dcd0c618e6f58aa019a5ab523af9",
-        "Ch 200 of 200": "",
+        # Needs the core's audiobook fixes (ticket 0229); without them the counter reads Apple's "1 of 1".
+        "Ch 200 of 200": "99d0a37bf911e7debd841a639a00e8c52713510f3c7a7b6925bf3b07ed547eff",
     },
 }[MODEL]
 # With Album Art, below the counter: Apple's podcast Now Playing of "Database chapters", the title, the album and the
