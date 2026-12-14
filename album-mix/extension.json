@@ -1,7 +1,7 @@
 {
   "name": "album-mix",
   "version": "1.0",
-  "models": ["ipod-4g-mono"],
+  "models": ["ipod-4g-mono", "ipod-mini-2g"],
   "display_name": "Album Mix",
   "description": "With Shuffle set to Albums, plays the albums in a random order with each album's songs shuffled.",
   "where": "Settings › Album Mix",
