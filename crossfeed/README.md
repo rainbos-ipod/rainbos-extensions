@@ -46,6 +46,9 @@ channel's low-pass, from slot to slot. Turning Crossfeed on clears the state, an
 with no frames, because Mono Audio, earlier in the chain, is on and ended it. With Crossfeed off the stage returns
 before reading the slot, so the output is stock's sample for sample.
 
+On the iPod Video (5G and 5.5G, RetailOS 1.3) the RainbOS Video core runs the same chain at `0x24ac78`, in the decoder
+step `0x24ab48`, after Apple's EQ and the format step; the item goes after Sound Check there too.
+
 ## The setting
 
 Settings > Crossfeed, after Sound Check, shows Apple's Off or On in the chosen language and flips on Select,
@@ -97,3 +100,7 @@ eleven runs in rainbow-emu and two probe runs, about a minute and a half in all,
   less than 36 a frame, and every frame plays. Skipped without the probe.
 - MP3 at 320 kb/s and AAC at 256 kb/s with Crossfeed on and off: every 5 s window holds exactly 220,500 frames, so
   the output never ran dry, and the two differ.
+
+On the Video, `RAINBOS_MODEL=ipod-video-5g python3 crossfeed/test_crossfeed_video.py` (or `ipod-video-5-5g`) runs
+the same checks on that model, but for the instruction count and the MP3 and AAC runs, which need the 4G mono's
+audio-probe. `videotest.py` says what it needs.

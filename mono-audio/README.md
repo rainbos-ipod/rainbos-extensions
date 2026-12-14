@@ -26,6 +26,9 @@ on, ends the chain: Crossfeed on one signal in both ears would only blur it, and
 that. Crossfeed sees the slot pass with no frames and starts afresh once Mono Audio goes off. With Mono Audio off the
 stage returns before reading the slot, so the output is stock's sample for sample.
 
+On the iPod Video (5G and 5.5G, RetailOS 1.3) the RainbOS Video core runs the same chain at `0x24ac78`, in the decoder
+step `0x24ab48`, after Apple's EQ and the format step; the item goes after Sound Check there too.
+
 ## The setting
 
 Settings > Mono Audio, after Sound Check (after Crossfeed when Crossfeed loaded first), shows Apple's Off or On in
@@ -51,3 +54,7 @@ It checks that a left-only tone plays at half amplitude in both channels, sample
 arithmetic; that with Mono Audio off, and with no extension, the output is stock's; that the setting shows, changes
 and survives a restart; that Mono Audio and Crossfeed load together, with both on giving Mono Audio's output and with
 Crossfeed alone on Crossfeed's; and the cost, when the probe is built.
+
+On the Video, `RAINBOS_MODEL=ipod-video-5g python3 mono-audio/test_mono_audio_video.py` (or `ipod-video-5-5g`) runs
+the same checks on that model, but for the instruction count, which needs the 4G mono's audio-probe. `videotest.py`
+says what it needs.
