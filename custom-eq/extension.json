@@ -1,7 +1,7 @@
 {
   "name": "custom-eq",
   "version": "1.1",
-  "models": ["ipod-4g-mono"],
+  "models": ["ipod-4g-mono", "ipod-mini-2g"],
   "display_name": "Custom EQ",
   "description": "Set five EQ bands yourself, then choose Custom in Settings › EQ.",
   "where": "Settings › Custom EQ",

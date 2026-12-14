@@ -61,3 +61,13 @@ GPIO C4 low on the PP5002, through `RAINBOS_EXTERNAL_POWER()` in the 3G's `rainb
 9.8 COP instructions a frame, 0.43 M a second, 1.8% of the 24 MHz 2.3 runs at while a song plays; rainbos-3g's `docs/research/3g-audio-path.md` has the measurements. The 3G suite:
 
     python3 mono-audio/test_mono_audio_3g.py
+
+## On the mini 2G
+
+The same source builds for the mini 2G's 1.4.1 against rainbos-mini's `sdk/`, as Crossfeed does, with no new names.
+
+```sh
+RAINBOS_MODEL=ipod-mini-2g python3 mono-audio/test_mono_audio.py
+```
+
+runs the suite on rainbow-emu's mini 2G, as Crossfeed's README describes; the cost part is skipped there.

@@ -37,6 +37,11 @@ them; left as it is, the emulator boots as an EU player, whose ceiling Apple set
 Needs what core/test_e2e.py needs, found the same way by core/paths.py, a rainbow-emu with the headphone recording,
 the codec log and --policy-flags (headphone-gain-0208 or later), and a testlib with --full-scale and --volume.
 Everything it writes goes under build/volume-limit.
+
+RAINBOS_MODEL=ipod-mini-2g runs it on the mini 2G (firmware.py, emu_model.py), through the WM8711's headphone gain.
+Apple's 1.4.1 writes the left register alone with LRHPBOTH set, so each change of volume is one write where the 4G
+mono's is two, and an input of 0 is register 0x2f, mute, where the 4G mono's is 0. It needs the firmware's
+core/test_eq.py, which rainbos-mini has from ticket 0229.
 """
 
 import hashlib
@@ -50,15 +55,15 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from firmware import BUILD_EXT, CORE, ROOT  # noqa: E402
-from paths import EMU, INSTALLER, STOCK, TESTLIB  # noqa: E402
-from test_e2e import AREA_BYTES, png_pixels, run, screen_rows  # noqa: E402
+from firmware import BUILD_EXT, ROOT  # noqa: E402
+from paths import EMU, STOCK, TESTLIB  # noqa: E402
+from test_e2e import png_pixels, run, screen_rows  # noqa: E402
 from test_eq import PRESETS, frames  # noqa: E402
+from emu_model import EMU_ARGS, FOUR_G, NEEDS, SCREEN, build_area  # noqa: E402
 
 WORK = ROOT / "build/volume-limit"
 EXT = "RainbOS/ext/volume-limit.rbx"
 CUSTOM_EXT = "RainbOS/ext/custom-eq.rbx"
-SCREEN = range(128)
 
 # The design, from README.md: a limit is a percent of the volume bar, its level that part of Apple's 256, and its
 # register what Apple's 0x14fae0 makes of the level, 0x3e + 59 * (level / 2) / 121.
@@ -69,10 +74,18 @@ def level(percent):
     return percent * 256 // 100
 
 
+# The register Apple writes for an input of 0: 0 on the 4G mono, 0x2f on the mini, both mute.
+MUTE = 0 if FOUR_G else 0x2F
+# The headphone gain writes for one change of volume: left and right on the 4G mono, the left with LRHPBOTH on the
+# mini.
+WRITES_PER_CHANGE = 2 if FOUR_G else 1
+
+
 def register(lvl):
-    """The headphone gain register Apple writes for a level, with no trim: its 0x43dd0 and 0x14fae0."""
+    """The headphone gain register Apple writes for a level, with no trim: its 0x43dd0 and 0x14fae0, the mini's
+    0x43580 and 0x146440."""
     v = min(lvl // 2, 127)
-    return 0x3E + 59 * v // 121 if v else 0
+    return 0x3E + 59 * v // 121 if v else MUTE
 
 
 def adjusted(lvl, percent):
@@ -168,29 +181,28 @@ def limit_file(generation, percent):
 # SHA-256 of the screens, recorded from runs whose screenshots were checked by eye: Settings from Shuffle to Volume
 # Limit, Volume Limit highlighted, showing Off; the list from Off to 75%, Off highlighted and marked; the list from
 # 95% to 70%, 70% highlighted and marked; and Settings again, the row showing 70%.
-SETTINGS_SCREEN = "3700b4fab2af90a8758cd210288b1ad7beb5b43ad1672d23d9ef19aa6aad8dcf"
-LIST_SCREEN = "d8b73548a724090719acf9449b8b2b99ef5b55b264bbc571da3f519d41d0e5f9"
-CHOSEN_SCREEN = "4f42c83b8f0558779e1d5c6d55977cc042a6e1af50bbbf70267c91747978fdf9"
-AFTER_SCREEN = "ffc4b69d5e6d84e69c2113a7a65d5dce719292270b73801a738e6e7921568826"
+# The mini's show five rows: Settings from Repeat to Volume Limit, the list from Off to 80% and from 90% to 70%. Its
+# title is cut to "Volume Li…" on the 138-pixel row, as Apple cuts any long title.
+if FOUR_G:
+    SETTINGS_SCREEN = "3700b4fab2af90a8758cd210288b1ad7beb5b43ad1672d23d9ef19aa6aad8dcf"
+    LIST_SCREEN = "d8b73548a724090719acf9449b8b2b99ef5b55b264bbc571da3f519d41d0e5f9"
+    CHOSEN_SCREEN = "4f42c83b8f0558779e1d5c6d55977cc042a6e1af50bbbf70267c91747978fdf9"
+    AFTER_SCREEN = "ffc4b69d5e6d84e69c2113a7a65d5dce719292270b73801a738e6e7921568826"
+else:
+    SETTINGS_SCREEN = "842e8dc17087fafc8545f932fa2f57e37ba6ca9fbb707f36ca5e84aaabd3bd39"
+    LIST_SCREEN = "29a960660387b6705163b22b65b6fd30c0b21e5a8d7ce8a1ef4d05e150d61916"
+    CHOSEN_SCREEN = "0099a544013d16fb6478c23d38a0c4fa84c8dbafc1393a216cec1433bf79e1ae"
+    AFTER_SCREEN = "99cefe12487cfe14eaba0ca6a4967d52c2c37c30b4b98d4e7759640d9b24409d"
 
 
 def build():
-    for p in (STOCK, EMU, INSTALLER, TESTLIB):
+    for p in NEEDS:
         if not p.exists():
             raise unittest.SkipTest(f"{p} is missing; see core/test_e2e.py")
     WORK.mkdir(parents=True, exist_ok=True)
-    run(sys.executable, CORE / "build.py", "--stock", STOCK, "--out", WORK / "core")
     for ext in (HERE, HERE.parent / "custom-eq"):
         run(sys.executable, *BUILD_EXT, "--stock", STOCK, "--out", WORK, ext)
-    stock_area = WORK / "stock-area.bin"
-    stock_area.write_bytes(STOCK.read_bytes().ljust(AREA_BYTES, b"\0"))
-    base = WORK / "base.bin"
-    for p in (base, base.with_name(base.name + ".json")):
-        p.unlink(missing_ok=True)
-    run(INSTALLER, "backup", "--file", stock_area, "--out", base)
-    area = WORK / "area.bin"
-    run(INSTALLER, "build", "--stock", STOCK, "--base", base, "--patch", WORK / "core/rainbos-core.json",
-        "--out", area)
+    area = build_area(WORK)
     tone = ("--tracks", 5, "--tone", 1000, "--full-scale", "--seconds", 20)
     limit = ("--add", f"{EXT}={WORK / 'volume-limit.rbx'}")
     custom = ("--add", f"{CUSTOM_EXT}={WORK / 'custom-eq.rbx'}")
@@ -226,7 +238,7 @@ def emulate(area, runs, at_once=4):
             firmware = STOCK if name.startswith("stock") else area
             policy = [] if name.startswith("eu-") else ["--policy-flags", "0"]
             procs[name] = subprocess.Popen(
-                [str(EMU), "--firmware", str(firmware), "--disk", str(WORK / disk), "--board", "0x50013",
+                [str(EMU), "--firmware", str(firmware), "--disk", str(WORK / disk), *EMU_ARGS,
                  "--quiet", "--power", "battery", *policy, "--script", str(WORK / f"{name}.txt"), "--out", str(out),
                  "--save-disk", str(WORK / f"{name}.img")],
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -252,11 +264,12 @@ def rms_db(samples):
 
 
 def gain_writes(log):
-    """The codec log's writes to the headphone gain: (time in us, register, value)."""
+    """The codec log's writes to the headphone gain: (time in us, register, value). On the mini, without the write
+    of 0x180, gain 0, that sets the codec up at start-up, before Apple sets any volume."""
     out = []
     for line in log.splitlines():
         us, reg, value = line.split()
-        if reg in ("R02", "R03"):
+        if reg in ("R02", "R03") and (FOUR_G or int(value, 16) & 0x7F):
             out.append((int(us), reg, int(value, 16)))
     return out
 
@@ -328,7 +341,7 @@ class VolumeLimitInEmulator(unittest.TestCase):
     def test_off_writes_the_codec_as_stock_does(self):
         stock = [line.split()[1:] for line in self.codec("stock-still").splitlines()]
         self.assertEqual([line.split()[1:] for line in self.codec("off-still").splitlines()], stock)
-        self.assertGreaterEqual(len(gain_writes(self.codec("stock-still"))), 2)
+        self.assertGreaterEqual(len(gain_writes(self.codec("stock-still"))), WRITES_PER_CHANGE)
         for name in ("stock", "none", "off"):
             with self.subTest(name):
                 writes = gain_writes(self.codec(name))
@@ -385,7 +398,7 @@ class VolumeLimitInEmulator(unittest.TestCase):
         after = [(t, v & 0x7F) for t, _, v in writes if chosen <= t < raised]
         # Apple's level stays at the top of the boosted range, so only the spoiled cache makes the driver write;
         # the write comes within a slot, 26 ms, of Select's release, 100 ms after the press.
-        self.assertEqual([v for _, v in after], [cap, cap])
+        self.assertEqual([v for _, v in after], [cap] * WRITES_PER_CHANGE)
         self.assertLess(after[0][0] - chosen, 100_000 + 26_000 + 10_000)
         self.assertEqual([w for w in writes if w[0] >= raised], [])
         self.assertAlmostEqual(self.level_db("live", "before-hp.wav", 1), expected_db(register(FULL)),
