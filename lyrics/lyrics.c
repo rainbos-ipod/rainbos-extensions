@@ -92,9 +92,9 @@ extern u32 apple_ms(void);
  * its vtable + 0x48, as Apple's 0xa0ae8 does when a track starts, and draws nothing while it measures empty. */
 #define TYPE_STR 0x53747220u
 #define PROVIDER_CHANGED 0x48
-#define STR_TITLE 0x5001
-#define STR_LENGTH 0x5002
-#define STR_TEXT 0x5004
+#define STR_TITLE APPLE_LD(apple_string_notes_title)   /* 3.1.1's 0x5001 */
+#define STR_LENGTH APPLE_LD(apple_string_notes_length) /* 0x5002 */
+#define STR_TEXT APPLE_LD(apple_string_notes_text)     /* 0x5004 */
 
 #define READ 1
 #define FROM_START (-1)

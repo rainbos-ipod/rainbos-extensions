@@ -54,7 +54,7 @@ extern int apple_view_shown(u32 view);
 #define PREFS APPLE_LD(apple_preferences)
 /* Now Playing's counter: its string ID, the provider's buffer for it, and where, inside the provider, the view asking
  * for it is. */
-#define STR_COUNTER 0x3326
+#define STR_COUNTER APPLE_LD(apple_string_np_counter) /* 3.1.1's 0x3326 */
 #define PROVIDER_COUNTER 0x1480
 #define SP_VIEW 0x428
 #define SDRAM 0x10000000u
