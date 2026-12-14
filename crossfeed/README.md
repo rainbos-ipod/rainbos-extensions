@@ -97,3 +97,13 @@ eleven runs in rainbow-emu and two probe runs, about a minute and a half in all,
   less than 36 a frame, and every frame plays. Skipped without the probe.
 - MP3 at 320 kb/s and AAC at 256 kb/s with Crossfeed on and off: every 5 s window holds exactly 220,500 frames, so
   the output never ran dry, and the two differ.
+
+## On the 3G
+
+The same source builds for the iPod 3G against rainbos-3g's `sdk/` (ticket 0250). 2.3 runs its DSP chain, and so
+the core's audio stages, on the COP rather than the CPU; the stage sees the same 16-bit stereo slots after Apple's
+EQ. Its Settings row comes after Sound Check, as on the 4G, and the setting file is not written on FireWire power,
+GPIO C4 low on the PP5002, through `RAINBOS_EXTERNAL_POWER()` in the 3G's `rainbos.h`. In rainbow-emu it costs
+34.5 COP instructions a frame, 1.52 M a second, 6.3% of the 24 MHz 2.3 runs at while a song plays; rainbos-3g's `docs/research/3g-audio-path.md` has the measurements. The 3G suite:
+
+    python3 crossfeed/test_crossfeed_3g.py
