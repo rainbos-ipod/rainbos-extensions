@@ -53,12 +53,22 @@ extern void apple_gc_done(u32 *gc, u32 zero);
 #define LIST_COMMANDER 0x14
 #define LIST_COUNT_ID 0x1c
 #define LIST_CONTENT 0x58
+#ifdef RAINBOS_MODEL_IPOD_4G_COLOR
+/* 1.2.1's list view has a word more before + 0x78: its draw, wheel and to-top code reads each field below 4 later. */
+#define LIST_VISIBLE 0x7c
+#define LIST_CURSOR 0x94
+#define LIST_FIRST 0xa0
+#define LIST_ROWS 0xa4
+#define LIST_WENT 0xa8
+#define LIST_ACCEL 0xe8
+#else
 #define LIST_VISIBLE 0x78
 #define LIST_CURSOR 0x90
 #define LIST_FIRST 0x9c
 #define LIST_ROWS 0xa0
 #define LIST_WENT 0xa4
 #define LIST_ACCEL 0xe4
+#endif
 #define LIST_SELECT 0x120
 #define CURSOR_ROW 0x11c
 
@@ -86,7 +96,11 @@ static const unsigned short manager_filters[] = {0x70, 0x270, 0x470, 0x670};
 #define SONGS 0x3301
 #define ARTISTS 0x3304
 static const unsigned short count_ids[] = {SONGS, 0x3302, 0x3303, ARTISTS, 0x3305};
+#ifdef RAINBOS_MODEL_IPOD_4G_COLOR
+static const unsigned short row_ids[] = {0x336f, 0x3372, 0x3373, 0x3374, 0x3375};
+#else
 static const unsigned short row_ids[] = {0x3367, 0x336a, 0x336b, 0x336c, 0x336d};
+#endif
 #define LISTS (sizeof count_ids / sizeof count_ids[0])
 
 /* Lists of fewer names than this scroll as on stock. */
@@ -128,17 +142,26 @@ static u32 word(u32 address) { return *(volatile u32 *)address; }
 
 static u32 method(u32 object, u32 slot) { return word(object) + word(word(object) + slot); }
 
+/* A timer's address as Apple's timers take it. 1.2.1's never fire for a timer named by its address in the alias at 0,
+ * where an extension is linked; through SDRAM's own window they do (seen in rainbow-emu). */
+#ifdef RAINBOS_MODEL_IPOD_4G_COLOR
+#define SDRAM_WINDOW 0x10000000u
+#define TIMER(t) ((u32 *)((u32)(t) | SDRAM_WINDOW))
+#else
+#define TIMER(t) (t)
+#endif
+
 static u32 *timer_for(u32 list)
 {
     u32 i;
     for (i = 0; i < TIMERS && timers[i].list; i++)
         if (timers[i].list == list)
-            return timers[i].timer;
+            return TIMER(timers[i].timer);
     if (i == TIMERS)
         return 0;
     timers[i].list = list;
-    apple_timer_init(list, timers[i].timer, 0);
-    return timers[i].timer;
+    apple_timer_init(list, TIMER(timers[i].timer), 0);
+    return TIMER(timers[i].timer);
 }
 
 static u32 cursor_row(u32 list)
@@ -395,7 +418,7 @@ static int is_timer_event(u32 list, u32 event)
         if (timers[i].list == list) {
             if (word(event + EVENT_TYPE) != TIMER_EVENT || !(part = apple_view_find(event, EVENT_PART)))
                 return 0;
-            return word(part + PART_TIMER) == (u32)timers[i].timer;
+            return word(part + PART_TIMER) == (u32)TIMER(timers[i].timer);
         }
     return 0;
 }

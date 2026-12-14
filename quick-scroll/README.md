@@ -113,3 +113,15 @@ more than one an event, and that an event of 16 positions moves one letter. It c
 goes on from the row, and that an extension's list on the same screens scrolls as the core shows it. On a 100-track
 disk it compares slow scrolling and a short list with Apple's firmware, and the core without Quick Scroll with
 Apple's firmware. On 20,000 tracks it times opening Songs and a jump and compares the heap used with the core alone.
+
+On the 4G Color (ticket 0237), `test_quick_scroll_color.py` builds rainbos-color's core and Quick Scroll for
+`ipod-4g-color` and runs a 600-song disk three times with the same inputs, with Quick Scroll, on the core alone and on
+Apple's firmware: a slow turn, a fast spin into letter mode, a step, a pause past its end, and a fast spin of
+Artists, too short for letters. Behind `RAINBOS_MODEL_IPOD_4G_COLOR`, which rainbos-tools' `build_ext.py` defines,
+the code takes 1.2.1's list view fields, a word later from `+0x78` on, and its row strings, 3.1.1's plus 8, and names
+its timer through SDRAM's window at `0x10000000`: on 1.2.1 a timer named by its address in the alias at 0, where the
+extension is linked, never fires, and the letter would stay up until the wheel moved again.
+
+```sh
+python3 quick-scroll/test_quick_scroll_color.py
+```
