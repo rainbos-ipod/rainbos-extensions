@@ -64,17 +64,21 @@ full at the limit, as it is at 216 on an EU player, and the wheel's request goes
 The limit is kept in two files, `RainbOS\vollim0.set` and `RainbOS\vollim1.set`, each 20 bytes: the magic `RVL1`, a
 generation and its complement, the percent (0 for Off) and its complement. At start-up the newest good copy wins. A
 save writes the other file with the next generation, so a torn write leaves the previous limit, and the list saves
-once when it closes, not at each row. With no good copy the limit is Off. As the core does, it writes nothing on
-FireWire or USB power; a change made on a charger holds until the next restart.
+once when it closes, not at each row. With no good copy the limit is Off. As the core does, the list writes nothing
+on FireWire or USB power; a change made on a charger holds until the next restart.
 
 Settings > Reset All Settings sets the limit back to Off, as it sets Apple's own settings back (ticket 0211). A hook
 at `site_reset_all_settings`, `0xbec8c` in the native behind Reset, runs as Reset is chosen, before Apple puts its
 preferences back to their defaults. It lifts the cap and puts Apple's ceiling and the bar's copy back to Apple's,
 since Apple's reset clears its preferences only up to `+0xb44` and leaves the ceiling at `+0xb48` where the
 extension lowered it. When a limit was saved, it writes Off to the other file and then to the first, so both hold
-Off and a torn second write still leaves Off. On FireWire or USB power it writes nothing, logs `volume-limit: Reset
-All Settings, Off not saved`, and the saved limit comes back at the next restart. A song playing through the reset
-keeps its gain until the wheel moves, as with any higher limit.
+Off and a torn second write still leaves Off. Since version 1.1 it does so on FireWire or USB power too (ticket
+0267), so the limit stays Off after the next restart wherever the reset was made. The core writes nothing on
+external power because a computer may have the volume mounted, but the reset runs from Apple's menu, and while a
+computer holds the volume Apple shows "Do not disconnect" and leaves its menus. The emulator shows this for a
+computer on USB; for a computer on FireWire it is unchecked until a test on a player. If a write fails it logs
+`volume-limit: Reset All Settings, Off not saved`. A song playing through the reset keeps its gain until the wheel
+moves, as with any higher limit.
 
 At boot it logs to `RainbOS/load.txt` `volume-limit: Volume Limit after EQ, 70% (register 0x69)` or `... Off`, and
 `volume-limit: RainbOS\vollim0.set and vollim1.set hold no good copy; Volume Limit Off` when the files are there but

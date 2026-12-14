@@ -26,7 +26,7 @@ extern u32 apple_volume_set(u32 audio, u32 level, u32 balance, u32 force);
 
 #define OPEN_READ 1
 #define OPEN_WRITE 2
-/* GPIO C2 is low on FireWire power and D3 high on USB power; the core writes nothing then, and nor does this. */
+/* GPIO C2 is low on FireWire power and D3 high on USB power; the core writes nothing then, and nor does the list. */
 #define GPIOC_INPUT (*(volatile u32 *)0x6000d038)
 #define GPIOD_INPUT (*(volatile u32 *)0x6000d03c)
 /* A model whose pins differ says how to read them in its rainbos.h. */
@@ -156,14 +156,12 @@ static u32 load(void)
 }
 
 /* Writes the limit to the slot that does not hold the newest good copy, so a torn write leaves that copy. Returns 1
- * if it reached the file. On external power it stays in memory, as the core's writes do. */
-static u32 save(void)
+ * if it reached the file. */
+static u32 write_limit(void)
 {
     u32 slot = newest == 0 ? 1 : 0, gen = generation + 1;
     u32 f[FILE_WORDS] = {MAGIC, gen, ~gen, percent[limit], ~(u32)percent[limit]};
     int fd, wrote;
-    if (RAINBOS_EXTERNAL_POWER())
-        return 0;
     fd = apple_open(apple_current_volume(), path[slot], OPEN_WRITE);
     if (fd < 0)
         return 0;
@@ -174,6 +172,12 @@ static u32 save(void)
         generation = gen;
     }
     return wrote;
+}
+
+/* The list's save. On external power the limit stays in memory, as the core's writes do. */
+static u32 save(void)
+{
+    return RAINBOS_EXTERNAL_POWER() ? 0 : write_limit();
 }
 
 /* Apple's ceiling and the bar's copy of it: the smaller of Apple's own and the limit's level. */
@@ -256,8 +260,12 @@ static void closed(void)
 
 /* Settings > Reset All Settings, as Apple is about to put its preferences back to their defaults: the limit goes
  * back to Off with them, and Apple's ceiling and the bar's copy, which Apple's reset leaves, go back to Apple's. Off
- * goes to both files, the older first, so a torn write leaves Off in the other. A song playing keeps its gain until
- * the wheel moves, as with any higher limit. */
+ * goes to both files, the older first, so a torn write leaves Off in the other, on battery and on FireWire or USB
+ * power alike (ticket 0267). The core's rule against writing on external power is there because a computer may
+ * have the volume mounted; this runs from Apple's menu in the interface task, and Apple leaves its menus while a
+ * computer has the volume ("Do not disconnect"), so no computer should hold it here. rainbow-emu shows that for a
+ * computer on USB; a computer on FireWire is unchecked until a player test, since the emulator has no FireWire bus.
+ * A song playing keeps its gain until the wheel moves, as with any higher limit. */
 void on_reset_all_settings(u32 *r)
 {
     (void)r;
@@ -266,9 +274,9 @@ void on_reset_all_settings(u32 *r)
     set_ceiling(1);
     if (!limit_saved)
         return;
-    if (save()) {
+    if (write_limit()) {
         limit_saved = 0;
-        save();
+        write_limit();
     } else {
         rb->log("volume-limit: Reset All Settings, Off not saved");
     }
