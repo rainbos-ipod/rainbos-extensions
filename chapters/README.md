@@ -75,9 +75,8 @@ position it moves to. It checks:
 On the 4G Color (ticket 0237), `test_chapters_color.py` builds rainbos-color's core, Chapters and Up Next for
 `ipod-4g-color` and runs the same runs but art (the Color's art is Apple's): track, database, many, none, removed,
 crossing, plain and song, with 1.2.1's seek probe at `0xc3798` and the audio object at its address on a FAT32 disk.
-Now Playing's counter is the Color's `0x332a`. "Many chapters" lists and plays its 200 chapters, but Now Playing
-counts them only once the Color's core has the long audiobook fixes (ticket 0235); until then it shows Apple's
-"1 of 1" there, and the test checks for that.
+Now Playing's counter is the Color's `0x332a`. "Many chapters" lists, plays and counts its 200 chapters with the
+Color's core's long audiobook fixes (ticket 0235).
 
 ```sh
 python3 chapters/test_chapters_color.py

@@ -143,11 +143,10 @@ COUNTERS = {
     "Ch 5 of 5": "7a73c5820c4afad481cf327727f77208f83b85a51a72293750e2c5944579925b",
     "Ch 3 of 6": "4117cc1ecf97e9920fbd524cb098812a30ef1dc41b8319bbe095da7b750359b9",
     "Ch 5 of 6": "b799558485feabe5826dd4b82cbc656d136ef34d88ef8e3a6ef0f41894ad5108",
+    "Ch 200 of 200": "9a22b7caa8dd9e9c01a88e513b36c9afd4ded2d39a5cdf3ffc07b3c96df005ac",
 }
-# Apple's chapter getter stops at 127 chapters, so "Many chapters" counts its chapters only with the core's long
-# audiobook fixes, which RainbOS 4G's core carries as AUDIOBOOK_FIXES and the Color's gets in ticket 0235. Without them
-# Now Playing keeps Apple's "1 of 1" for it, though the list and the seek to Chapter 200 work.
-AUDIOBOOK_FIXES = hasattr(emu_model.core_build, "AUDIOBOOK_FIXES")
+# Apple's chapter getter stops at 127 chapters; the core's long audiobook fixes (ticket 0235) raise its caps, so
+# "Many chapters" counts all 200.
 
 
 class ChaptersOnTheColor(unittest.TestCase):
@@ -216,12 +215,8 @@ class ChaptersOnTheColor(unittest.TestCase):
     def test_the_counter_reads_the_chosen_chapter_and_follows_next_and_previous(self):
         for name, shot, text in (("database", "np.png", "Ch 4 of 5"), ("database", "next.png", "Ch 5 of 5"),
                                  ("database", "previous.png", "Ch 3 of 5"), ("track", "np-chosen.png", "Ch 3 of 6"),
-                                 ("track", "np-chosen2.png", "Ch 5 of 6")):
+                                 ("track", "np-chosen2.png", "Ch 5 of 6"), ("many", "np.png", "Ch 200 of 200")):
             self.assertEqual(self.counter(name, shot), COUNTERS.get(text), f"{name} {shot}: {text}")
-        if AUDIOBOOK_FIXES:
-            self.assertNotEqual(self.counter("many", "np.png"), COUNTERS["1 of 1"])
-        else:
-            self.assertEqual(self.counter("many", "np.png"), COUNTERS["1 of 1"])
 
     def test_the_counter_changes_as_playback_crosses_a_chapter(self):
         self.assertEqual(self.counter("crossing", "first.png"), COUNTERS.get("Ch 1 of 5"))
