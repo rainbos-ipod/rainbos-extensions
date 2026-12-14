@@ -95,7 +95,8 @@ extensions as before.
 
 `python3 tools/catalog.py build --stock <Firmware-4.3.1.1>` reads the registry and, for each extension, its newest
 tag `<id>/vX.Y`. It extracts the extension's folder as it was at that tag, checks that its `extension.json` has the
-tag's version and every field the catalog needs, builds it with the firmware repository's `core/build_ext.py`, and
+tag's version and every field the catalog needs, builds it with rainbos-tools' `build_ext.py` against the firmware
+repository's `sdk/`, and
 writes `build/catalog/catalog.json`, the containers in `build/catalog/assets/<id>/<id>.rbx`, and
 `build/catalog/releases.json`, the tags to release. An extension with no tag is left out. A bad tag stops the build
 with nothing written, so the published catalog keeps its last good version until the tag is fixed: delete the tag,
@@ -118,8 +119,9 @@ An unchanged catalog makes no commit.
 [`catalog.yml`](../.github/workflows/catalog.yml) runs on a pushed `<id>/vX.Y` tag, on a change to `sources.toml` on
 `main`, and by hand. Its `check` job, which every pull request runs too, checks the registry and that no extension
 writes an Apple address as a number ([CONTRIBUTING.md](../CONTRIBUTING.md#apple-addresses)), and runs
-`tools/test_catalog.py`; it needs no firmware. Its `publish` job checks out the firmware repository beside this
-one, installs `lld` and the ARM binutils, fetches Apple's firmware with `tools/fetch_stock.py`, and runs `build
+`tools/test_catalog.py`; it needs no firmware. Its `publish` job checks out the firmware repository and
+[rainbos-tools](https://github.com/rainbos-ipod/rainbos-tools) beside this one, installs `lld` and the ARM binutils,
+fetches Apple's firmware with rainbos-tools' `fetch_stock.py`, and runs `build
 --reuse-releases`, `validate` and `publish`.
 
 Building needs Apple's Firmware-4.3.1.1, which never goes in a repository. The workflow downloads it from the

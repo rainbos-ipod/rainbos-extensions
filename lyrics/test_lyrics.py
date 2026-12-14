@@ -35,7 +35,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from firmware import CORE, ROOT  # noqa: E402
+from firmware import BUILD_EXT, CORE, ROOT  # noqa: E402
 from paths import EMU, INSTALLER, STOCK, TESTLIB  # noqa: E402
 from test_e2e import AREA_BYTES, png_pixels, run, samples, screen_rows  # noqa: E402
 
@@ -96,7 +96,7 @@ def build(work=WORK):
     work.mkdir(parents=True, exist_ok=True)
     run(sys.executable, CORE / "build.py", "--stock", STOCK, "--out", work / "core")
     for ext in ("lyrics", "album-art", "chapters", "long-names"):
-        run(sys.executable, CORE / "build_ext.py", "--stock", STOCK, "--out", work, HERE.parent / ext)
+        run(sys.executable, *BUILD_EXT, "--stock", STOCK, "--out", work, HERE.parent / ext)
     stock_area = work / "stock-area.bin"
     stock_area.write_bytes(STOCK.read_bytes().ljust(AREA_BYTES, b"\0"))
     base = work / "base.bin"

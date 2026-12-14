@@ -30,8 +30,10 @@ you want. To change them later, open the installer again.
 # For developers
 
 Each folder is one extension: its C source, its `extension.json`, a README and an end-to-end test in rainbow-emu.
-The core, the SDK and the build tools live in the firmware repository,
-[rainbos-4g](https://github.com/rainbos-ipod/rainbos-4g). Start a new extension from `extensions/hello` there, and
+The core and the SDK live in the firmware repository, [rainbos-4g](https://github.com/rainbos-ipod/rainbos-4g), and
+the build and test tools every model shares, `build_ext.py`, testlib, `regress.py` and `fetch_stock.py`, in
+[rainbos-tools](https://github.com/rainbos-ipod/rainbos-tools). Start a new extension from `extensions/hello` in
+rainbos-4g, and
 see [CONTRIBUTING.md](CONTRIBUTING.md) to add one by pull request.
 
 A built `.rbx` holds the Apple instruction each hook displaces, so `build/` is a build product. Never commit it, and
@@ -59,43 +61,52 @@ never commit Apple's firmware.
 `hello`, the smallest example, stays in the firmware repository beside the core, whose tests build it. Its
 `extensions/hello` is the place to start when writing a new extension.
 
-## Finding the firmware repository
+## Finding the firmware repository and the tools
 
-The extensions build against the firmware repository's `sdk/` with its `core/build_ext.py`, and their tests use its
-testlib and its core test helpers (`core/paths.py`, `core/test_e2e.py`).
-[`firmware.py`](firmware.py) finds the firmware repository through `RAINBOS_FIRMWARE`, by default `rainbos-4g`
-beside this repository, and puts its `core/` on the import path for the tests. The firmware repository finds this one
-the same way, through `RAINBOS_EXTENSIONS`, by default `rainbos-extensions` beside it, for `tools/release.py` and
-for the core tests that boot these extensions.
+The extensions build against the firmware repository's `sdk/` with rainbos-tools' `build_ext.py`, and their tests
+use rainbos-tools' testlib and the firmware's core test helpers (`core/paths.py`, `core/test_e2e.py`).
+[`firmware.py`](firmware.py) finds both, each through a variable or else a checkout beside this repository, puts
+rainbos-tools and the firmware's `core/` on the import path for the tests, and passes rainbos-tools on to the
+firmware's `core/build.py`. The firmware repository finds this one the same way, through `RAINBOS_EXTENSIONS`, by
+default `rainbos-extensions` beside it, for rainbos-tools' `release.py` and for the core tests that boot these
+extensions.
+
+| Finds | Variable | Default |
+|---|---|---|
+| the firmware repository, for `sdk/`, `core/build.py` and the core's test helpers | `RAINBOS_FIRMWARE` | `../rainbos-4g` |
+| the shared tools, for `build_ext.py`, testlib, `regress.py` and `fetch_stock.py` | `RAINBOS_TOOLS` | `../rainbos-tools` |
 
 ```sh
-~/code/rainbos-4g            # the firmware repository
-~/code/rainbos-extensions    # this repository
+cd ~/code
+git clone https://github.com/rainbos-ipod/rainbos-4g          # the firmware repository
+git clone https://github.com/rainbos-ipod/rainbos-tools       # the shared tools
+git clone https://github.com/rainbos-ipod/rainbos-extensions  # this repository
 ```
 
-In the extensions' READMEs and tests, `core/`, `sdk/`, `research/` and `tools/` mean the firmware repository's.
+`build_ext.py --model` picks the model an extension is built for, by the installer's model id; the tests build for
+`ipod-4g-mono`, the one model so far. In the extensions' READMEs and tests, `core/`, `sdk/` and `research/` mean the
+firmware repository's, and `testlib` rainbos-tools'.
 
 ## Build and test
 
 ```sh
 S=~/ipod-research/4g-mono/stock/Firmware-4.3.1.1
-python3 ../rainbos-4g/core/build_ext.py --stock $S --out build/ext gapless   # one extension, to build/ext/gapless.rbx
-python3 gapless/test_gapless.py                                                # one extension's test
-python3 regress.py -j 2                                                        # every test, two at a time
+python3 ../rainbos-tools/build_ext.py --stock $S --out build/ext gapless   # one extension, to build/ext/gapless.rbx
+python3 gapless/test_gapless.py                                             # one extension's test
+python3 regress.py -j 2                                                     # every test, two at a time
 ```
 
 Each test needs what the firmware's `core/test_e2e.py` needs: Apple's Firmware-4.3.1.1 (`RAINBOW_STOCK`), a built
-rainbow-emu (`RAINBOW_EMU`), the installer's command line (`RAINBOW_INSTALLER`) and the firmware repository's built
-testlib (`cd tools/testlib && cargo build --release` there). Some need a research probe built in the firmware
-repository as well; each test's docstring says which. Everything a test writes goes under `build/` here.
-`regress.py` runs every test through the firmware repository's `tools/regress.py`, with each test's output in
+rainbow-emu (`RAINBOW_EMU`), the installer's command line (`RAINBOW_INSTALLER`) and rainbos-tools' built testlib
+(`cd testlib && cargo build --release` there). Some need a research probe built in the firmware repository as well;
+each test's docstring says which. Everything a test writes goes under `build/` here.
+`regress.py` runs every test through rainbos-tools' `regress.py`, with each test's output in
 `build/regress/`. `RAINBOW_DISK_FORMAT=hfs python3 regress.py` runs them on Mac-formatted disks, an Apple partition
 map and HFS+, in place of FAT32.
 
 ## Releases and versions
 
-The firmware repository's `tools/release.py` builds a release from both repositories: the core, hello and every
-extension here. When you change an extension's code, raise its `version` in its `extension.json` in the same commit,
+rainbos-tools' `release.py` builds a release from both repositories: the core, hello and every extension here. When you change an extension's code, raise its `version` in its `extension.json` in the same commit,
 as the firmware README's [Extension versions](https://github.com/rainbos-ipod/rainbos-4g/blob/main/README.md#extension-versions) describes; the release
 tool refuses a changed `.rbx` whose version did not change.
 
