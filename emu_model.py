@@ -37,7 +37,6 @@ else:
     SCREEN = range(110)
 
 
-
 def build_area(work):
     """Builds the core into work/core and writes work/area.bin, Apple's firmware with the core. Returns its path."""
     run(sys.executable, CORE / "build.py", "--stock", STOCK, "--out", work / "core")
