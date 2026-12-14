@@ -43,7 +43,15 @@ Format 1. A JSON object, UTF-8:
       "sha256": "…64 lower-case hex digits…",
       "size": 3820,
       "source": "https://github.com/rainbos-ipod/rainbos-extensions/tree/up-next/v1.1/up-next",
-      "menu_item": {"menu": "Music", "after": "Audiobooks", "label": "Up Next"}
+      "menu_item": {"menu": "Music", "after": "Audiobooks", "label": "Up Next"},
+      "files": {
+        "ipod-4g-mono": {
+          "min_api": "1.8",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/up-next/v1.1/up-next.rbx",
+          "sha256": "…the same as the entry's…",
+          "size": 3820
+        }
+      }
     }
   ]
 }
@@ -53,7 +61,8 @@ Format 1. A JSON object, UTF-8:
 |---|---|---|
 | `format` | required | `1`. A later format that an app can't read gets a new number; the app refuses a format it doesn't know. |
 | `repository` | required | The GitHub repository the links start at, https, no trailing slash. |
-| `extensions` | required | One entry per extension, sorted by id. An extension appears once, at its newest tag. |
+| `extensions` | required | One entry per extension whose `models` holds `ipod-4g-mono`, sorted by id. An extension appears once, at its newest tag. |
+| `other_extensions` | optional | The same for the extensions whose `models` doesn't hold `ipod-4g-mono`; absent while there are none. Apps from before `files` offer every entry in `extensions` to the 4G mono, so these entries are kept where those apps don't look. An id appears once across both lists. |
 
 Each entry:
 
@@ -65,11 +74,12 @@ Each entry:
 | `where` | required | Where on the iPod the person finds it, such as "Music › Up Next". |
 | `version` | required | `"major.minor"`, each 0 to 65535, compared as numbers (`1.10` is newer than `1.9`). The `.rbx`'s version trailer holds the same. |
 | `models` | required | The model ids it is for, from `models` in `extension.json`, such as `["ipod-4g-mono"]`: the ids of the installer's model entries, listed in `MODELS` in `tools/catalog.py`. A tag made before `extension.json` had `models` was built for the 4G mono, so its entry lists `["ipod-4g-mono"]`. |
-| `min_api` | required | `"major.minor"`, the RainbOS API the `.rbx` was built against, from its header. The core loads it when the core's API has the same major and a minor at least this one. |
+| `min_api` | required in `extensions` | `"major.minor"`, the RainbOS API the 4G mono's `.rbx` was built against, from its header. The core loads it when the core's API has the same major and a minor at least this one. |
 | `tag` | required | `<id>/v<version>`, the git tag it was built from. |
-| `url` | required | `<repository>/releases/download/<tag>/<id>.rbx`, the tag's GitHub Release asset. |
-| `sha256` | required | SHA-256 of the `.rbx`, lower-case hex. |
-| `size` | required | The `.rbx`'s length in bytes. |
+| `url` | required in `extensions` | `<repository>/releases/download/<tag>/<id>.rbx`, the 4G mono's `.rbx`, an asset of the tag's GitHub Release. |
+| `sha256` | required in `extensions` | SHA-256 of the 4G mono's `.rbx`, lower-case hex. |
+| `size` | required in `extensions` | The 4G mono's `.rbx`'s length in bytes. |
+| `files` | required | Each model's `.rbx`, by model id, one for each id in `models`: its `min_api`, `url`, `sha256` and `size`, as above. The 4G mono's is `<id>.rbx` and the same as the entry's own four fields; another model's is `<id>-<model>.rbx`, an asset of the same release, built against that model's firmware repository's `sdk/`, so its `min_api` is on that model's core. |
 | `source` | optional | The extension's folder at the tag, for a "view source" link. |
 | `menu_item` | optional | `{"menu", "after", "label"}`: the item it adds to `Music` or `Settings`, after the item labelled `after`, for the installer's preview. |
 | `developer` | optional | `true` for an extension only developers want; the app hides it. |
@@ -79,15 +89,18 @@ These are the fields the release folder's `extensions/<id>.json` already gives t
 `.rbx` and how to check it. No other fields appear; a new one needs a validator change, and one the app must
 understand needs a new format number. `models` was added within format 1: apps from before it ignore fields they
 don't know, and every entry then was for the 4G mono, the only model those apps install, so they offer the same
-extensions as before.
+extensions as before. `files` and `other_extensions` were added within format 1 the same way (ticket 0227). Apps from
+before them read `extensions` and each entry's own `min_api`, `url`, `sha256` and `size`, which stay the 4G mono's,
+so they still get the same containers from the same links.
 
 ### What the app does with it
 
 1. Read `catalog.json`; refuse a `format` it doesn't know.
-2. Refuse an entry without `models`, and offer only the entries whose `models` holds the attached player's model
-   id and whose `min_api` the firmware being installed supports: same major, minor at most the core's.
-   Hide `developer` entries.
-3. Download each chosen `url`, and refuse the file unless its length is `size` and its SHA-256 is `sha256`.
+2. Read `extensions` and `other_extensions`. Refuse an entry without `models`, and offer only the entries whose
+   `models` holds the attached player's model id, that have a file for it in `files`, and whose file's `min_api`
+   the firmware being installed supports: same major, minor at most the core's. An entry without `files`, from a
+   catalog made before it, has the 4G mono's file alone, in its own fields. Hide `developer` entries.
+3. Download the chosen file's `url`, and refuse it unless its length is `size` and its SHA-256 is `sha256`.
 4. Compare `version` with the version trailer of the `.rbx` already on the player, as it does now, and
    update only when the catalog's is newer.
 
@@ -95,22 +108,26 @@ extensions as before.
 
 `python3 tools/catalog.py build --stock <Firmware-4.3.1.1>` reads the registry and, for each extension, its newest
 tag `<id>/vX.Y`. It extracts the extension's folder as it was at that tag, checks that its `extension.json` has the
-tag's version and every field the catalog needs, builds it with rainbos-tools' `build_ext.py` against the firmware
-repository's `sdk/`, and
-writes `build/catalog/catalog.json`, the containers in `build/catalog/assets/<id>/<id>.rbx`, and
-`build/catalog/releases.json`, the tags to release. An extension with no tag is left out. A bad tag stops the build
+tag's version and every field the catalog needs, and builds it with rainbos-tools' `build_ext.py --model <id>` once
+for each model in `models`, against that model's firmware repository's `sdk/`: for the 4G mono, rainbos-4g, found
+as `firmware.py` finds it; for another model, the repository rainbos-tools' `models.py` names, found by the model's
+variable or beside rainbos-tools. Each model needs Apple's firmware for the hook sites: `--stock FILE` gives the 4G
+mono's and `--stock <model>=FILE` another model's, and a model without one stops the build. It writes
+`build/catalog/catalog.json`, the containers in `build/catalog/assets/<id>/<id>.rbx` (the 4G mono's) and
+`assets/<id>/<id>-<model>.rbx` (another model's), and `build/catalog/releases.json`, each tag and asset to
+release. An extension with no tag is left out. A bad tag stops the build
 with nothing written, so the published catalog keeps its last good version until the tag is fixed: delete the tag,
 fix the folder, tag again.
 
 A tag's release is built once. With `--reuse-releases`, the build downloads the asset of a tag whose GitHub Release
-already has one (with `gh`) and lists it as it is, so the `sha256` always describes the file the app downloads, even
+already has one (with `gh`), for each model's file, and lists it as it is, so the `sha256` always describes the file the app downloads, even
 if a later compiler would build different bytes.
 
 `python3 tools/catalog.py validate build/catalog/catalog.json --assets build/catalog/assets` checks every rule above
-and, with `--assets`, each entry against its `.rbx`: the `RBX1` header, the name, the version trailer, the API, the
+and, with `--assets`, each model's file against its `.rbx`: the `RBX1` header, the name, the version trailer, the API, the
 size and the hash. It prints each problem and exits non-zero. The build runs the same checks before it writes.
 
-`python3 tools/catalog.py publish` creates each new tag's GitHub Release with `gh`, the asset attached, and then
+`python3 tools/catalog.py publish` creates each new tag's GitHub Release with `gh`, its assets attached, and then
 commits `catalog.json` to the `catalog` branch and pushes it, so the catalog never links to an asset not yet there.
 An unchanged catalog makes no commit.
 
@@ -122,7 +139,9 @@ writes an Apple address as a number ([CONTRIBUTING.md](../CONTRIBUTING.md#apple-
 `tools/test_catalog.py`; it needs no firmware. Its `publish` job checks out the firmware repository and
 [rainbos-tools](https://github.com/rainbos-ipod/rainbos-tools) beside this one, installs `lld` and the ARM binutils,
 fetches Apple's firmware with rainbos-tools' `fetch_stock.py`, and runs `build
---reuse-releases`, `validate` and `publish`.
+--reuse-releases`, `validate` and `publish`. It checks out and fetches for the 4G mono alone, the only model so far;
+when an extension lists another model, the job needs that model's firmware repository and Apple's firmware for it
+too, given to `build` with `--stock <model>=FILE`.
 
 Building needs Apple's Firmware-4.3.1.1, which never goes in a repository. The workflow downloads it from the
 `RAINBOS_STOCK_URL` secret, a link to private storage, with the optional `RAINBOS_STOCK_TOKEN` secret, and

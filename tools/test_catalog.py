@@ -6,7 +6,9 @@
 The validator and address tests need nothing but Python. The generator and publishing tests make a small git
 repository under build/test-catalog with two extensions copied from here, tag one, and build it with rainbos-tools'
 build_ext.py against the firmware repository, so they need what that needs: Apple's Firmware-4.3.1.1 (RAINBOW_STOCK),
-clang, ld.lld and the arm-none-eabi binutils. Without the firmware they are skipped. Publishing runs against a bare
+clang, ld.lld and the arm-none-eabi binutils. Without the firmware they are skipped. The tests of a second model build
+for a made-up one, made-up-ipod, whose firmware repository is a copy of the 4G's sdk/ with API 1.99 and whose
+rainbos-tools is a copy with the model added to models.py, all under build/test-catalog. Publishing runs against a bare
 repository standing in for GitHub and a stand-in for the gh command that records what it was asked to do. fetch_stock.py,
 the workflow's firmware step, is rainbos-tools' and tested there.
 """
@@ -15,6 +17,7 @@ import copy
 import hashlib
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -40,6 +43,7 @@ def container(name, api=(1, 8), version=(1, 0), body=b"\0" * 16):
 
 
 def good_catalog(rbx):
+    url = f"{REPOSITORY}/releases/download/hold-menu/v1.0/hold-menu.rbx"
     return {
         "format": 1,
         "repository": REPOSITORY,
@@ -52,12 +56,31 @@ def good_catalog(rbx):
             "models": ["ipod-4g-mono"],
             "min_api": "1.8",
             "tag": "hold-menu/v1.0",
-            "url": f"{REPOSITORY}/releases/download/hold-menu/v1.0/hold-menu.rbx",
+            "url": url,
             "source": f"{REPOSITORY}/tree/hold-menu/v1.0/hold-menu",
             "sha256": hashlib.sha256(rbx).hexdigest(),
             "size": len(rbx),
+            "files": {"ipod-4g-mono": {"min_api": "1.8", "url": url, "sha256": hashlib.sha256(rbx).hexdigest(),
+                                       "size": len(rbx)}},
         }],
     }
+
+
+def made_up_file(rbx, ext_id="hold-menu", version="1.0"):
+    return {"min_api": "%d.%d" % struct.unpack_from("<HH", rbx, 4),
+            "url": f"{REPOSITORY}/releases/download/{ext_id}/v{version}/{ext_id}-made-up-ipod.rbx",
+            "sha256": hashlib.sha256(rbx).hexdigest(), "size": len(rbx)}
+
+
+class MadeUpModel:
+    """catalog.MODELS with made-up-ipod, while the test runs."""
+
+    def __enter__(self):
+        self.models = catalog.MODELS
+        catalog.MODELS = (*catalog.MODELS, "made-up-ipod")
+
+    def __exit__(self, *_):
+        catalog.MODELS = self.models
 
 
 class Validate(unittest.TestCase):
@@ -80,7 +103,79 @@ class Validate(unittest.TestCase):
                 del cat["extensions"][0][key]
             else:
                 cat["extensions"][0][key] = value
+            if key in catalog.FILE_FIELDS and value is not None:
+                cat["extensions"][0]["files"]["ipod-4g-mono"][key] = value
         return cat
+
+    def two_models(self):
+        """hold-menu for the 4G mono and made-up-ipod, its made-up container 1.99 and in the assets."""
+        made_up = container("hold-menu", api=(1, 99))
+        (self.assets / "hold-menu" / "hold-menu-made-up-ipod.rbx").write_bytes(made_up)
+        cat = good_catalog(self.rbx)
+        cat["extensions"][0]["models"].append("made-up-ipod")
+        cat["extensions"][0]["files"]["made-up-ipod"] = made_up_file(made_up)
+        return cat
+
+    def made_up_only(self):
+        """long-names, for made-up-ipod only, in other_extensions."""
+        rbx = container("long-names", api=(1, 99))
+        (self.assets / "long-names").mkdir(exist_ok=True)
+        (self.assets / "long-names" / "long-names-made-up-ipod.rbx").write_bytes(rbx)
+        cat = good_catalog(self.rbx)
+        entry = dict(cat["extensions"][0], id="long-names", name="Long Names", models=["made-up-ipod"],
+                     tag="long-names/v1.0", files={"made-up-ipod": made_up_file(rbx, "long-names")})
+        for key in catalog.FILE_FIELDS:
+            del entry[key]
+        cat["other_extensions"] = [entry]
+        return cat
+
+    def test_each_models_file(self):
+        with MadeUpModel():
+            self.assertEqual(catalog.validate(self.two_models(), self.assets), [])
+            cat = self.two_models()
+            del cat["extensions"][0]["files"]["made-up-ipod"]
+            self.assertBad(cat, "not the models")
+            cat = self.two_models()
+            cat["extensions"][0]["files"]["made-up-ipod"]["url"] = cat["extensions"][0]["url"]
+            self.assertBad(cat, "hold-menu-made-up-ipod.rbx")
+            cat = self.two_models()
+            del cat["extensions"][0]["files"]["made-up-ipod"]["min_api"]
+            self.assertBad(cat, "must have exactly")
+            cat = self.two_models()
+            cat["extensions"][0]["files"]["made-up-ipod"]["min_api"] = "1.8"
+            self.assertBad(cat, "files' made-up-ipod: the container was built for API 1.99", self.assets)
+            cat = self.two_models()
+            cat["extensions"][0]["files"]["made-up-ipod"]["sha256"] = "0" * 64
+            self.assertBad(cat, "files' made-up-ipod: sha256 does not match", self.assets)
+            cat = self.two_models()
+            (self.assets / "hold-menu" / "hold-menu-made-up-ipod.rbx").unlink()
+            self.assertBad(cat, "files' made-up-ipod: no asset", self.assets)
+
+    def test_the_4g_monos_file_is_the_entrys_own(self):
+        cat = good_catalog(self.rbx)
+        cat["extensions"][0]["files"]["ipod-4g-mono"]["min_api"] = "1.7"
+        self.assertBad(cat, "differs from the entry's own")
+        self.assertBad(self.entry_with(files=None), "missing files")
+        self.assertBad(self.entry_with(files=[]), "files must be an object")
+
+    def test_other_extensions_hold_entries_not_for_the_4g_mono(self):
+        with MadeUpModel():
+            self.assertEqual(catalog.validate(self.made_up_only(), self.assets), [])
+            cat = self.made_up_only()
+            cat["other_extensions"][0]["url"] = cat["extensions"][0]["url"]
+            self.assertBad(cat, "only an entry for ipod-4g-mono has")
+            cat = self.made_up_only()
+            cat["other_extensions"][0]["models"] = ["ipod-4g-mono", "made-up-ipod"]
+            self.assertBad(cat, "belongs in extensions")
+            cat = self.made_up_only()
+            cat["extensions"].append(cat.pop("other_extensions")[0])
+            self.assertBad(cat, "belongs in other_extensions")
+            cat = self.made_up_only()
+            cat["other_extensions"][0]["id"] = "hold-menu"
+            self.assertBad(cat, "twice")
+            cat = self.made_up_only()
+            cat["extensions"][0]["conflicts"] = ["long-names"]
+            self.assertEqual(catalog.validate(cat), [])
 
     def test_good_catalog_passes(self):
         self.assertEqual(catalog.validate(good_catalog(self.rbx)), [])
@@ -96,7 +191,7 @@ class Validate(unittest.TestCase):
 
     def test_missing_field(self):
         for key in ("id", "name", "description", "where", "version", "models", "min_api", "tag", "url", "sha256",
-                    "size"):
+                    "size", "files"):
             with self.subTest(key=key):
                 self.assertBad(self.entry_with(**{key: None}), key)
 
@@ -361,15 +456,155 @@ class Generate(unittest.TestCase):
         self.assertEqual(bare(remote, "rev-parse", "catalog"), first)
 
 
+MADE_UP_MODEL = """
+MODELS["made-up-ipod"] = Model(
+    id="made-up-ipod", firmware="rainbos-made-up", variable="RAINBOS_MADE_UP_FIRMWARE", retailos="3.1.1",
+    stock="Firmware-4.3.1.1", stock_sha256=MODELS["ipod-4g-mono"].stock_sha256,
+    image_at=MODELS["ipod-4g-mono"].image_at, image_len=MODELS["ipod-4g-mono"].image_len, core_card={})
+"""
+
+
+@unittest.skipUnless(STOCK.exists(), f"needs Apple's firmware at {STOCK}")
+class SecondModel(unittest.TestCase):
+    """A repository with hold-menu tagged for the 4G mono and made-up-ipod, and long-names for made-up-ipod only.
+    made-up-ipod is a fixture: rainbos-tools with it in models.py, and its firmware repository, an sdk/ whose
+    rainbos.h gives API 1.99. Its Apple firmware is the 4G mono's, so the hook sites check."""
+
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, str(ROOT))
+        import firmware as located
+        cls.tools = WORK / "made-up-tools"
+        shutil.rmtree(cls.tools, ignore_errors=True)
+        cls.tools.mkdir(parents=True)
+        for name in ("build_ext.py", "toolchain.py"):
+            shutil.copy(located.TOOLS / name, cls.tools / name)
+        (cls.tools / "models.py").write_text((located.TOOLS / "models.py").read_text() + MADE_UP_MODEL)
+        made_up = WORK / "rainbos-made-up"
+        shutil.rmtree(made_up, ignore_errors=True)
+        (made_up / "sdk").mkdir(parents=True)
+        shutil.copy(located.FIRMWARE / "sdk" / "apple.ld", made_up / "sdk" / "apple.ld")
+        header = (located.FIRMWARE / "sdk" / "rainbos.h").read_text()
+        (made_up / "sdk" / "rainbos.h").write_text(
+            re.sub(r"#define RAINBOS_API_MINOR \d+", "#define RAINBOS_API_MINOR 99", header))
+        cls.environ = os.environ.get("RAINBOS_MADE_UP_FIRMWARE")
+        os.environ["RAINBOS_MADE_UP_FIRMWARE"] = str(made_up)
+        cls.models = MadeUpModel()
+        cls.models.__enter__()
+
+        cls.repo = WORK / "repo-models"
+        shutil.rmtree(cls.repo, ignore_errors=True)
+        cls.repo.mkdir(parents=True)
+        git(cls.repo, "init", "-q", "-b", "main")
+        git(cls.repo, "config", "user.email", "test@example.com")
+        git(cls.repo, "config", "user.name", "Test")
+        (cls.repo / "catalog").mkdir()
+        (cls.repo / "catalog" / "sources.toml").write_text(
+            f'[catalog]\nrepository = "{REPOSITORY}"\n\n[extensions.hold-menu]\npath = "hold-menu"\n\n'
+            '[extensions.long-names]\npath = "long-names"\n')
+        for name, models in (("hold-menu", ["ipod-4g-mono", "made-up-ipod"]), ("long-names", ["made-up-ipod"])):
+            shutil.copytree(ROOT / name, cls.repo / name, ignore=shutil.ignore_patterns("test_*", "__pycache__"))
+            Generate.set_models(cls.repo / name, models)
+        git(cls.repo, "add", ".")
+        git(cls.repo, "commit", "-q", "-m", "two models")
+        for name in ("hold-menu", "long-names"):
+            version = json.loads((cls.repo / name / "extension.json").read_text())["version"]
+            git(cls.repo, "tag", f"{name}/v{version}")
+        cls.stocks = {"ipod-4g-mono": STOCK, "made-up-ipod": STOCK}
+        cls.out = WORK / "out-models"
+        catalog.build(cls.repo, cls.stocks, cls.out, repository=REPOSITORY, tools=cls.tools)
+        cls.cat = json.loads((cls.out / "catalog.json").read_text())
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.models.__exit__()
+        if cls.environ is None:
+            os.environ.pop("RAINBOS_MADE_UP_FIRMWARE", None)
+        else:
+            os.environ["RAINBOS_MADE_UP_FIRMWARE"] = cls.environ
+
+    def test_a_container_for_each_model(self):
+        assets = self.out / "assets"
+        self.assertEqual(sorted(str(p.relative_to(assets)) for p in assets.rglob("*.rbx")),
+                         ["hold-menu/hold-menu-made-up-ipod.rbx", "hold-menu/hold-menu.rbx",
+                          "long-names/long-names-made-up-ipod.rbx"])
+        four_g, made_up = (assets / "hold-menu" / n for n in ("hold-menu.rbx", "hold-menu-made-up-ipod.rbx"))
+        self.assertEqual(struct.unpack_from("<HH", four_g.read_bytes(), 4), catalog.parse_version(
+            self.cat["extensions"][0]["min_api"]))
+        self.assertEqual(struct.unpack_from("<HH", made_up.read_bytes(), 4), (1, 99))
+        self.assertEqual(catalog.read_rbx(made_up.read_bytes())[0]["name"], "hold-menu")
+
+    def test_the_catalog_lists_each_models_file(self):
+        self.assertEqual(catalog.validate(self.cat, self.out / "assets"), [])
+        (entry,), (other,) = self.cat["extensions"], self.cat["other_extensions"]
+        self.assertEqual(list(entry["files"]), ["ipod-4g-mono", "made-up-ipod"])
+        self.assertEqual(entry["url"], f"{REPOSITORY}/releases/download/{entry['tag']}/hold-menu.rbx")
+        self.assertEqual(entry["files"]["ipod-4g-mono"], {k: entry[k] for k in catalog.FILE_FIELDS})
+        self.assertEqual(entry["files"]["made-up-ipod"]["url"],
+                         f"{REPOSITORY}/releases/download/{entry['tag']}/hold-menu-made-up-ipod.rbx")
+        self.assertEqual(entry["files"]["made-up-ipod"]["min_api"], "1.99")
+        self.assertEqual(other["id"], "long-names")
+        self.assertEqual(list(other["files"]), ["made-up-ipod"])
+        self.assertFalse(set(catalog.FILE_FIELDS) & set(other))
+
+    def test_releases_list_each_asset(self):
+        releases = json.loads((self.out / "releases.json").read_text())
+        self.assertEqual([(r["tag"].split("/")[0], r["asset"]) for r in releases],
+                         [("hold-menu", "assets/hold-menu/hold-menu.rbx"),
+                          ("hold-menu", "assets/hold-menu/hold-menu-made-up-ipod.rbx"),
+                          ("long-names", "assets/long-names/long-names-made-up-ipod.rbx")])
+
+    def test_a_model_without_its_firmware_fails(self):
+        out = WORK / "out-models-no-stock"
+        with self.assertRaises(SystemExit) as raised:
+            catalog.build(self.repo, STOCK, out, repository=REPOSITORY, tools=self.tools)
+        self.assertIn("--stock made-up-ipod=FILE", str(raised.exception))
+        self.assertFalse((out / "catalog.json").exists())
+
+    def test_stock_arguments(self):
+        self.assertEqual(catalog.stocks_of([str(STOCK), "made-up-ipod=/x/y"]),
+                         {"ipod-4g-mono": STOCK, "made-up-ipod": Path("/x/y")})
+        with self.assertRaises(SystemExit):
+            catalog.stocks_of([str(STOCK), "ipod-4g-mono=/x/y"])
+
+    def test_reuses_each_published_asset(self):
+        tag = self.cat["extensions"][0]["tag"]
+        # Only the 4G mono's asset is on the release; the made-up model's is built.
+        gh = FakeGh(WORK / "gh-models", {tag: self.out / "assets" / "hold-menu" / "hold-menu.rbx"})
+        out = WORK / "out-models-reuse"
+        catalog.build(self.repo, self.stocks, out, repository=REPOSITORY, gh=gh.command, tools=self.tools)
+        self.assertEqual(json.loads((out / "catalog.json").read_text()), self.cat)
+        self.assertEqual([r["published"] for r in json.loads((out / "releases.json").read_text())],
+                         [True, False, False])
+
+    def test_publish_uploads_each_asset(self):
+        remote = WORK / "remote-models.git"
+        shutil.rmtree(remote, ignore_errors=True)
+        subprocess.run(["git", "init", "-q", "--bare", remote], check=True)
+        if "origin" in git(self.repo, "remote").split():
+            git(self.repo, "remote", "remove", "origin")
+        git(self.repo, "remote", "add", "origin", str(remote))
+        tag = self.cat["extensions"][0]["tag"]
+        # The 4G mono's asset is uploaded to a release that already exists, then the made-up model's.
+        gh = FakeGh(WORK / "gh-models-publish", {tag: []})
+        catalog.publish(self.repo, self.out, remote="origin", gh=gh.command)
+        sent = [c for c in gh.calls() if c[1] in ("create", "upload")]
+        self.assertEqual([(c[1], c[2], Path(c[3]).name) for c in sent],
+                         [("upload", tag, "hold-menu.rbx"), ("upload", tag, "hold-menu-made-up-ipod.rbx"),
+                          ("create", self.cat["other_extensions"][0]["tag"], "long-names-made-up-ipod.rbx")])
+        self.assertEqual(json.loads(bare(remote, "show", "catalog:catalog.json")), self.cat)
+
+
 class FakeGh:
     """A stand-in for the gh command: it logs each call, says a release exists for the tags it holds, and downloads
-    their assets."""
+    their assets, a path or a list of paths for each tag."""
 
     def __init__(self, folder, releases):
         shutil.rmtree(folder, ignore_errors=True)
         folder.mkdir(parents=True)
         self.log = folder / "calls.jsonl"
-        (folder / "releases.json").write_text(json.dumps({t: str(p) for t, p in releases.items()}))
+        (folder / "releases.json").write_text(json.dumps(
+            {t: [str(p) for p in (ps if isinstance(ps, list) else [ps])] for t, ps in releases.items()}))
         script = folder / "gh"
         script.write_text(f"""#!{sys.executable}
 import json, shutil, sys
@@ -381,9 +616,11 @@ releases = json.loads(Path({str(folder / "releases.json")!r}).read_text())
 if args[:2] == ["release", "view"]:
     sys.exit(0 if args[2] in releases else 1)
 if args[:2] == ["release", "download"]:
-    if args[2] not in releases:
+    pattern = args[args.index("--pattern") + 1]
+    found = [p for p in releases.get(args[2], []) if Path(p).name == pattern]
+    if not found:
         sys.exit(1)
-    shutil.copy(releases[args[2]], Path(args[args.index("--dir") + 1]) / Path(releases[args[2]]).name)
+    shutil.copy(found[0], Path(args[args.index("--dir") + 1]) / pattern)
 """)
         script.chmod(0o755)
         self.command = str(script)
