@@ -34,7 +34,21 @@ On the iPod mini 2G, `RAINBOS_MODEL=ipod-mini-2g` runs it against rainbos-mini w
 `research/0231-album-mix`. Album Mix needs the core's shuffle fix, which comes to the mini with ticket 0229; until
 then the mini's mix and seed-0 runs repeat and lose songs as stock 1.4.1 does.
 
-It needs what `core/test_e2e.py` needs and ticket 0047's play-list probe, `shufprobe`, built as
+On the iPod Video, `test_album_mix_video.py` runs instead, for the 5G or the 5.5G:
+
+```sh
+RAINBOS_MODEL=ipod-video-5g python3 album-mix/test_album_mix_video.py
+RAINBOS_MODEL=ipod-video-5-5g python3 album-mix/test_album_mix_video.py
+```
+
+1.3 keeps the hidden mode behind `+0x93`, and the hook sits at `0xb4124`, after 1.3 has loaded `+0x92` into `r2` and
+`+0x93` into `r3`, the reverse of 3.1.1's order; `r3` means the same. rainbos-video's core fixes the mode's inner
+shuffle (ticket 0242). The suite reads the play order from Now Playing's title and album rows, as rainbos-video's
+`core/test_shuffle.py` does, with the seed fixed by a test patch: Album Mix plays every album whole with its songs
+shuffled, exactly as the hidden mode does with `+0x93` read as 1, and with Album Mix off Shuffle Albums plays as the
+core does without the extension. It also checks the Settings row and the file over a restart.
+
+The 4G mono's suite needs what `core/test_e2e.py` needs and ticket 0047's play-list probe, `shufprobe`, built as
 [its README](https://github.com/rainbos-ipod/rainbos-4g/blob/main/research/0047-album-shuffle/README.md) says. On a 40-track library with four albums it checks
 the Settings row before and after Select and over a restart against screens checked by eye, and the play lists
 the firmware builds: Album Mix keeps every album together with its songs shuffled and no song repeated or missing;
