@@ -8,6 +8,9 @@
       "description": "Shows the album's cover beside the song on Now Playing. The installer makes small grey copies of your covers ahead of time; Settings › Update Album Art adds albums synced later.",
       "where": "Now Playing",
       "version": "1.4",
+      "models": [
+        "ipod-4g-mono"
+      ],
       "min_api": "1.8",
       "tag": "album-art/v1.4",
       "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/album-art/v1.4/album-art.rbx",
@@ -26,6 +29,9 @@
       "description": "Browse by album artist, so compilations and guest spots stop cluttering Artists.",
       "where": "Music › Album Artists",
       "version": "1.0",
+      "models": [
+        "ipod-4g-mono"
+      ],
       "min_api": "1.8",
       "tag": "album-artists/v1.0",
       "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/album-artists/v1.0/album-artists.rbx",
@@ -44,6 +50,9 @@
       "description": "With Shuffle set to Albums, plays the albums in a random order with each album's songs shuffled.",
       "where": "Settings › Album Mix",
       "version": "1.0",
+      "models": [
+        "ipod-4g-mono"
+      ],
       "min_api": "1.8",
       "tag": "album-mix/v1.0",
       "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/album-mix/v1.0/album-mix.rbx",
@@ -62,6 +71,9 @@
       "description": "Hold Select on a podcast episode or audiobook to list its chapters by time and name, and play from one. While one with chapters plays, Now Playing's counter shows the chapter, such as Ch 3 of 12.",
       "where": "Hold Select › Chapters; Now Playing's counter",
       "version": "1.1",
+      "models": [
+        "ipod-4g-mono"
+      ],
       "min_api": "1.8",
       "tag": "chapters/v1.1",
       "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/chapters/v1.1/chapters.rbx",
@@ -75,6 +87,9 @@
       "description": "Mixes a little of each channel into the other, so hard-panned stereo sounds natural on headphones.",
       "where": "Settings › Crossfeed",
       "version": "1.1",
+      "models": [
+        "ipod-4g-mono"
+      ],
       "min_api": "1.8",
       "tag": "crossfeed/v1.1",
       "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/crossfeed/v1.1/crossfeed.rbx",
@@ -93,6 +108,9 @@
       "description": "Set five EQ bands yourself, then choose Custom in Settings › EQ.",
       "where": "Settings › Custom EQ",
       "version": "1.0",
+      "models": [
+        "ipod-4g-mono"
+      ],
       "min_api": "1.8",
       "tag": "custom-eq/v1.0",
       "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/custom-eq/v1.0/custom-eq.rbx",
@@ -111,6 +129,9 @@
       "description": "Live albums and mixes play from one track into the next with no pause.",
       "where": "Settings › Gapless",
       "version": "1.0",
+      "models": [
+        "ipod-4g-mono"
+      ],
       "min_api": "1.8",
       "tag": "gapless/v1.0",
       "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/gapless/v1.0/gapless.rbx",
@@ -129,6 +150,9 @@
       "description": "Hold Menu on any screen to jump back to the main menu.",
       "where": "Everywhere",
       "version": "1.0",
+      "models": [
+        "ipod-4g-mono"
+      ],
       "min_api": "1.8",
       "tag": "hold-menu/v1.0",
       "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/hold-menu/v1.0/hold-menu.rbx",
@@ -142,6 +166,9 @@
       "description": "A name too long for the screen scrolls when you highlight it.",
       "where": "Music lists",
       "version": "1.0",
+      "models": [
+        "ipod-4g-mono"
+      ],
       "min_api": "1.8",
       "tag": "long-names/v1.0",
       "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/long-names/v1.0/long-names.rbx",
@@ -155,6 +182,9 @@
       "description": "On Now Playing, a song whose file holds lyrics shows them one Select after the rating, as a podcast shows its notes.",
       "where": "Now Playing, Select after the rating",
       "version": "1.0",
+      "models": [
+        "ipod-4g-mono"
+      ],
       "min_api": "1.8",
       "tag": "lyrics/v1.0",
       "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/lyrics/v1.0/lyrics.rbx",
@@ -168,6 +198,9 @@
       "description": "Plays both channels mixed together in each ear, for hearing in one ear or sharing a pair of earbuds.",
       "where": "Settings › Mono Audio",
       "version": "1.0",
+      "models": [
+        "ipod-4g-mono"
+      ],
       "min_api": "1.8",
       "tag": "mono-audio/v1.0",
       "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/mono-audio/v1.0/mono-audio.rbx",
@@ -186,6 +219,9 @@
       "description": "Spin fast through a long list and a big letter shows where you are.",
       "where": "Songs, Artists, Albums, Genres and Composers",
       "version": "1.1",
+      "models": [
+        "ipod-4g-mono"
+      ],
       "min_api": "1.8",
       "tag": "quick-scroll/v1.1",
       "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/quick-scroll/v1.1/quick-scroll.rbx",
@@ -199,6 +235,9 @@
       "description": "Hold Select on a song, album or artist to play it next or last, and see what plays next.",
       "where": "Music › Up Next",
       "version": "1.1",
+      "models": [
+        "ipod-4g-mono"
+      ],
       "min_api": "1.8",
       "tag": "up-next/v1.1",
       "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/up-next/v1.1/up-next.rbx",
