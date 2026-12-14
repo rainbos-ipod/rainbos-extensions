@@ -28,6 +28,9 @@ if MODEL in VIDEO_MODELS:
     from paths import EMU, EMU_MODEL, STOCK, TESTLIB  # rainbos-video's core/paths.py
     from test_e2e import readable  # rainbos-video's core/test_e2e.py
     STOCK = STOCK[MODEL]
+else:
+    # Another model's suites run; these skip, and nothing here is used.
+    EMU = EMU_MODEL = STOCK = TESTLIB = readable = None
 
 # Runs going at once; a run takes a core for a minute or two.
 PARALLEL = 6
