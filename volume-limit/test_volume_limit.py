@@ -26,6 +26,10 @@ them; left as it is, the emulator boots as an EU player, whose ceiling Apple set
   one writes nothing until the wheel moves.
 - again: the disk lim-70 saved, booted again: 70%, and a change saved to the other file. torn: one good file and
   one torn: the good one's limit. damaged: both damaged: Off, and load.txt says so.
+- reset: 70% chosen, then Settings > Reset All Settings > Reset and English again. Settings shows Off, both files
+  hold Off and the headphones get Apple's full volume at the top; reset-again, its disk booted again, stays Off.
+  cancel: the same with Cancel, which keeps 70%; cancel-again, its disk booted again, keeps it. stock-reset: Apple's
+  firmware reset the same way, whose language list the reset run's matches.
 - eu-off, eu-90, eu-70: as an EU player. The limits below Apple's ceiling apply; 90%, above it, leaves Apple's.
 - flat-, rnb-, custom-: Flat (EQ off), R & B and Custom EQ, with the limit at 50% and without the extension. The
   I2S output is the same: the limit changes no sample.
@@ -137,6 +141,13 @@ PLAY = (TO_SONGS + "record song.wav song-hp.wav\npress select\nwait 2500ms\n" + 
 STILL = PLAY.replace(TOP, "")
 # From Now Playing back to the main menu and into Settings.
 TO_SETTINGS = MENU * 3 + to_row(2) + SELECT
+
+# From Settings, Reset All Settings, the last row, then Cancel or Reset on Apple's question. Reset leaves Apple on
+# its language list; English, the first row, goes on to the main menu with Music highlighted.
+RESET_ROW = 15
+RESET = (to_row(RESET_ROW) + SELECT + to_row(1) + "press select\nwait 3s\nscreenshot language.png\n" + SELECT
+         + to_row(2) + SELECT)
+CANCEL = to_row(RESET_ROW) + SELECT + to_row(0) + SELECT
 
 # Live: a +100% track playing at the top; then 70% chosen while it plays, then Off.
 LIVE = (BOOT + TO_SONGS + "press select\nwait 1500ms\n" + TOP + "record before.wav before-hp.wav\nwait 1s\n"
@@ -279,11 +290,17 @@ class VolumeLimitInEmulator(unittest.TestCase):
             "custom-none": ("custom.img", BOOT + CUSTOM_SETTING + choose_eq(CUSTOM_ROW) + PLAY),
             "custom-50": ("custom-vl.img", BOOT + CUSTOM_SETTING + choose_limit(50).replace(
                 to_row(LIMIT_ROW), to_row(LIMIT_ROW + 1), 1) + choose_eq(CUSTOM_ROW) + PLAY),
+            "reset": ("vl.img", BOOT + choose_limit(70) + RESET + to_row(LIMIT_ROW) + "screenshot settings.png\n"
+                      + PLAY),
+            "cancel": ("vl.img", BOOT + choose_limit(70) + CANCEL + PLAY),
+            # Stock's Settings has no Volume Limit; the turn to its row 15 stops at its last, Reset All Settings.
+            "stock-reset": ("plain.img", BOOT + RESET),
         }
         cls.logs, cls.loads = emulate(area, cls.runs)
         again = (BOOT_SAVED + to_row(LIMIT_ROW) + "screenshot settings.png\n" + PLAY + TO_SETTINGS
                  + choose_limit(50) + "wait 1s\n")
-        logs, loads = emulate(area, {"again": ("lim-70.img", again)})
+        logs, loads = emulate(area, {"again": ("lim-70.img", again), "reset-again": ("reset.img", BOOT_SAVED + PLAY),
+                                     "cancel-again": ("cancel.img", BOOT_SAVED + PLAY)})
         cls.logs.update(logs)
         cls.loads.update(loads)
 
@@ -399,6 +416,33 @@ class VolumeLimitInEmulator(unittest.TestCase):
                       self.loads["damaged"])
         self.assertIn("volume-limit: Volume Limit after EQ, Off", self.loads["damaged"])
         self.assertEqual(gain_writes(self.codec("damaged"))[-1][2] & 0x7F, register(FULL))
+
+    def test_reset_all_settings_sets_the_limit_back_to_off(self):
+        # Apple's reset leaves its ceiling, which the extension had lowered; the hook puts it back with the cap.
+        self.assertTrue(gain_writes(self.codec("reset")))
+        self.assertEqual(gain_writes(self.codec("reset"))[-1][2] & 0x7F, register(FULL))
+        self.assertAlmostEqual(self.level_db("reset"), expected_db(register(FULL)), delta=TOLERANCE_DB)
+        self.assertEqual(screen_rows((WORK / "reset" / "settings.png").read_bytes(), SCREEN), SETTINGS_SCREEN)
+        self.assertEqual(screen_rows((WORK / "reset" / "language.png").read_bytes(), SCREEN),
+                         screen_rows((WORK / "stock-reset" / "language.png").read_bytes(), SCREEN))
+        # 70% went to the first file; Reset wrote Off to the second, then the first.
+        self.assertEqual(self.file("reset", FILES[1]), limit_file(2, 0))
+        self.assertEqual(self.file("reset", FILES[0]), limit_file(3, 0))
+        self.assertIn("volume-limit: Volume Limit after EQ, Off", self.loads["reset-again"])
+        self.assertEqual(gain_writes(self.codec("reset-again"))[-1][2] & 0x7F, register(FULL))
+        self.assertAlmostEqual(self.level_db("reset-again"), expected_db(register(FULL)), delta=TOLERANCE_DB)
+
+    def test_without_a_reset_the_limit_survives_a_restart(self):
+        cap = register(level(70))
+        for name in ("cancel", "cancel-again"):
+            with self.subTest(name):
+                writes = gain_writes(self.codec(name))
+                self.assertTrue(all(v & 0x7F <= cap for _, _, v in writes))
+                self.assertEqual(writes[-1][2] & 0x7F, cap)
+                self.assertAlmostEqual(self.level_db(name), expected_db(cap), delta=TOLERANCE_DB)
+        self.assertIn("volume-limit: Volume Limit after EQ, 70% (register 0x69)", self.loads["cancel-again"])
+        self.assertEqual(self.file("cancel", FILES[0]), limit_file(1, 70))
+        self.assertIsNone(self.file("cancel", FILES[1]))
 
     def test_as_an_eu_player_apples_lower_ceiling_stays(self):
         for name, reg in (("eu-off", register(EU)), ("eu-90", register(EU)), ("eu-70", register(level(70)))):

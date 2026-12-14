@@ -9,7 +9,7 @@
  *
  * The limit is a position on the volume bar, which is linear in decibels: Off, then 95% down to 50% in 5% steps of
  * about 3 dB. It lives in two alternating files, RainbOS\vollim0.set and vollim1.set, so a torn write leaves the
- * previous limit. */
+ * previous limit. Settings > Reset All Settings sets it back to Off in both (ticket 0211). */
 
 #include "rainbos.h"
 
@@ -240,6 +240,26 @@ static void closed(void)
         limit_saved = limit;
     else
         rb->log("volume-limit: the limit changed, not saved");
+}
+
+/* Settings > Reset All Settings, as Apple is about to put its preferences back to their defaults: the limit goes
+ * back to Off with them, and Apple's ceiling and the bar's copy, which Apple's reset leaves, go back to Apple's. Off
+ * goes to both files, the older first, so a torn write leaves Off in the other. A song playing keeps its gain until
+ * the wheel moves, as with any higher limit. */
+void on_reset_all_settings(u32 *r)
+{
+    (void)r;
+    limit = 0;
+    cap_now = 0;
+    set_ceiling(1);
+    if (!limit_saved)
+        return;
+    if (save()) {
+        limit_saved = 0;
+        save();
+    } else {
+        rb->log("volume-limit: Reset All Settings, Off not saved");
+    }
 }
 
 static struct rainbos_list list = {0, LIMITS, row_text, choose, closed};
