@@ -42,6 +42,8 @@ RAINBOS_MODEL=ipod-mini-2g runs it on the mini 2G (firmware.py, emu_model.py), t
 Apple's 1.4.1 writes the left register alone with LRHPBOTH set, so each change of volume is one write where the 4G
 mono's is two, and an input of 0 is register 0x2f, mute, where the 4G mono's is 0. It needs the firmware's
 core/test_eq.py, which rainbos-mini has from ticket 0229.
+RAINBOS_MODEL=ipod-4g-color runs it on the 4G Color's RetailOS 1.2.1, whose WM8975 driver is the 4G mono's, with the
+Color's own screens. It needs the Color core's lists (ticket 0237).
 """
 
 import hashlib
@@ -59,7 +61,10 @@ from firmware import BUILD_EXT, ROOT  # noqa: E402
 from paths import EMU, STOCK, TESTLIB  # noqa: E402
 from test_e2e import png_pixels, run, screen_rows  # noqa: E402
 from test_eq import PRESETS, frames  # noqa: E402
-from emu_model import EMU_ARGS, FOUR_G, NEEDS, SCREEN, build_area  # noqa: E402
+from emu_model import COLOR, EMU_ARGS, FOUR_G, NEEDS, SCREEN, build_area  # noqa: E402
+
+# The 4G mono and the 4G Color drive a WM8975 alike (the Color's 0x1af130 is 3.1.1's 0x160478); the mini a WM8711.
+WM8975 = FOUR_G or COLOR
 
 WORK = ROOT / "build/volume-limit"
 EXT = "RainbOS/ext/volume-limit.rbx"
@@ -75,10 +80,10 @@ def level(percent):
 
 
 # The register Apple writes for an input of 0: 0 on the 4G mono, 0x2f on the mini, both mute.
-MUTE = 0 if FOUR_G else 0x2F
+MUTE = 0 if WM8975 else 0x2F
 # The headphone gain writes for one change of volume: left and right on the 4G mono, the left with LRHPBOTH on the
 # mini.
-WRITES_PER_CHANGE = 2 if FOUR_G else 1
+WRITES_PER_CHANGE = 2 if WM8975 else 1
 
 
 def register(lvl):
@@ -106,8 +111,11 @@ def expected_db(reg):
     return TONE_RMS_DB + reg - 0x79
 
 
-# Choose English, then Settings.
-BOOT = "wait 10s\npress select\nwait 1s\nturn 14\nwait 300ms\npress select\nwait 1s\n"
+# Choose English, then Settings: the main menu's third row, or its fourth after Photos on the 4G Color, which takes
+# 2 s longer to its language screen.
+SETTINGS_ROW = 3 if COLOR else 2
+BOOT = (("wait 12s\n" if COLOR else "wait 10s\n") + "press select\nwait 1s\n" + f"turn {5 * SETTINGS_ROW + 4}\n"
+        + "wait 300ms\npress select\nwait 1s\n")
 # A disk a run saved holds Apple's Preferences with English chosen, so it boots to the main menu.
 BOOT_SAVED = BOOT.replace("press select\nwait 1s\nturn", "wait 1100ms\nturn", 1)
 SELECT = "press select\nwait 1s\n"
@@ -153,13 +161,13 @@ PLAY = (TO_SONGS + "record song.wav song-hp.wav\npress select\nwait 2500ms\n" + 
 # which any extension shifts, so the codec logs are compared write for write on this one.
 STILL = PLAY.replace(TOP, "")
 # From Now Playing back to the main menu and into Settings.
-TO_SETTINGS = MENU * 3 + to_row(2) + SELECT
+TO_SETTINGS = MENU * 3 + to_row(SETTINGS_ROW) + SELECT
 
 # From Settings, Reset All Settings, the last row, then Cancel or Reset on Apple's question. Reset leaves Apple on
 # its language list; English, the first row, goes on to the main menu with Music highlighted.
 RESET_ROW = 15
 RESET = (to_row(RESET_ROW) + SELECT + to_row(1) + "press select\nwait 3s\nscreenshot language.png\n" + SELECT
-         + to_row(2) + SELECT)
+         + to_row(SETTINGS_ROW) + SELECT)
 CANCEL = to_row(RESET_ROW) + SELECT + to_row(0) + SELECT
 
 # Live: a +100% track playing at the top; then 70% chosen while it plays, then Off.
@@ -183,7 +191,12 @@ def limit_file(generation, percent):
 # 95% to 70%, 70% highlighted and marked; and Settings again, the row showing 70%.
 # The mini's show five rows: Settings from Repeat to Volume Limit, the list from Off to 80% and from 90% to 70%. Its
 # title is cut to "Volume Li…" on the 138-pixel row, as Apple cuts any long title.
-if FOUR_G:
+if COLOR:
+    SETTINGS_SCREEN = "17fdcc959be3cacaba33763f33e42a6c9945f9d476d306ddb11673ff8569a2a7"
+    LIST_SCREEN = "f54cc3e902c8d38770a747e76faabddca95541b4976bfc4421ef11b863bc746c"
+    CHOSEN_SCREEN = "9e0440eab7671ba55e263041c6ca3e68e6817b1da6c8d83ae755936d637d3b62"
+    AFTER_SCREEN = "819cba8ce70e9cd092e4fedb41a43ddc320db52ce635baba0258a1a5146235a7"
+elif FOUR_G:
     SETTINGS_SCREEN = "3700b4fab2af90a8758cd210288b1ad7beb5b43ad1672d23d9ef19aa6aad8dcf"
     LIST_SCREEN = "d8b73548a724090719acf9449b8b2b99ef5b55b264bbc571da3f519d41d0e5f9"
     CHOSEN_SCREEN = "4f42c83b8f0558779e1d5c6d55977cc042a6e1af50bbbf70267c91747978fdf9"
@@ -269,7 +282,7 @@ def gain_writes(log):
     out = []
     for line in log.splitlines():
         us, reg, value = line.split()
-        if reg in ("R02", "R03") and (FOUR_G or int(value, 16) & 0x7F):
+        if reg in ("R02", "R03") and (WM8975 or int(value, 16) & 0x7F):
             out.append((int(us), reg, int(value, 16)))
     return out
 

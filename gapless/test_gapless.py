@@ -31,7 +31,7 @@ Everything it writes goes under build/gapless.
 
 RAINBOS_MODEL=ipod-mini-2g runs it on the mini 2G (firmware.py, emu_model.py), with the probe from rainbos-4g's
 research/. Gapless needs the core's WAV fix, which rainbos-mini has from ticket 0229; on a core without it the suite is
-skipped.
+skipped. RAINBOS_MODEL=ipod-4g-color runs it on the 4G Color's RetailOS 1.2.1 in the same way.
 """
 
 import math
@@ -48,7 +48,7 @@ sys.path.insert(0, str(HERE.parent))
 from firmware import BUILD_EXT, CORE, FIRMWARE, ROOT  # noqa: E402
 from paths import EMU, STOCK, TESTLIB  # noqa: E402
 from test_e2e import png_pixels, run, screen_rows  # noqa: E402
-from emu_model import EMU_ARGS, FOUR_G, NEEDS, SCREEN, build_area as build_core_area  # noqa: E402
+from emu_model import COLOR, EMU_ARGS, FOUR_G, NEEDS, SCREEN, build_area as build_core_area  # noqa: E402
 
 WORK = ROOT / "build/gapless"
 # Ticket 0049's probe, which builds the albums' disks. It lives in rainbos-4g.
@@ -72,16 +72,22 @@ LOSSY_TOTAL = TOTAL
 LOSSY_WINDOW = 1024
 LOSSY_TOLERANCE = 300
 # Settings' fifth row, where Gapless shows highlighted after Repeat, and the part of it that holds the value: 160 by
-# 128 pixels on the 4G mono, 138 by 110 on the mini, whose rows are 18 high.
-ROW = range(96, 112) if FOUR_G else range(92, 110)
-VALUE_COLUMNS = range(96, 160) if FOUR_G else range(80, 138)
+# 128 pixels on the 4G mono, 138 by 110 on the mini, whose rows are 18 high, and 220 by 176 on the 4G Color, whose
+# rows are 22 high and whose screenshots hold three bytes a pixel, RGB, so its columns count bytes.
+if COLOR:
+    ROW, VALUE_COLUMNS = range(110, 132), range(3 * 150, 3 * 220)
+else:
+    ROW = range(96, 112) if FOUR_G else range(92, 110)
+    VALUE_COLUMNS = range(96, 160) if FOUR_G else range(80, 138)
 
 BOOT = "wait 12s\npress select\nwait 1s\n"
 # A disk an earlier run saved holds Apple's Preferences with English chosen, so it boots to the main menu: the same
 # time, with no press.
 BOOT_SAVED = "wait 13100ms\n"
-# From the main menu: Settings, then down four rows past About, Main Menu, Shuffle and Repeat to Gapless.
-TO_SETTING = "turn 14\nwait 300ms\npress select\nwait 1s\nturn 20\nwait 500ms\n"
+# From the main menu: Settings, the third row, or the fourth after Photos on the 4G Color, then down four rows past
+# About, Main Menu, Shuffle and Repeat to Gapless.
+SETTINGS = "turn 19\n" if COLOR else "turn 14\n"
+TO_SETTING = SETTINGS + "wait 300ms\npress select\nwait 1s\nturn 20\nwait 500ms\n"
 TOGGLE = "press select\nwait 1s\n"
 TOP = "turn -40\nwait 300ms\n"
 # Back to the main menu, then Music, Songs. The first turn after Menu can lose up to four positions, so each list is
@@ -96,7 +102,7 @@ TO_SONGS_FROM_BOOT = "press select\nwait 1s\nturn 19\nwait 300ms\npress select\n
 RNB = 16
 EQ_RNB = "turn 5\nwait 300ms\n" * RNB + "press select\nwait 1s\npress menu\nwait 1s\n"
 TO_EQ_WITH_GAPLESS = TO_SETTING + TOGGLE + "turn 15\nwait 500ms\npress select\nwait 1s\n" + EQ_RNB
-TO_EQ = "turn 14\nwait 300ms\npress select\nwait 1s\nturn 34\nwait 500ms\npress select\nwait 1s\n" + EQ_RNB
+TO_EQ = SETTINGS + "wait 300ms\npress select\nwait 1s\nturn 34\nwait 500ms\npress select\nwait 1s\n" + EQ_RNB
 
 
 def play(then="wait 8s\n"):

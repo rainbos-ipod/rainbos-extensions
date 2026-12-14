@@ -24,7 +24,7 @@ audio-probe and is skipped without it. Everything it writes goes under build/mon
 
 RAINBOS_MODEL=ipod-mini-2g runs it on the mini 2G (firmware.py, emu_model.py). The cost part counts with the probe's
 own 4G mono and is skipped there. On a mini core without the WAV fix (ticket 0229), off and none play stock's songs
-whole.
+whole. RAINBOS_MODEL=ipod-4g-color runs it on the 4G Color's RetailOS 1.2.1 in the same way.
 """
 
 import os
@@ -41,8 +41,8 @@ sys.path.insert(0, str(HERE.parent / "crossfeed"))
 from paths import EMU, STOCK, TESTLIB  # noqa: E402
 from test_e2e import png_pixels, run, screen_rows  # noqa: E402
 from emu_model import EMU_ARGS, FOUR_G, NEEDS, SCREEN, build_area as build_core_area  # noqa: E402
-from test_crossfeed import (DELAY_FRAMES, RECORD, ROW, VALUE_COLUMNS, WAV_FIX, onset, segments,  # noqa: E402
-                            wav_frames)
+from test_crossfeed import (DELAY_FRAMES, RECORD, ROW, TO_SETTING, VALUE_COLUMNS, WAV_FIX, onset,  # noqa: E402
+                            segments, wav_frames)
 
 WORK = ROOT / "build/mono-audio"
 PROBE = Path(os.environ.get("RAINBOW_AUDIO_PROBE",
@@ -53,8 +53,8 @@ WAV_SLOT_FRAMES = 1152
 # are Crossfeed's ROW and VALUE_COLUMNS.
 
 BOOT = "wait 12s\npress select\nwait 1s\n"
-# From the main menu: Settings, then down eight rows to the first item after Sound Check, and one more for the next.
-TO_SETTING = "turn 14\nwait 300ms\npress select\nwait 1s\nturn 40\nwait 500ms\n"
+# From the main menu, Crossfeed's TO_SETTING goes to Settings and down to the first item after Sound Check, and
+# NEXT_ROW one more for the next.
 NEXT_ROW = "turn 5\nwait 500ms\n"
 TOGGLE = "press select\nwait 1s\n"
 TOP = "turn -40\nwait 300ms\n"
