@@ -13,6 +13,8 @@
  * kinds. Apple asks for the counter's text only as Now Playing builds it, so at each elapsed-time lookup, about six a
  * second, this redraws the counter when the chapter has changed, and Apple asks again. */
 
+#if !defined(RAINBOS_MODEL_IPOD_VIDEO_5G) && !defined(RAINBOS_MODEL_IPOD_VIDEO_5_5G)
+
 #include "rainbos.h"
 
 typedef rainbos_u32 u32;
@@ -616,3 +618,5 @@ void rainbos_init(const struct rainbos_api *api)
     if (!chapters.title || api->add_option(RAINBOS_OPTION_CHAPTERS, &option))
         api->log("chapters: the core's tables are full");
 }
+
+#endif
