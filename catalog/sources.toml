@@ -44,6 +44,9 @@ path = "mono-audio"
 [extensions.quick-scroll]
 path = "quick-scroll"
 
+[extensions.search]
+path = "search"
+
 [extensions.up-next]
 path = "up-next"
 
