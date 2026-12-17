@@ -106,6 +106,30 @@ map and HFS+, in place of FAT32.
 Gapless, Custom EQ and Volume Limit need a rainbos-tools whose `build_ext.py` names the model to the code
 (`RAINBOS_MODEL_<ID>`); without it they stop with an `#error`.
 
+## Writing files from an extension
+
+The player's power can fail at any moment: an old battery, its protector circuit, a fault. A power loss must
+leave at most one file damaged. It must never leave a reader trusting a file that a loss cut short. Apple's
+file layer gives no rename and no delete, and opening mode 2 truncates: the moment you open an existing file to
+write it, its old content is gone. These rules follow from that.
+
+1. Write new content to a new file. Never overwrite in place a file another reader needs. The `covers.new`
+   then `covers.bin` pattern in album art is the model: the old file stays whole while the new one is built.
+2. Verify before adopting, and keep the old file until the new one passes. Read the new file back and check its
+   recorded length and a checksum of its body. Only then copy it over the target, and record what the copy was
+   made from, so a loss during the copy is noticed at the next boot and redone.
+3. For records that grow, such as logs, use fixed-size blocks in one existing file: each block holds a serial,
+   a count and a CRC, and the last block is rewritten whole in place until it is full. A reader takes every
+   block whose CRC holds and drops serials it has seen. A torn write spoils one block at most.
+4. A file the player cannot read must fail as absent or old, never as empty. A power loss truncates files; a
+   reader that treats a truncated file as "no content" will then destroy good data with the empty result.
+   Refuse the short file and keep the last one that verified.
+5. Write only under `RainbOS\`. Never open a music file or anything in `iPod_Control\` for writing.
+6. Respect the disk's power. Do not write while Apple has the disk off during playback, or while the player
+   runs on external power; flush at the moments the core defines, such as playback stopped with the disk on,
+   and the unmount call of API 1.7. Records waiting in RAM are lost by a power loss, which is acceptable;
+   a file damaged by one is not.
+
 ## Releases and versions
 
 rainbos-tools' `release.py` builds a release from both repositories: the core, hello and every extension here. When you change an extension's code, raise its `version` in its `extension.json` in the same commit,
