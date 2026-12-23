@@ -138,28 +138,58 @@ u32 udiv(u32 a, u32 b)
 u8 window[WINDOW_BYTES] __attribute__((aligned(4)));
 u32 window_at, window_len;
 static int window_fd = -1;
+/* The window's file size, read once per window_use: a read is checked against it before it is made. */
+static u32 window_bytes;
+static int window_bytes_known;
 
 void window_use(int fd)
 {
     window_fd = fd;
     window_len = 0;
+    window_bytes_known = 0;
+}
+
+static u32 window_file_bytes(void)
+{
+    if (!window_bytes_known) {
+        int size = window_fd < 0 ? -1 : file_size(window_fd);
+        window_bytes = size < 0 ? 0 : (u32)size;
+        window_bytes_known = 1;
+    }
+    return window_bytes;
+}
+
+/* Whether n bytes at offset are inside the file, compared by subtraction so a wrapped offset + n cannot fit. */
+int window_fits(u32 offset, u32 n)
+{
+    u32 size = window_file_bytes();
+    return n <= size && offset <= size - n;
 }
 
 const u8 *window_get(u32 offset, u32 n)
 {
-    if (offset < window_at || offset + n > window_at + window_len) {
-        window_len = 0;
-        window_at = offset;
-        if (apple_seek(window_fd, (int)offset, FROM_START) != (int)offset)
-            return 0;
-        int got = apple_read(window_fd, window, WINDOW_BYTES);
-        if (got <= 0)
-            return 0;
-        window_len = (u32)got;
-        if (n > window_len)
-            return 0;
+    if (n > WINDOW_BYTES)
+        return 0;
+    /* Inside the window: n against the bytes left, by subtraction, so offset + n cannot wrap. */
+    if (offset >= window_at && offset - window_at <= window_len) {
+        u32 left = window_len - (offset - window_at);
+        if (n <= left)
+            return window + (offset - window_at);
     }
-    return window + (offset - window_at);
+    /* Not inside the window: an offset or length outside the file is refused before the seek. */
+    if (!window_fits(offset, n))
+        return 0;
+    window_len = 0;
+    window_at = offset;
+    if (apple_seek(window_fd, (int)offset, FROM_START) != (int)offset)
+        return 0;
+    int got = apple_read(window_fd, window, WINDOW_BYTES);
+    if (got <= 0)
+        return 0;
+    window_len = (u32)got;
+    if (n > window_len)
+        return 0;
+    return window;
 }
 
 /* FNV-1a, 64-bit, one byte at a time, in two words: the prime is 2^40 + 0x1b3. */

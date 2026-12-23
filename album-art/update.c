@@ -335,6 +335,9 @@ COLD static int hash_string(u32 mhit, u32 kind, u32 *hi, u32 *lo)
         return -1;
     if (bytes > 2 * MAX_UNITS)
         bytes = 2 * MAX_UNITS;
+    /* The string's offset is checked against the file before the window reads it. */
+    if (!window_fits(at, bytes))
+        return -1;
     const u8 *s = window_get(at, bytes);
     if (!s)
         return -1;
@@ -769,11 +772,13 @@ COLD static int start_picture(void)
         window_use(db_fd);
         if (track_string(pool_mhit[track_at], MHOD_PATH, &at, &bytes))
             return NEXT_TRACK;
-        const u8 *s = window_get(at, bytes > 2 * 126 ? 2 * 126 : bytes);
-        if (!s)
+        /* The path's units are capped with the bytes the window reads, so a huge length cannot read past them. */
+        u32 n = bytes > 2 * 126 ? 2 * 126 : bytes;
+        const u8 *s = window_get(at, n);
+        if (!s || n < 2)
             return NEXT_TRACK;
         /* ":iPod_Control:Music:F00:ABCD.mp3" to "iPod_Control\Music\F00\ABCD.mp3". */
-        utf8(path, sizeof path, s + (s[0] == ':' && !s[1] ? 2 : 0), (bytes >> 1) - (s[0] == ':' && !s[1]));
+        utf8(path, sizeof path, s + (s[0] == ':' && !s[1] ? 2 : 0), (n >> 1) - (s[0] == ':' && !s[1]));
         for (char *p = path; *p; p++)
             if (*p == ':')
                 *p = '\\';

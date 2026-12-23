@@ -21,6 +21,8 @@ made here from generated pixels by pictures.py, so nothing here holds Apple's by
   HFS+, and on HFS+ an empty covers.bin beside a whole covers.new is replaced.
 - File sizes on HFS+, ticket 0204: covers.bin, covers.new, an MP4 song and an .ithmb a whole number of 4,096-byte
   blocks long, whose seek to the end HFS+ answers with 1, and 70 new albums, past update.tmp's 64 pictures in 9 blocks.
+- Window reads, ticket 0282: lengths over the window, offset + n wrapping and offsets past the file are refused, and
+  a database whose string offset is near the end of memory is refused without faulting.
 
 Needs clang. Everything it writes goes under build/album-art-native.
 """
@@ -752,6 +754,35 @@ class FileSizesOnHfsPlus(unittest.TestCase):
                     self.assertIsInstance(picture, bytes, n)
                     ours = P.block_means(P.shades_to_greys(picture))
                     self.assertLessEqual(abs(sum(ours) / len(ours) - g), MEAN_TOLERANCE, n)
+
+
+class WindowReads(unittest.TestCase):
+    """Ticket 0282: the shared window refuses lengths and offsets that wrap or run past the file."""
+
+    def test_a_window_read_of_more_than_the_window_or_that_wraps_is_refused(self):
+        path = put("window/file.bin", bytes(range(256)) * 16)  # 4,096 bytes
+        out = harness("window", path, "1024:1025", "0xfffffe00:1024", "4096:1", "0:16", "4080:16")
+        self.assertEqual(out.splitlines(), [
+            "window 1024 1025 null",
+            "window 4294966784 1024 null",
+            "window 4096 1 null",
+            "window 0 16 ptr",
+            "window 4080 16 ptr",
+        ])
+
+    def test_a_database_whose_string_offset_is_near_the_end_of_memory_is_refused_without_faulting(self):
+        volume = make_volume("window-wrap", {"Wrap": [PLAIN_SONG]})
+        db = volume / "iPod_Control/iTunes/iTunesDB"
+        data = bytearray(db.read_bytes())
+        mhit = data.index(b"mhit")
+        # The mhit's mhod offset puts its string mhod at 0xfffffff0, where the string's non-zero length would be at
+        # +0x1c; the offset and header length wrap past the end of memory. The parser refuses the track.
+        head = (0xFFFFFFF0 - mhit) & 0xFFFFFFFF
+        struct.pack_into("<III", data, mhit + 4, head, (head + 8) & 0xFFFFFFFF, 1)
+        db.write_bytes(bytes(data))
+        printed, after = run_update(volume)
+        self.assertIn("Every album is already checked.", printed)
+        self.assertIn("open files: 0", printed)
 
 
 if __name__ == "__main__":

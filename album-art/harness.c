@@ -6,6 +6,7 @@
  *   harness song <song> [<out>]                 the picture Update Album Art takes from a song, decoded
  *   harness run <volume> <out> [options]        Update Album Art over a folder laid out as the player's volume
  *   harness fuzz <runs> <seed> <file>...        mutations of each file through the song and picture readers
+ *   harness window <file> <offset>:<n>...      asks the shared window for bytes, each printing ptr or null
  *
  * run's options: --fail-open <path>=<first>:<count>:<error> fails <count> opens of a volume path from its <first>th,
  * counting from 1 and the open at boot; --short-write <path>=<n> makes the n-th write to it fall short;
@@ -463,6 +464,27 @@ static int open_host(const char *path)
     return apple_open(0, path, READ);
 }
 
+/* Asks the window for bytes at offsets in a file: each <offset>:<n> prints ptr or null. */
+static int cmd_window(int argc, char **argv)
+{
+    int fd = open_host(argv[0]);
+    window_use(fd);
+    for (int i = 1; i < argc; i++) {
+        char *colon;
+        unsigned long offset = strtoul(argv[i], &colon, 0);
+        if (*colon != ':') {
+            fprintf(stderr, "harness: window: want <offset>:<n>, not %s\n", argv[i]);
+            return 2;
+        }
+        unsigned long n = strtoul(colon + 1, 0, 0);
+        const u8 *p = window_get((u32)offset, (u32)n);
+        printf("window %lu %lu %s\n", offset, n, p ? "ptr" : "null");
+    }
+    apple_close(fd);
+    window_use(-1);
+    return 0;
+}
+
 static int cmd_decode(int argc, char **argv)
 {
     for (int i = 0; i < argc; i++) {
@@ -687,6 +709,8 @@ int main(int argc, char **argv)
 {
     setvbuf(stdout, 0, _IOLBF, 0);
     init_api();
+    if (argc >= 4 && !strcmp(argv[1], "window"))
+        return cmd_window(argc - 2, argv + 2);
     if (argc >= 3 && !strcmp(argv[1], "decode"))
         return cmd_decode(argc - 2, argv + 2);
     if (argc >= 3 && !strcmp(argv[1], "song"))
@@ -695,6 +719,6 @@ int main(int argc, char **argv)
         return cmd_run(argc - 2, argv + 2);
     if (argc >= 5 && !strcmp(argv[1], "fuzz"))
         return cmd_fuzz(argc - 2, argv + 2);
-    fprintf(stderr, "usage: harness decode|song|run|fuzz ...\n");
+    fprintf(stderr, "usage: harness decode|song|run|fuzz|window ...\n");
     return 2;
 }

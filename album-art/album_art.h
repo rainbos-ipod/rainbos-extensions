@@ -159,7 +159,9 @@ u32 udiv(u32 a, u32 b);
 extern u8 window[WINDOW_BYTES];
 extern u32 window_at, window_len;
 void window_use(int fd);
-/* n bytes at a file offset, n at most half the window: a pointer into the window, or 0 past the end or on an error. */
+/* Whether n bytes at offset are inside the window's file, compared by subtraction so offset + n cannot wrap. */
+int window_fits(u32 offset, u32 n);
+/* n bytes at a file offset, n at most the window: a pointer into the window, or 0 past the end or on an error. */
 const u8 *window_get(u32 offset, u32 n);
 
 /* The decoder: a baseline JPEG at `offset` in the window's file, reduced to a 48 x 48 picture. */
