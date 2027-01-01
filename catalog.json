@@ -5,18 +5,18 @@
     {
       "id": "album-art",
       "name": "Album Art",
-      "description": "Shows the album's cover beside the song on Now Playing. The installer makes small grey copies of your covers ahead of time; Settings › Update Album Art adds albums synced later.",
+      "description": "Shows the album's cover beside the song on Now Playing. The installer makes small grey copies of your covers ahead of time; Settings › Update Album Art adds albums synced later. This release refuses wrapped reads in its file window.",
       "where": "Now Playing",
-      "version": "1.4",
+      "version": "1.6",
       "models": [
         "ipod-4g-mono"
       ],
       "min_api": "1.8",
-      "tag": "album-art/v1.4",
-      "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/album-art/v1.4/album-art.rbx",
-      "sha256": "0a08652ab4682579f1b5ab155d6adf86c27ab0ce31b8b4c7921081486788407c",
-      "size": 53572,
-      "source": "https://github.com/rainbos-ipod/rainbos-extensions/tree/album-art/v1.4/album-art",
+      "tag": "album-art/v1.6",
+      "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/album-art/v1.6/album-art.rbx",
+      "sha256": "ae7a89faeab10799a8e89419964cab8eb52ea63943f47ff18e4fdf3b029419f7",
+      "size": 54280,
+      "source": "https://github.com/rainbos-ipod/rainbos-extensions/tree/album-art/v1.6/album-art",
       "menu_item": {
         "menu": "Settings",
         "after": "Contrast",
@@ -25,9 +25,9 @@
       "files": {
         "ipod-4g-mono": {
           "min_api": "1.8",
-          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/album-art/v1.4/album-art.rbx",
-          "sha256": "0a08652ab4682579f1b5ab155d6adf86c27ab0ce31b8b4c7921081486788407c",
-          "size": 53572
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/album-art/v1.6/album-art.rbx",
+          "sha256": "ae7a89faeab10799a8e89419964cab8eb52ea63943f47ff18e4fdf3b029419f7",
+          "size": 54280
         }
       }
     },
@@ -36,16 +36,20 @@
       "name": "Album Artists",
       "description": "Browse by album artist, so compilations and guest spots stop cluttering Artists.",
       "where": "Music › Album Artists",
-      "version": "1.0",
+      "version": "1.1",
       "models": [
-        "ipod-4g-mono"
+        "ipod-4g-mono",
+        "ipod-mini-2g",
+        "ipod-4g-color",
+        "ipod-video-5g",
+        "ipod-video-5-5g"
       ],
       "min_api": "1.8",
-      "tag": "album-artists/v1.0",
-      "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/album-artists/v1.0/album-artists.rbx",
-      "sha256": "f2691d87293577c0f72070fe24c9aa3037091d34016236958d49d2783f47da48",
+      "tag": "album-artists/v1.1",
+      "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/album-artists/v1.1/album-artists.rbx",
+      "sha256": "74a663b26aceebbdb62043e0c042a496a088c8a3622f0e11b35ac81628211b25",
       "size": 5900,
-      "source": "https://github.com/rainbos-ipod/rainbos-extensions/tree/album-artists/v1.0/album-artists",
+      "source": "https://github.com/rainbos-ipod/rainbos-extensions/tree/album-artists/v1.1/album-artists",
       "menu_item": {
         "menu": "Music",
         "after": "Artists",
@@ -54,9 +58,33 @@
       "files": {
         "ipod-4g-mono": {
           "min_api": "1.8",
-          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/album-artists/v1.0/album-artists.rbx",
-          "sha256": "f2691d87293577c0f72070fe24c9aa3037091d34016236958d49d2783f47da48",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/album-artists/v1.1/album-artists.rbx",
+          "sha256": "74a663b26aceebbdb62043e0c042a496a088c8a3622f0e11b35ac81628211b25",
           "size": 5900
+        },
+        "ipod-mini-2g": {
+          "min_api": "1.8",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/album-artists/v1.1/album-artists-ipod-mini-2g.rbx",
+          "sha256": "d79ebfe222607a1ce7ee5c7ea37df5058dfb2551472d833eef4e4b5b71ca14d8",
+          "size": 5896
+        },
+        "ipod-4g-color": {
+          "min_api": "1.8",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/album-artists/v1.1/album-artists-ipod-4g-color.rbx",
+          "sha256": "5faca430ee4488b723c9b84da5f7e3c20b19c0031905419dc7da51ca599a2f16",
+          "size": 5892
+        },
+        "ipod-video-5g": {
+          "min_api": "1.8",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/album-artists/v1.1/album-artists-ipod-video-5g.rbx",
+          "sha256": "6b6d623782b2c6a5a221ab6a4fea6626816772d0e86cfdc9a50b8e0c930c229b",
+          "size": 6552
+        },
+        "ipod-video-5-5g": {
+          "min_api": "1.8",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/album-artists/v1.1/album-artists-ipod-video-5-5g.rbx",
+          "sha256": "6b6d623782b2c6a5a221ab6a4fea6626816772d0e86cfdc9a50b8e0c930c229b",
+          "size": 6552
         }
       }
     },
@@ -65,16 +93,20 @@
       "name": "Album Mix",
       "description": "With Shuffle set to Albums, plays the albums in a random order with each album's songs shuffled.",
       "where": "Settings › Album Mix",
-      "version": "1.0",
+      "version": "1.1",
       "models": [
-        "ipod-4g-mono"
+        "ipod-4g-mono",
+        "ipod-mini-2g",
+        "ipod-4g-color",
+        "ipod-video-5g",
+        "ipod-video-5-5g"
       ],
       "min_api": "1.8",
-      "tag": "album-mix/v1.0",
-      "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/album-mix/v1.0/album-mix.rbx",
-      "sha256": "885c27a37914eed2620f519d896d0b424de2b5041bce115f5b259cea18b6411f",
+      "tag": "album-mix/v1.1",
+      "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/album-mix/v1.1/album-mix.rbx",
+      "sha256": "092cf814a90f6695da0fd6930bfde4d0c41c24690a9cf56f0fae2dbc71129686",
       "size": 1096,
-      "source": "https://github.com/rainbos-ipod/rainbos-extensions/tree/album-mix/v1.0/album-mix",
+      "source": "https://github.com/rainbos-ipod/rainbos-extensions/tree/album-mix/v1.1/album-mix",
       "menu_item": {
         "menu": "Settings",
         "after": "Shuffle",
@@ -83,9 +115,33 @@
       "files": {
         "ipod-4g-mono": {
           "min_api": "1.8",
-          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/album-mix/v1.0/album-mix.rbx",
-          "sha256": "885c27a37914eed2620f519d896d0b424de2b5041bce115f5b259cea18b6411f",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/album-mix/v1.1/album-mix.rbx",
+          "sha256": "092cf814a90f6695da0fd6930bfde4d0c41c24690a9cf56f0fae2dbc71129686",
           "size": 1096
+        },
+        "ipod-mini-2g": {
+          "min_api": "1.8",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/album-mix/v1.1/album-mix-ipod-mini-2g.rbx",
+          "sha256": "42e257118e81bca4ad39c365c3e856c595e9ab3d54e457816336bfb072b364ff",
+          "size": 1096
+        },
+        "ipod-4g-color": {
+          "min_api": "1.8",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/album-mix/v1.1/album-mix-ipod-4g-color.rbx",
+          "sha256": "a338254cd56c7228a0cb9ea92c5a5ebea6c96c4c7ab34b71e1666a087f70f0de",
+          "size": 1096
+        },
+        "ipod-video-5g": {
+          "min_api": "1.8",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/album-mix/v1.1/album-mix-ipod-video-5g.rbx",
+          "sha256": "3481c5957865f783759797e5a35531f28cd5b127dbacfc0aec9ea99cbea1c248",
+          "size": 1132
+        },
+        "ipod-video-5-5g": {
+          "min_api": "1.8",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/album-mix/v1.1/album-mix-ipod-video-5-5g.rbx",
+          "sha256": "3481c5957865f783759797e5a35531f28cd5b127dbacfc0aec9ea99cbea1c248",
+          "size": 1132
         }
       }
     },
@@ -94,22 +150,50 @@
       "name": "Chapters",
       "description": "Hold Select on a podcast episode or audiobook to list its chapters by time and name, and play from one. While one with chapters plays, Now Playing's counter shows the chapter, such as Ch 3 of 12.",
       "where": "Hold Select › Chapters; Now Playing's counter",
-      "version": "1.1",
+      "version": "1.2",
       "models": [
-        "ipod-4g-mono"
+        "ipod-4g-mono",
+        "ipod-mini-2g",
+        "ipod-4g-color",
+        "ipod-video-5g",
+        "ipod-video-5-5g"
       ],
       "min_api": "1.8",
-      "tag": "chapters/v1.1",
-      "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/chapters/v1.1/chapters.rbx",
-      "sha256": "123662748942ac2d9aa582304b0f7610c07535ef0e9aeebe53f6a2f293ba19e2",
+      "tag": "chapters/v1.2",
+      "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/chapters/v1.2/chapters.rbx",
+      "sha256": "764bab4b4d8b4e6f19a63e8d1e7c6254da80893f9fd285869cc614a9482d57ed",
       "size": 8256,
-      "source": "https://github.com/rainbos-ipod/rainbos-extensions/tree/chapters/v1.1/chapters",
+      "source": "https://github.com/rainbos-ipod/rainbos-extensions/tree/chapters/v1.2/chapters",
       "files": {
         "ipod-4g-mono": {
           "min_api": "1.8",
-          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/chapters/v1.1/chapters.rbx",
-          "sha256": "123662748942ac2d9aa582304b0f7610c07535ef0e9aeebe53f6a2f293ba19e2",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/chapters/v1.2/chapters.rbx",
+          "sha256": "764bab4b4d8b4e6f19a63e8d1e7c6254da80893f9fd285869cc614a9482d57ed",
           "size": 8256
+        },
+        "ipod-mini-2g": {
+          "min_api": "1.8",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/chapters/v1.2/chapters-ipod-mini-2g.rbx",
+          "sha256": "a4ecc52724038d16c86515116c3a2dc483ff4f00284b12bbfcf9bd7d46a531d4",
+          "size": 8256
+        },
+        "ipod-4g-color": {
+          "min_api": "1.8",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/chapters/v1.2/chapters-ipod-4g-color.rbx",
+          "sha256": "d4eaccb503f449e7c21ce4d58ccd080e1ffc926c611bbb91348ee9a80af4ab9a",
+          "size": 8256
+        },
+        "ipod-video-5g": {
+          "min_api": "1.8",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/chapters/v1.2/chapters-ipod-video-5g.rbx",
+          "sha256": "7a8d03a508be4282e8a3281b5f73ab92b7c7a84748b3c955a5afe4f6aded3e53",
+          "size": 8864
+        },
+        "ipod-video-5-5g": {
+          "min_api": "1.8",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/chapters/v1.2/chapters-ipod-video-5-5g.rbx",
+          "sha256": "7a8d03a508be4282e8a3281b5f73ab92b7c7a84748b3c955a5afe4f6aded3e53",
+          "size": 8864
         }
       }
     },
@@ -118,16 +202,21 @@
       "name": "Crossfeed",
       "description": "Mixes a little of each channel into the other, so hard-panned stereo sounds natural on headphones.",
       "where": "Settings › Crossfeed",
-      "version": "1.1",
+      "version": "1.2",
       "models": [
-        "ipod-4g-mono"
+        "ipod-4g-mono",
+        "ipod-mini-2g",
+        "ipod-3g",
+        "ipod-4g-color",
+        "ipod-video-5g",
+        "ipod-video-5-5g"
       ],
       "min_api": "1.8",
-      "tag": "crossfeed/v1.1",
-      "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/crossfeed/v1.1/crossfeed.rbx",
-      "sha256": "e1e90926bf79f49e876eb2be447e6aec1223df0c203e51de41bd1b5a2eee504a",
+      "tag": "crossfeed/v1.2",
+      "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/crossfeed/v1.2/crossfeed.rbx",
+      "sha256": "4e2a9ede3d690fe824d421e0a18f5bfa99a8e3dd7d1a0b80726734a9f41f962d",
       "size": 1384,
-      "source": "https://github.com/rainbos-ipod/rainbos-extensions/tree/crossfeed/v1.1/crossfeed",
+      "source": "https://github.com/rainbos-ipod/rainbos-extensions/tree/crossfeed/v1.2/crossfeed",
       "menu_item": {
         "menu": "Settings",
         "after": "Sound Check",
@@ -136,9 +225,39 @@
       "files": {
         "ipod-4g-mono": {
           "min_api": "1.8",
-          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/crossfeed/v1.1/crossfeed.rbx",
-          "sha256": "e1e90926bf79f49e876eb2be447e6aec1223df0c203e51de41bd1b5a2eee504a",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/crossfeed/v1.2/crossfeed.rbx",
+          "sha256": "4e2a9ede3d690fe824d421e0a18f5bfa99a8e3dd7d1a0b80726734a9f41f962d",
           "size": 1384
+        },
+        "ipod-mini-2g": {
+          "min_api": "1.8",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/crossfeed/v1.2/crossfeed-ipod-mini-2g.rbx",
+          "sha256": "fdf9bc9469a155ea71e9180daaf3cd98a08fa61f46a10fd2ab2b07189bf2e812",
+          "size": 1384
+        },
+        "ipod-3g": {
+          "min_api": "1.6",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/crossfeed/v1.2/crossfeed-ipod-3g.rbx",
+          "sha256": "1b0ff0a03ba514e39c7de5c5d687268e037d5ee7f904d99403a137b8b397fee5",
+          "size": 1372
+        },
+        "ipod-4g-color": {
+          "min_api": "1.8",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/crossfeed/v1.2/crossfeed-ipod-4g-color.rbx",
+          "sha256": "21475dfeed2c2023a2d73b8867e0997d92017dbb41a737f53b5d34e32c9374cd",
+          "size": 1384
+        },
+        "ipod-video-5g": {
+          "min_api": "1.8",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/crossfeed/v1.2/crossfeed-ipod-video-5g.rbx",
+          "sha256": "b33eedda04c070c831e1142e8b0db44040009870230c0bf6e9b80f8163cc59a4",
+          "size": 1420
+        },
+        "ipod-video-5-5g": {
+          "min_api": "1.8",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/crossfeed/v1.2/crossfeed-ipod-video-5-5g.rbx",
+          "sha256": "b33eedda04c070c831e1142e8b0db44040009870230c0bf6e9b80f8163cc59a4",
+          "size": 1420
         }
       }
     },
@@ -147,16 +266,20 @@
       "name": "Custom EQ",
       "description": "Set five EQ bands yourself, then choose Custom in Settings › EQ.",
       "where": "Settings › Custom EQ",
-      "version": "1.0",
+      "version": "1.1",
       "models": [
-        "ipod-4g-mono"
+        "ipod-4g-mono",
+        "ipod-mini-2g",
+        "ipod-4g-color",
+        "ipod-video-5g",
+        "ipod-video-5-5g"
       ],
       "min_api": "1.8",
-      "tag": "custom-eq/v1.0",
-      "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/custom-eq/v1.0/custom-eq.rbx",
-      "sha256": "0f4e2a40a0de5b2b1ab2f7551f1b3ba9efcc8277c0ee6e78071ccede50d551fc",
+      "tag": "custom-eq/v1.1",
+      "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/custom-eq/v1.1/custom-eq.rbx",
+      "sha256": "5d8a6d8e206084b8d8d28e3260f369112ee42906501eb5d8077a3b980ff87e5e",
       "size": 4608,
-      "source": "https://github.com/rainbos-ipod/rainbos-extensions/tree/custom-eq/v1.0/custom-eq",
+      "source": "https://github.com/rainbos-ipod/rainbos-extensions/tree/custom-eq/v1.1/custom-eq",
       "menu_item": {
         "menu": "Settings",
         "after": "EQ",
@@ -165,9 +288,33 @@
       "files": {
         "ipod-4g-mono": {
           "min_api": "1.8",
-          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/custom-eq/v1.0/custom-eq.rbx",
-          "sha256": "0f4e2a40a0de5b2b1ab2f7551f1b3ba9efcc8277c0ee6e78071ccede50d551fc",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/custom-eq/v1.1/custom-eq.rbx",
+          "sha256": "5d8a6d8e206084b8d8d28e3260f369112ee42906501eb5d8077a3b980ff87e5e",
           "size": 4608
+        },
+        "ipod-mini-2g": {
+          "min_api": "1.8",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/custom-eq/v1.1/custom-eq-ipod-mini-2g.rbx",
+          "sha256": "494b440173a490cc71db2b125a04e9122f9645c8ff510105dd59059c2e13a43b",
+          "size": 4600
+        },
+        "ipod-4g-color": {
+          "min_api": "1.8",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/custom-eq/v1.1/custom-eq-ipod-4g-color.rbx",
+          "sha256": "02b19674d85e96d48b7332434dd3543af17fa70b1425938e733caea3d433cfe5",
+          "size": 4608
+        },
+        "ipod-video-5g": {
+          "min_api": "1.8",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/custom-eq/v1.1/custom-eq-ipod-video-5g.rbx",
+          "sha256": "fb17c29d0cde561ca54b6c5928b53310f933a3df48edcc7cb36c47bd931b2a23",
+          "size": 4628
+        },
+        "ipod-video-5-5g": {
+          "min_api": "1.8",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/custom-eq/v1.1/custom-eq-ipod-video-5-5g.rbx",
+          "sha256": "fb17c29d0cde561ca54b6c5928b53310f933a3df48edcc7cb36c47bd931b2a23",
+          "size": 4628
         }
       }
     },
@@ -176,16 +323,18 @@
       "name": "Gapless Playback",
       "description": "Live albums and mixes play from one track into the next with no pause.",
       "where": "Settings › Gapless",
-      "version": "1.0",
+      "version": "1.1",
       "models": [
-        "ipod-4g-mono"
+        "ipod-4g-mono",
+        "ipod-mini-2g",
+        "ipod-4g-color"
       ],
       "min_api": "1.8",
-      "tag": "gapless/v1.0",
-      "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/gapless/v1.0/gapless.rbx",
-      "sha256": "b1cfe18a4721cac43cd6f1cba7b8efb921bc84727aefe484466f2fccb99e18c2",
+      "tag": "gapless/v1.1",
+      "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/gapless/v1.1/gapless.rbx",
+      "sha256": "dd74c511d8d404cef6fcdb526d7a1988f00ec55ee8dbf8dfe0551b9b28b62542",
       "size": 7224,
-      "source": "https://github.com/rainbos-ipod/rainbos-extensions/tree/gapless/v1.0/gapless",
+      "source": "https://github.com/rainbos-ipod/rainbos-extensions/tree/gapless/v1.1/gapless",
       "menu_item": {
         "menu": "Settings",
         "after": "Repeat",
@@ -194,9 +343,21 @@
       "files": {
         "ipod-4g-mono": {
           "min_api": "1.8",
-          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/gapless/v1.0/gapless.rbx",
-          "sha256": "b1cfe18a4721cac43cd6f1cba7b8efb921bc84727aefe484466f2fccb99e18c2",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/gapless/v1.1/gapless.rbx",
+          "sha256": "dd74c511d8d404cef6fcdb526d7a1988f00ec55ee8dbf8dfe0551b9b28b62542",
           "size": 7224
+        },
+        "ipod-mini-2g": {
+          "min_api": "1.8",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/gapless/v1.1/gapless-ipod-mini-2g.rbx",
+          "sha256": "a09a47290b618efd615654fbe7b98214cb76cc39891a9da583734cb550cd4282",
+          "size": 7224
+        },
+        "ipod-4g-color": {
+          "min_api": "1.8",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/gapless/v1.1/gapless-ipod-4g-color.rbx",
+          "sha256": "a5cb18337ec405fed9ee6822f6c21bb263b317f9c420a34dce47bb1c230e308c",
+          "size": 7288
         }
       }
     },
@@ -205,21 +366,42 @@
       "name": "Hold Menu for Home",
       "description": "Hold Menu on any screen to jump back to the main menu.",
       "where": "Everywhere",
-      "version": "1.0",
+      "version": "1.1",
       "models": [
-        "ipod-4g-mono"
+        "ipod-4g-mono",
+        "ipod-mini-2g",
+        "ipod-3g",
+        "ipod-4g-color"
       ],
       "min_api": "1.8",
-      "tag": "hold-menu/v1.0",
-      "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/hold-menu/v1.0/hold-menu.rbx",
-      "sha256": "8f862f079306f3512fead73041b89f05b30a77af14cfb5191935ea3aad237d87",
+      "tag": "hold-menu/v1.1",
+      "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/hold-menu/v1.1/hold-menu.rbx",
+      "sha256": "89215b2cd4f97e98b9c08c1feefa91601f467ab524776af1906f35da21c92976",
       "size": 364,
-      "source": "https://github.com/rainbos-ipod/rainbos-extensions/tree/hold-menu/v1.0/hold-menu",
+      "source": "https://github.com/rainbos-ipod/rainbos-extensions/tree/hold-menu/v1.1/hold-menu",
       "files": {
         "ipod-4g-mono": {
           "min_api": "1.8",
-          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/hold-menu/v1.0/hold-menu.rbx",
-          "sha256": "8f862f079306f3512fead73041b89f05b30a77af14cfb5191935ea3aad237d87",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/hold-menu/v1.1/hold-menu.rbx",
+          "sha256": "89215b2cd4f97e98b9c08c1feefa91601f467ab524776af1906f35da21c92976",
+          "size": 364
+        },
+        "ipod-mini-2g": {
+          "min_api": "1.8",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/hold-menu/v1.1/hold-menu-ipod-mini-2g.rbx",
+          "sha256": "aa99a43d6ab90d6516816eb98e93abbed3a4a095b32752fca0a2e28171d25ff6",
+          "size": 364
+        },
+        "ipod-3g": {
+          "min_api": "1.6",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/hold-menu/v1.1/hold-menu-ipod-3g.rbx",
+          "sha256": "972ded5bba75e1f408ebb900ce9adb927e061e96c61d65bb397aeaef5fdc0c69",
+          "size": 364
+        },
+        "ipod-4g-color": {
+          "min_api": "1.8",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/hold-menu/v1.1/hold-menu-ipod-4g-color.rbx",
+          "sha256": "bbec988916e2ee8e4ab341049d450c147b37355b50a2cbc01c21d871af963bc8",
           "size": 364
         }
       }
@@ -229,22 +411,36 @@
       "name": "Long Names",
       "description": "A name too long for the screen scrolls when you highlight it.",
       "where": "Music lists",
-      "version": "1.0",
+      "version": "1.1",
       "models": [
-        "ipod-4g-mono"
+        "ipod-4g-mono",
+        "ipod-mini-2g",
+        "ipod-4g-color"
       ],
       "min_api": "1.8",
-      "tag": "long-names/v1.0",
-      "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/long-names/v1.0/long-names.rbx",
-      "sha256": "15ef28bf4606e69e0425e969c71b1eea6678b76377ee2a0af57adb073d5a4cf8",
+      "tag": "long-names/v1.1",
+      "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/long-names/v1.1/long-names.rbx",
+      "sha256": "046743e5a2cd82f01118c1ea3fde217e1f459fc376f994f518a238c8ce385497",
       "size": 1852,
-      "source": "https://github.com/rainbos-ipod/rainbos-extensions/tree/long-names/v1.0/long-names",
+      "source": "https://github.com/rainbos-ipod/rainbos-extensions/tree/long-names/v1.1/long-names",
       "files": {
         "ipod-4g-mono": {
           "min_api": "1.8",
-          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/long-names/v1.0/long-names.rbx",
-          "sha256": "15ef28bf4606e69e0425e969c71b1eea6678b76377ee2a0af57adb073d5a4cf8",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/long-names/v1.1/long-names.rbx",
+          "sha256": "046743e5a2cd82f01118c1ea3fde217e1f459fc376f994f518a238c8ce385497",
           "size": 1852
+        },
+        "ipod-mini-2g": {
+          "min_api": "1.8",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/long-names/v1.1/long-names-ipod-mini-2g.rbx",
+          "sha256": "d91c652eba45cac532a46e1d6c341942ff3f20e87f2292bcf7bb8e8bff36fd28",
+          "size": 1852
+        },
+        "ipod-4g-color": {
+          "min_api": "1.8",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/long-names/v1.1/long-names-ipod-4g-color.rbx",
+          "sha256": "7b4e2c04eb2ec2f3d657b21068cfc92e9cfafee7dfa792d754b66d47c8716981",
+          "size": 616
         }
       }
     },
@@ -253,22 +449,36 @@
       "name": "Lyrics",
       "description": "On Now Playing, a song whose file holds lyrics shows them one Select after the rating, as a podcast shows its notes.",
       "where": "Now Playing, Select after the rating",
-      "version": "1.0",
+      "version": "1.1",
       "models": [
-        "ipod-4g-mono"
+        "ipod-4g-mono",
+        "ipod-mini-2g",
+        "ipod-4g-color"
       ],
       "min_api": "1.8",
-      "tag": "lyrics/v1.0",
-      "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/lyrics/v1.0/lyrics.rbx",
-      "sha256": "a39de8ac167564345305f194d9b3b32b237f2191ea0dccb67a20d72ff02f8b00",
+      "tag": "lyrics/v1.1",
+      "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/lyrics/v1.1/lyrics.rbx",
+      "sha256": "84101cd8b4cffd45099ae38558ba12a1838ba6fa42fe39db34d18776e630ab58",
       "size": 7868,
-      "source": "https://github.com/rainbos-ipod/rainbos-extensions/tree/lyrics/v1.0/lyrics",
+      "source": "https://github.com/rainbos-ipod/rainbos-extensions/tree/lyrics/v1.1/lyrics",
       "files": {
         "ipod-4g-mono": {
           "min_api": "1.8",
-          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/lyrics/v1.0/lyrics.rbx",
-          "sha256": "a39de8ac167564345305f194d9b3b32b237f2191ea0dccb67a20d72ff02f8b00",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/lyrics/v1.1/lyrics.rbx",
+          "sha256": "84101cd8b4cffd45099ae38558ba12a1838ba6fa42fe39db34d18776e630ab58",
           "size": 7868
+        },
+        "ipod-mini-2g": {
+          "min_api": "1.8",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/lyrics/v1.1/lyrics-ipod-mini-2g.rbx",
+          "sha256": "36d30d6abaf406b0c908a9ac32245c46c815c36f7f9aba1075a69f3b96f854dc",
+          "size": 7864
+        },
+        "ipod-4g-color": {
+          "min_api": "1.8",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/lyrics/v1.1/lyrics-ipod-4g-color.rbx",
+          "sha256": "518c25b910be5b77862b9fa180544d5a296d0dfcbcd786556558f523290938c3",
+          "size": 7876
         }
       }
     },
@@ -277,16 +487,21 @@
       "name": "Mono Audio",
       "description": "Plays both channels mixed together in each ear, for hearing in one ear or sharing a pair of earbuds.",
       "where": "Settings › Mono Audio",
-      "version": "1.0",
+      "version": "1.1",
       "models": [
-        "ipod-4g-mono"
+        "ipod-4g-mono",
+        "ipod-mini-2g",
+        "ipod-3g",
+        "ipod-4g-color",
+        "ipod-video-5g",
+        "ipod-video-5-5g"
       ],
       "min_api": "1.8",
-      "tag": "mono-audio/v1.0",
-      "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/mono-audio/v1.0/mono-audio.rbx",
-      "sha256": "64e1e0cbc63193e5ba7a3bd030b00bdad534ea4e4b0d156dd89cbfe211621d58",
+      "tag": "mono-audio/v1.1",
+      "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/mono-audio/v1.1/mono-audio.rbx",
+      "sha256": "0e2bd5b0c1fa7c1ea2741a89918b47cdb94047928c24bf673e0d7960a0ce12dd",
       "size": 1108,
-      "source": "https://github.com/rainbos-ipod/rainbos-extensions/tree/mono-audio/v1.0/mono-audio",
+      "source": "https://github.com/rainbos-ipod/rainbos-extensions/tree/mono-audio/v1.1/mono-audio",
       "menu_item": {
         "menu": "Settings",
         "after": "Sound Check",
@@ -295,9 +510,39 @@
       "files": {
         "ipod-4g-mono": {
           "min_api": "1.8",
-          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/mono-audio/v1.0/mono-audio.rbx",
-          "sha256": "64e1e0cbc63193e5ba7a3bd030b00bdad534ea4e4b0d156dd89cbfe211621d58",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/mono-audio/v1.1/mono-audio.rbx",
+          "sha256": "0e2bd5b0c1fa7c1ea2741a89918b47cdb94047928c24bf673e0d7960a0ce12dd",
           "size": 1108
+        },
+        "ipod-mini-2g": {
+          "min_api": "1.8",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/mono-audio/v1.1/mono-audio-ipod-mini-2g.rbx",
+          "sha256": "871b216841ed2baf11b329b47d6d90ea3c073fdb00eaba2dd8fe6af296f46705",
+          "size": 1108
+        },
+        "ipod-3g": {
+          "min_api": "1.6",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/mono-audio/v1.1/mono-audio-ipod-3g.rbx",
+          "sha256": "893a05606da7f92a62d41ea7882933474003bb70852fb95918de65bef412643b",
+          "size": 1096
+        },
+        "ipod-4g-color": {
+          "min_api": "1.8",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/mono-audio/v1.1/mono-audio-ipod-4g-color.rbx",
+          "sha256": "b71ee206be6111451b9c59f6117f9976c81d389cfec0909532f21885950fb3ba",
+          "size": 1108
+        },
+        "ipod-video-5g": {
+          "min_api": "1.8",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/mono-audio/v1.1/mono-audio-ipod-video-5g.rbx",
+          "sha256": "c95983706f16921af97356d7eb9a38167af31bf236625d2f6516cec33fa0ff5e",
+          "size": 1144
+        },
+        "ipod-video-5-5g": {
+          "min_api": "1.8",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/mono-audio/v1.1/mono-audio-ipod-video-5-5g.rbx",
+          "sha256": "c95983706f16921af97356d7eb9a38167af31bf236625d2f6516cec33fa0ff5e",
+          "size": 1144
         }
       }
     },
@@ -306,22 +551,36 @@
       "name": "Quick Scroll",
       "description": "Spin fast through a long list and a big letter shows where you are.",
       "where": "Songs, Artists, Albums, Genres and Composers",
-      "version": "1.1",
+      "version": "1.2",
       "models": [
-        "ipod-4g-mono"
+        "ipod-4g-mono",
+        "ipod-mini-2g",
+        "ipod-4g-color"
       ],
       "min_api": "1.8",
-      "tag": "quick-scroll/v1.1",
-      "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/quick-scroll/v1.1/quick-scroll.rbx",
-      "sha256": "8e772e0fdc0a3cc019b2dc74cfe0040973b30832d89f9c0573ad3386ad890c3a",
+      "tag": "quick-scroll/v1.2",
+      "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/quick-scroll/v1.2/quick-scroll.rbx",
+      "sha256": "6a8dd2b2d6bf1d38ddae28fd8f923990be3dd9b98819c3eef76dd7ad050fa41a",
       "size": 4756,
-      "source": "https://github.com/rainbos-ipod/rainbos-extensions/tree/quick-scroll/v1.1/quick-scroll",
+      "source": "https://github.com/rainbos-ipod/rainbos-extensions/tree/quick-scroll/v1.2/quick-scroll",
       "files": {
         "ipod-4g-mono": {
           "min_api": "1.8",
-          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/quick-scroll/v1.1/quick-scroll.rbx",
-          "sha256": "8e772e0fdc0a3cc019b2dc74cfe0040973b30832d89f9c0573ad3386ad890c3a",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/quick-scroll/v1.2/quick-scroll.rbx",
+          "sha256": "6a8dd2b2d6bf1d38ddae28fd8f923990be3dd9b98819c3eef76dd7ad050fa41a",
           "size": 4756
+        },
+        "ipod-mini-2g": {
+          "min_api": "1.8",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/quick-scroll/v1.2/quick-scroll-ipod-mini-2g.rbx",
+          "sha256": "4d94cb0ea03dccad3f3280e160755f5446ab2918d100e72cb271a533d4e85d90",
+          "size": 4756
+        },
+        "ipod-4g-color": {
+          "min_api": "1.8",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/quick-scroll/v1.2/quick-scroll-ipod-4g-color.rbx",
+          "sha256": "6a53ff179ba7eb245e00cb39100e21d80efb4cdb0cd3a556080c51ef93fd713e",
+          "size": 4768
         }
       }
     },
@@ -330,16 +589,21 @@
       "name": "Up Next",
       "description": "Hold Select on a song, album or artist to play it next or last, and see what plays next.",
       "where": "Music › Up Next",
-      "version": "1.1",
+      "version": "1.2",
       "models": [
-        "ipod-4g-mono"
+        "ipod-4g-mono",
+        "ipod-mini-2g",
+        "ipod-4g-color",
+        "ipod-video-5g",
+        "ipod-video-5-5g",
+        "ipod-3g"
       ],
       "min_api": "1.8",
-      "tag": "up-next/v1.1",
-      "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/up-next/v1.1/up-next.rbx",
-      "sha256": "6b15da161b50fd11571d3730b5eb092bf99c7205de1eccfd082c94c1eb070fe4",
+      "tag": "up-next/v1.2",
+      "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/up-next/v1.2/up-next.rbx",
+      "sha256": "b86bc1e0c7da576e0dd3bbc99ce826e57ece83c30b910c03efdc250927698ede",
       "size": 3820,
-      "source": "https://github.com/rainbos-ipod/rainbos-extensions/tree/up-next/v1.1/up-next",
+      "source": "https://github.com/rainbos-ipod/rainbos-extensions/tree/up-next/v1.2/up-next",
       "menu_item": {
         "menu": "Music",
         "after": "Audiobooks",
@@ -348,9 +612,39 @@
       "files": {
         "ipod-4g-mono": {
           "min_api": "1.8",
-          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/up-next/v1.1/up-next.rbx",
-          "sha256": "6b15da161b50fd11571d3730b5eb092bf99c7205de1eccfd082c94c1eb070fe4",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/up-next/v1.2/up-next.rbx",
+          "sha256": "b86bc1e0c7da576e0dd3bbc99ce826e57ece83c30b910c03efdc250927698ede",
           "size": 3820
+        },
+        "ipod-mini-2g": {
+          "min_api": "1.8",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/up-next/v1.2/up-next-ipod-mini-2g.rbx",
+          "sha256": "ed5d4a2f2c3e70188aab74bd370a883891ca212c5c38106d2f107d7c39a46e11",
+          "size": 3820
+        },
+        "ipod-4g-color": {
+          "min_api": "1.8",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/up-next/v1.2/up-next-ipod-4g-color.rbx",
+          "sha256": "1ce585799110b18d0926d6ae154bc7c4be1ced6f36661045b1e7045a3cf97eb3",
+          "size": 3832
+        },
+        "ipod-video-5g": {
+          "min_api": "1.8",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/up-next/v1.2/up-next-ipod-video-5g.rbx",
+          "sha256": "ea954124d0919fa2e7242a34670d626de8067144b635ad1f0a2f0a20efd832c3",
+          "size": 3904
+        },
+        "ipod-video-5-5g": {
+          "min_api": "1.8",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/up-next/v1.2/up-next-ipod-video-5-5g.rbx",
+          "sha256": "ea954124d0919fa2e7242a34670d626de8067144b635ad1f0a2f0a20efd832c3",
+          "size": 3904
+        },
+        "ipod-3g": {
+          "min_api": "1.6",
+          "url": "https://github.com/rainbos-ipod/rainbos-extensions/releases/download/up-next/v1.2/up-next-ipod-3g.rbx",
+          "sha256": "544f93777d98dafe88e3ee27ba824dd21035f64d252276b8eadc9fd81ba2ba6d",
+          "size": 3948
         }
       }
     },
