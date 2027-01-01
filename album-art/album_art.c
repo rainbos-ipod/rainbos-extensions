@@ -149,7 +149,7 @@ void window_use(int fd)
     window_bytes_known = 0;
 }
 
-static u32 window_file_bytes(void)
+u32 window_file_bytes(void)
 {
     if (!window_bytes_known) {
         int size = window_fd < 0 ? -1 : file_size(window_fd);

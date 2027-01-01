@@ -361,13 +361,20 @@ COLD static int track_key(u32 mhit, u32 *hi, u32 *lo)
     return 0;
 }
 
-/* The track list: the mhlt in the mhsd of type 1. */
+/* The track list: the mhlt in the mhsd of type 1. Returns -2 when the file is shorter than mhbd's total length. */
 COLD static int find_tracks(void)
 {
     const u8 *h = window_get(0, 12);
     if (!h || le32(h) != 0x6462686d)
         return -1;
     u32 at = le32(h + 4), end = le32(h + 8);
+    if (end < 12 || at < 12 || at > end)
+        return -1;
+    if (!window_fits(0, end)) {
+        say("album-art: iTunesDB is incomplete (%u of %u bytes); restore the saved database in the installer",
+            window_file_bytes(), end);
+        return -2;
+    }
     while (at < end) {
         const u8 *s = window_get(at, 16);
         if (!s || le32(s) != 0x6473686d || le32(s + 8) < le32(s + 4) || !le32(s + 4))
@@ -1014,9 +1021,14 @@ COLD static void look_some(u32 until)
         if (db_fd < 0 && ++open_tries < OPEN_TRIES)
             return;
         window_use(db_fd);
-        if (db_fd < 0 || find_tracks()) {
-            say("album-art: could not read the iTunesDB, error %u", db_fd < 0 ? (u32)-db_fd : 0);
-            give_up("Could not read the music database.");
+        int r = db_fd < 0 ? -1 : find_tracks();
+        if (r) {
+            if (r == -2) {
+                give_up("The music database is incomplete. Restore it in the installer.");
+            } else {
+                say("album-art: could not read the iTunesDB, error %u", db_fd < 0 ? (u32)-db_fd : 0);
+                give_up("Could not read the music database.");
+            }
             return;
         }
     }

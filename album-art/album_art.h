@@ -159,6 +159,8 @@ u32 udiv(u32 a, u32 b);
 extern u8 window[WINDOW_BYTES];
 extern u32 window_at, window_len;
 void window_use(int fd);
+/* The window's file size, read once per window_use. */
+u32 window_file_bytes(void);
 /* Whether n bytes at offset are inside the window's file, compared by subtraction so offset + n cannot wrap. */
 int window_fits(u32 offset, u32 n);
 /* n bytes at a file offset, n at most the window: a pointer into the window, or 0 past the end or on an error. */

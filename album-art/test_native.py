@@ -784,6 +784,30 @@ class WindowReads(unittest.TestCase):
         self.assertIn("Every album is already checked.", printed)
         self.assertIn("open files: 0", printed)
 
+    def test_a_truncated_itunesdb_is_refused_without_touching_covers_bin(self):
+        # Ticket 0283: an iTunesDB shorter than its mhbd total length is refused before scanning,
+        # leaving covers.bin byte-for-byte unchanged and writing no covers.new.
+        volume = make_volume("truncated-db", {"Kept": [cover_song((40, 40, 40))]})
+        _, seeded = run_update(volume)
+        covers_path = seeded / "RainbOS/art/covers.bin"
+        before = covers_path.read_bytes()
+        self.assertGreater(len(before), 32)
+        new_path = seeded / "RainbOS/art/covers.new"
+        if new_path.exists():
+            new_path.unlink()
+        db = seeded / "iPod_Control/iTunes/iTunesDB"
+        raw = bytearray(db.read_bytes())
+        declared = 11_986_543
+        struct.pack_into("<I", raw, 8, declared)
+        truncated = bytes(raw[:min(len(raw), 16384)])
+        db.write_bytes(truncated)
+        printed, after = run_update(seeded)
+        self.assertIn(f"{len(truncated)}", printed)
+        self.assertIn(f"{declared}", printed)
+        self.assertEqual((after / "RainbOS/art/covers.bin").read_bytes(), before)
+        self.assertFalse((after / "RainbOS/art/covers.new").exists())
+        self.assertIn("open files: 0", printed)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
